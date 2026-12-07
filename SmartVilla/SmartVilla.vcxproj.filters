@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="docs"><UniqueIdentifier>{7efc6eaa-251e-5cca-87d9-a096ce4ea57c}</UniqueIdentifier></Filter>
+    <Filter Include="shaders"><UniqueIdentifier>{db39be28-8543-57bb-ad25-7d1e9c85a384}</UniqueIdentifier></Filter>
+    <Filter Include="shaders\common"><UniqueIdentifier>{f35bcf99-f6e4-5a72-96a6-a663955a4e9d}</UniqueIdentifier></Filter>
+    <Filter Include="src"><UniqueIdentifier>{715d11cc-d6de-598c-8c7c-9b4e16c57e20}</UniqueIdentifier></Filter>
+    <Filter Include="src\anim"><UniqueIdentifier>{4c4359fd-d281-5afe-a065-02151b885652}</UniqueIdentifier></Filter>
+    <Filter Include="src\assets"><UniqueIdentifier>{9f9c4981-b393-5e41-ad15-d9e14028c3c5}</UniqueIdentifier></Filter>
+    <Filter Include="src\core"><UniqueIdentifier>{f18505ff-3be8-5b05-9ab8-ed66a255cbda}</UniqueIdentifier></Filter>
+    <Filter Include="src\diag"><UniqueIdentifier>{193a5224-2e8f-5421-91ee-920310702ed7}</UniqueIdentifier></Filter>
+    <Filter Include="src\render"><UniqueIdentifier>{483443ff-5c95-5df4-80fd-872d7c473e35}</UniqueIdentifier></Filter>
+    <Filter Include="src\scene"><UniqueIdentifier>{0c0ecc5e-927f-5fff-8d10-e20b95d4af98}</UniqueIdentifier></Filter>
+    <Filter Include="src\showcase"><UniqueIdentifier>{5560a384-d7a5-5935-8cbe-6c627ff89252}</UniqueIdentifier></Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="..\src\anim\Animator.cpp"><Filter>src\anim</Filter></ClCompile>
+    <ClCompile Include="..\src\assets\ModelLoader.cpp"><Filter>src\assets</Filter></ClCompile>
+    <ClCompile Include="..\src\core\Application.cpp"><Filter>src\core</Filter></ClCompile>
+    <ClCompile Include="..\src\core\Log.cpp"><Filter>src\core</Filter></ClCompile>
+    <ClCompile Include="..\src\core\Paths.cpp"><Filter>src\core</Filter></ClCompile>
+    <ClCompile Include="..\src\diag\Profiler.cpp"><Filter>src\diag</Filter></ClCompile>
+    <ClCompile Include="..\src\main.cpp"><Filter>src</Filter></ClCompile>
+    <ClCompile Include="..\src\render\Environment.cpp"><Filter>src\render</Filter></ClCompile>
+    <ClCompile Include="..\src\render\GL.cpp"><Filter>src\render</Filter></ClCompile>
+    <ClCompile Include="..\src\render\IBL.cpp"><Filter>src\render</Filter></ClCompile>
+    <ClCompile Include="..\src\render\Mesh.cpp"><Filter>src\render</Filter></ClCompile>
+    <ClCompile Include="..\src\render\Primitives.cpp"><Filter>src\render</Filter></ClCompile>
+    <ClCompile Include="..\src\render\Renderer.cpp"><Filter>src\render</Filter></ClCompile>
+    <ClCompile Include="..\src\render\Shader.cpp"><Filter>src\render</Filter></ClCompile>
+    <ClCompile Include="..\src\render\ShadowMap.cpp"><Filter>src\render</Filter></ClCompile>
+    <ClCompile Include="..\src\render\StbImpl.cpp"><Filter>src\render</Filter></ClCompile>
+    <ClCompile Include="..\src\render\TextOverlay.cpp"><Filter>src\render</Filter></ClCompile>
+    <ClCompile Include="..\src\render\Texture.cpp"><Filter>src\render</Filter></ClCompile>
+    <ClCompile Include="..\src\scene\Camera.cpp"><Filter>src\scene</Filter></ClCompile>
+    <ClCompile Include="..\src\scene\Light.cpp"><Filter>src\scene</Filter></ClCompile>
+    <ClCompile Include="..\src\scene\Scene.cpp"><Filter>src\scene</Filter></ClCompile>
+    <ClCompile Include="..\src\scene\SceneNode.cpp"><Filter>src\scene</Filter></ClCompile>
+    <ClCompile Include="..\src\showcase\LivingRoomScene.cpp"><Filter>src\showcase</Filter></ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="..\src\anim\Animator.h"><Filter>src\anim</Filter></ClInclude>
+    <ClInclude Include="..\src\assets\ModelLoader.h"><Filter>src\assets</Filter></ClInclude>
+    <ClInclude Include="..\src\core\Application.h"><Filter>src\core</Filter></ClInclude>
+    <ClInclude Include="..\src\core\Input.h"><Filter>src\core</Filter></ClInclude>
+    <ClInclude Include="..\src\core\Log.h"><Filter>src\core</Filter></ClInclude>
+    <ClInclude Include="..\src\core\Paths.h"><Filter>src\core</Filter></ClInclude>
+    <ClInclude Include="..\src\core\Timer.h"><Filter>src\core</Filter></ClInclude>
+    <ClInclude Include="..\src\diag\Profiler.h"><Filter>src\diag</Filter></ClInclude>
+    <ClInclude Include="..\src\render\Environment.h"><Filter>src\render</Filter></ClInclude>
+    <ClInclude Include="..\src\render\GL.h"><Filter>src\render</Filter></ClInclude>
+    <ClInclude Include="..\src\render\IBL.h"><Filter>src\render</Filter></ClInclude>
+    <ClInclude Include="..\src\render\Material.h"><Filter>src\render</Filter></ClInclude>
+    <ClInclude Include="..\src\render\Mesh.h"><Filter>src\render</Filter></ClInclude>
+    <ClInclude Include="..\src\render\Primitives.h"><Filter>src\render</Filter></ClInclude>
+    <ClInclude Include="..\src\render\Renderer.h"><Filter>src\render</Filter></ClInclude>
+    <ClInclude Include="..\src\render\Shader.h"><Filter>src\render</Filter></ClInclude>
+    <ClInclude Include="..\src\render\ShadowMap.h"><Filter>src\render</Filter></ClInclude>
+    <ClInclude Include="..\src\render\TextOverlay.h"><Filter>src\render</Filter></ClInclude>
+    <ClInclude Include="..\src\render\Texture.h"><Filter>src\render</Filter></ClInclude>
+    <ClInclude Include="..\src\scene\Camera.h"><Filter>src\scene</Filter></ClInclude>
+    <ClInclude Include="..\src\scene\Light.h"><Filter>src\scene</Filter></ClInclude>
+    <ClInclude Include="..\src\scene\Scene.h"><Filter>src\scene</Filter></ClInclude>
+    <ClInclude Include="..\src\scene\SceneNode.h"><Filter>src\scene</Filter></ClInclude>
+    <ClInclude Include="..\src\showcase\LivingRoomScene.h"><Filter>src\showcase</Filter></ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="..\shaders\adapt.frag"><Filter>shaders</Filter></None>
+    <None Include="..\shaders\bloom_down.frag"><Filter>shaders</Filter></None>
+    <None Include="..\shaders\bloom_up.frag"><Filter>shaders</Filter></None>
+    <None Include="..\shaders\brdf_lut.frag"><Filter>shaders</Filter></None>
+    <None Include="..\shaders\common\brdf.glsl"><Filter>shaders\common</Filter></None>
+    <None Include="..\shaders\common\frame.glsl"><Filter>shaders\common</Filter></None>
+    <None Include="..\shaders\common\material.glsl"><Filter>shaders\common</Filter></None>
+    <None Include="..\shaders\common\sampling.glsl"><Filter>shaders\common</Filter></None>
+    <None Include="..\shaders\cube.vert"><Filter>shaders</Filter></None>
+    <None Include="..\shaders\equirect_to_cube.frag"><Filter>shaders</Filter></None>
+    <None Include="..\shaders\fullscreen.vert"><Filter>shaders</Filter></None>
+    <None Include="..\shaders\irradiance.frag"><Filter>shaders</Filter></None>
+    <None Include="..\shaders\luminance.frag"><Filter>shaders</Filter></None>
+    <None Include="..\shaders\pbr.frag"><Filter>shaders</Filter></None>
+    <None Include="..\shaders\pbr.vert"><Filter>shaders</Filter></None>
+    <None Include="..\shaders\prefilter.frag"><Filter>shaders</Filter></None>
+    <None Include="..\shaders\prepass.frag"><Filter>shaders</Filter></None>
+    <None Include="..\shaders\shadow.frag"><Filter>shaders</Filter></None>
+    <None Include="..\shaders\shadow.vert"><Filter>shaders</Filter></None>
+    <None Include="..\shaders\sky.frag"><Filter>shaders</Filter></None>
+    <None Include="..\shaders\sky.vert"><Filter>shaders</Filter></None>
+    <None Include="..\shaders\ssao.frag"><Filter>shaders</Filter></None>
+    <None Include="..\shaders\ssao_blur.frag"><Filter>shaders</Filter></None>
+    <None Include="..\shaders\text.frag"><Filter>shaders</Filter></None>
+    <None Include="..\shaders\text.vert"><Filter>shaders</Filter></None>
+    <None Include="..\shaders\tonemap.frag"><Filter>shaders</Filter></None>
+    <None Include="..\docs\ARCHITECTURE.md"><Filter>docs</Filter></None>
+    <None Include="..\docs\ASSETS.md"><Filter>docs</Filter></None>
+    <None Include="..\docs\GRAPHICS_MATH.md"><Filter>docs</Filter></None>
+    <None Include="..\docs\PHASE2_REPORT.md"><Filter>docs</Filter></None>
+    <None Include="..\README.md"></None>
+  </ItemGroup>
+</Project>

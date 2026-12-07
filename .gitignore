@@ -1,0 +1,16 @@
+# build output
+bin/
+build/
+*.user
+.vs/
+logs/
+# large downloaded assets (re-downloadable with tools/fetch_assets.py; manifest is tracked)
+assets/textures/
+assets/hdri/
+assets/models/
+assets/cache/
+# generated output
+screenshots/
+benchmark/
+checkpoints/*/SmartVilla_phase2.exe
+__pycache__/

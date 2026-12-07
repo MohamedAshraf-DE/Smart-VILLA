@@ -1,0 +1,57 @@
+#pragma once
+// Metallic-roughness PBR material (same model as glTF 2.0 / Unity HDRP Lit / Unreal).
+//
+//   baseColor  : albedo for dielectrics, specular colour (F0) for metals  (linear RGB)
+//   metallic   : 0 = dielectric (F0 = 0.04), 1 = metal (F0 = baseColor, no diffuse)
+//   roughness  : perceptual roughness; the BRDF uses alpha = roughness^2
+//   normal map : tangent-space perturbation of the surface normal
+//   occlusion  : baked small-scale ambient occlusion (affects indirect light only)
+//   emissive   : light emitted by the surface (linear, HDR - may exceed 1)
+//
+// Each factor multiplies its texture. Roughness / metallic / AO textures may be one
+// packed image (glTF "ARM": R = AO, G = roughness, B = metallic): the *Channel
+// fields say which channel to read.
+#include "render/Texture.h"
+
+#include <glm/glm.hpp>
+#include <string>
+
+namespace sv {
+
+enum class AlphaMode { Opaque = 0, Mask = 1, Glass = 2, Additive = 3 };
+enum class ShadingModel { Standard = 0, Foliage = 1, Flame = 2, Screen = 3 };
+
+struct Material {
+    std::string name;
+
+    glm::vec4 baseColor{1.0f};
+    float     metallic = 0.0f;
+    float     roughness = 0.5f;
+    float     normalScale = 1.0f;
+    float     occlusionStrength = 1.0f;
+    glm::vec3 emissive{0.0f};
+    float     emissiveIntensity = 1.0f;
+    int       lightGroup = -1;            // >=0: emissive follows that light group's on/off level
+
+    TexturePtr albedoMap, normalMap, roughnessMap, metallicMap, occlusionMap, emissiveMap;
+    int roughnessChannel = 0, metallicChannel = 0, occlusionChannel = 0;
+
+    // UV transform: uv' = rotate(uv * uvScale, uvRotation) + uvOffset.
+    // For procedural architecture uv is in metres, so uvScale = 1 / (metres per texture tile).
+    glm::vec2 uvScale{1.0f};
+    glm::vec2 uvOffset{0.0f};
+    float     uvRotation = 0.0f;           // radians
+    float     macroVariation = 0.0f;       // 0..1 low-frequency tint noise to hide texture tiling
+    glm::vec2 normalUVScale{1.0f};         // extra tiling for the normal map only (glTF KHR_texture_transform)
+
+    AlphaMode    alphaMode = AlphaMode::Opaque;
+    float        alphaCutoff = 0.5f;
+    bool         doubleSided = false;
+    ShadingModel shading = ShadingModel::Standard;
+    float        transmission = 0.0f;      // glass: fraction of light passing through
+    bool         castShadow = true;
+};
+
+using MaterialPtr = std::shared_ptr<Material>;
+
+} // namespace sv

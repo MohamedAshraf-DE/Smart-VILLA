@@ -1,0 +1,69 @@
+#pragma once
+// Hierarchical transformations (scene graph).
+//
+// Every node stores a LOCAL transform made of translation T, rotation R and scale S:
+//        local = T * R * S          (applied to a point right-to-left: scale, rotate, translate)
+// and its WORLD matrix is the product of all ancestors:
+//        world = parent.world * local
+//
+// Example - the hinged door:  doorHinge (T = hinge position, R = rotation about Y)
+//                               +-- doorLeaf (T = +half width along X)  -> mesh
+// Rotating the hinge node swings the leaf around the hinge line instead of its centre.
+#include "render/Material.h"
+#include "render/Mesh.h"
+
+#include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace sv {
+
+struct Transform {
+    glm::vec3 position{0.0f};
+    glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
+    glm::vec3 scale{1.0f};
+
+    glm::mat4 matrix() const;   // T * R * S
+    void setEulerDegrees(const glm::vec3& pitchYawRoll);
+};
+
+struct MeshDraw {
+    std::shared_ptr<Mesh> mesh;
+    MaterialPtr material;
+};
+
+class SceneNode {
+public:
+    explicit SceneNode(std::string name) : m_name(std::move(name)) {}
+
+    SceneNode* addChild(const std::string& name);
+    SceneNode* addChild(std::unique_ptr<SceneNode> child);
+    void addMesh(std::shared_ptr<Mesh> mesh, MaterialPtr material) { m_draws.push_back({std::move(mesh), std::move(material)}); }
+
+    void updateWorld(const glm::mat4& parentWorld);   // recursive
+    AABB worldBounds() const;                          // recursive, after updateWorld
+
+    Transform transform;
+    bool visible = true;
+
+    const std::string& name() const { return m_name; }
+    const glm::mat4& world() const { return m_world; }
+    const std::vector<MeshDraw>& draws() const { return m_draws; }
+    std::vector<MeshDraw>& draws() { return m_draws; }
+    const std::vector<std::unique_ptr<SceneNode>>& children() const { return m_children; }
+    SceneNode* parent() const { return m_parent; }
+    SceneNode* find(const std::string& name);
+    // Deep copy of the hierarchy; meshes and materials are shared (cheap instancing).
+    std::unique_ptr<SceneNode> clone() const;
+
+private:
+    std::string m_name;
+    glm::mat4 m_world{1.0f};
+    SceneNode* m_parent = nullptr;
+    std::vector<MeshDraw> m_draws;
+    std::vector<std::unique_ptr<SceneNode>> m_children;
+};
+
+} // namespace sv
