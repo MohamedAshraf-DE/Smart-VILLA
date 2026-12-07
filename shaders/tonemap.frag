@@ -1,0 +1,81 @@
+// Final HDR -> display conversion:
+//   1. add bloom (energy-conserving mix)
+//   2. exposure (manual EV or auto: exposure = key / adapted average luminance)
+//   3. tone mapping curve (compresses unlimited HDR range into 0..1)
+//   4. linear -> sRGB transfer function (the display expects gamma-encoded values)
+//   5. tiny dither so 8-bit output does not band in smooth gradients (sky, walls)
+layout(binding = 0) uniform sampler2D uHDR;
+layout(binding = 1) uniform sampler2D uBloom;
+layout(binding = 2) uniform sampler2D uAdapted;
+uniform float uBloomStrength;
+uniform float uExposureEV;       // compensation in stops
+uniform int   uAutoExposure;
+uniform float uManualExposure;
+uniform vec2  uLumRange;          // clamp of the adapted luminance (min, max)
+uniform int   uOperator;          // 0 none (clamp), 1 Reinhard, 2 ACES (Hill fit), 3 AgX
+uniform int   uRawDebug;          // 1: debug view, skip exposure / tone curve
+uniform float uVignette;
+in vec2 vUV;
+layout(location = 0) out vec4 outColor;
+
+vec3 acesFitted(vec3 v) {
+    // Stephen Hill's fit of the ACES RRT+ODT, including the sRGB <-> ACEScg matrices
+    const mat3 inM = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777);
+    const mat3 outM = mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602);
+    v = inM * v;
+    vec3 a = v * (v + 0.0245786) - 0.000090537;
+    vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081;
+    return clamp(outM * (a / b), 0.0, 1.0);
+}
+
+// AgX (Troy Sobotka) - minimal polynomial approximation by Benjamin Wrensch.
+// Desaturates very bright colours gracefully instead of shifting hues (good for archviz).
+vec3 agxContrast(vec3 x) {
+    vec3 x2 = x * x, x4 = x2 * x2;
+    return 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232;
+}
+vec3 agx(vec3 c) {
+    const mat3 inM = mat3(0.842479062253094, 0.0423282422610123, 0.0423756549057051,
+                          0.0784335999999992, 0.878468636469772, 0.0784336,
+                          0.0792237451477643, 0.0791661274605434, 0.879142973793104);
+    const mat3 outM = mat3(1.19687900512017, -0.0528968517574562, -0.0529716355144438,
+                           -0.0980208811401368, 1.15190312990417, -0.0980434501171241,
+                           -0.0990297440797205, -0.0989611768448433, 1.15107367264116);
+    const float minEv = -12.47393, maxEv = 4.026069;
+    c = inM * max(c, vec3(1e-10));
+    c = clamp((log2(c) - minEv) / (maxEv - minEv), 0.0, 1.0);
+    c = agxContrast(c);
+    c = outM * c;
+    return clamp(pow(max(c, vec3(0.0)), vec3(2.2)), 0.0, 1.0);   // AgX output is display-referred, back to linear
+}
+
+vec3 linearToSRGB(vec3 c) {
+    c = clamp(c, 0.0, 1.0);
+    return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+}
+
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+
+void main() {
+    vec3 c = texture(uHDR, vUV).rgb;
+    if (uRawDebug == 1) { outColor = vec4(linearToSRGB(c), 1.0); return; }
+    c = mix(c, texture(uBloom, vUV).rgb, uBloomStrength);
+
+    float exposure = uManualExposure;
+    if (uAutoExposure == 1) {
+        float avg = clamp(texelFetch(uAdapted, ivec2(0), 0).r, uLumRange.x, uLumRange.y);
+        exposure = 0.18 / avg;    // map the average scene luminance to middle grey
+    }
+    c *= exposure * exp2(uExposureEV);
+
+    if (uOperator == 1) c = c / (1.0 + c);
+    else if (uOperator == 2) c = acesFitted(c);
+    else if (uOperator == 3) c = agx(c);
+
+    vec2 d = vUV - 0.5;
+    c *= mix(1.0, smoothstep(0.85, 0.2, length(d)), uVignette);
+
+    vec3 s = linearToSRGB(c);
+    s += (hash(gl_FragCoord.xy) + hash(gl_FragCoord.xy + 17.0) - 1.0) / 255.0;   // triangular dither
+    outColor = vec4(s, 1.0);
+}
