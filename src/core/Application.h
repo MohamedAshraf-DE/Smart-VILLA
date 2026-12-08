@@ -37,6 +37,8 @@ struct AppOptions {
     std::string captureOnly;
     int benchmarkView = -1;
     std::string recordDir;
+    bool keytest = false;             // --keytest: scripted key presses through the GLUT callbacks
+    std::vector<std::string> looks;   // --look "ex,ey,ez;tx,ty,tz;fov;phase;name" (repeatable): quick shots
     int quality = -1;                 // --quality low|medium|high|ultra (default High)            // --record DIR: offline walkthrough frames (JPEG, 30 fps)           // --view N: benchmark a fixed viewpoint instead of the tour          // --only <text>: capture just the shots whose name contains it
 };
 
@@ -85,6 +87,7 @@ private:
         int frames = 12;
     };
     void buildCaptureScript();
+    void buildKeyTest();
     void stepCapture();
     void stepBenchmark(double dt);
     void writeBenchmark();

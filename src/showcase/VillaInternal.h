@@ -32,14 +32,18 @@ constexpr float CANT = 8.4f;        // south cantilever edge (balcony / canopy)
 constexpr float GX0 = 10.0f, GX1 = 16.5f, GZ0 = -6.0f, GZ1 = 1.5f, GH = 3.2f;
 // Terrace platform and pool on the 1.2 x 0.6 m paving grid (origin x -8.4, z 6.0)
 constexpr float TX0 = -12.0f, TX1 = 12.0f, TZ0 = 6.0f, TZ1 = 19.2f;
-constexpr float PX0 = -8.4f, PX1 = 3.6f, PZ0 = 12.6f, PZ1 = 17.4f;
+// Phase 4: 15.6 x 6.0 m pool (was 12 x 4.8) with a vanishing (infinity) edge on the south
+// side, spilling into a catch channel; edges on paving joints (x -10.8 / 4.8, z 12.6 / 18.6)
+constexpr float PX0 = -10.8f, PX1 = 4.8f, PZ0 = 12.6f, PZ1 = 18.6f;
+constexpr float SPILL = PZ1 + 0.2f;   // outer face of the vanishing-edge wall
+constexpr float CATCH_WATER = -0.34f; // catch channel water level
 constexpr float WATER = -0.08f, POOL_FLOOR = -1.55f;
 const vec2 kPaveOrigin{-8.4f, 6.0f};
 
 struct Mats {
     // structure / exterior
     MaterialPtr render, renderSoffit, cedar, limestone, concrete, slabEdge, glass, frame, blackMetal, steel, brass, bronze;
-    MaterialPtr deck, deckGrout, driveway, gravel, grass, poolTile, water, coping, ledStrip, ledExterior, ledPool, soilBed;
+    MaterialPtr deck, deckGrout, driveway, gravel, grass, poolTile, water, spill, coping, ledStrip, ledExterior, ledPool, soilBed;
     // interior
     MaterialPtr floorStone, floorGrout, plaster, ceiling, oak, oakSlat, walnut, marbleWhite, marbleDark, travertineBench;
     MaterialPtr parquet, rug, rugBed, felt, mirror, ovenGlass, fireBox, flame, tvGlass, cabinetLight, downLens, downLensExt;
@@ -64,6 +68,8 @@ struct Ctx {
     SceneNode* placeLod(const std::vector<std::string>& files, const std::vector<float>& bands, vec3 pos, float yawDeg,
                         float scale, const char* category);
     std::unique_ptr<SceneNode> load(const std::string& rel, int lightGroup);
+    // Replaces every draw of material 'name' under n (e.g. the screen of an imported TV).
+    int swapMaterial(SceneNode* n, const std::string& name, const MaterialPtr& with);
 
     // Lights
     LocalLight& spot(const char* name, vec3 pos, vec3 dir, float kelvin, float intensity, float innerDeg, float outerDeg,

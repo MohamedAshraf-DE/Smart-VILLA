@@ -256,3 +256,94 @@ The first-person camera queries the highest walkable surface under it whose top 
 one step (0.45 m) above the current feet height, falling back to the terrain height function.
 The eye height then eases toward it, `y ← y + (target − y)(1 − e^{−λΔt})` (λ = 14 going up,
 10 going down), which climbs the 0.18 m risers of the stair smoothly at any frame rate.
+
+**Phase 4 fix: never fall through a floor.** A move is now also refused when the floor under
+the new position would be more than 1.5 m *below* the current one. Storeys are 3.6 m apart and
+terrain banks drop at most about 1 m, so walking stays free. Before this, a footstep landing in
+the 40 mm joint between the top tread and the first-floor slab found only the ground floor, and
+the player dropped through the slab. The joint now also has a walk strip.
+
+## 16. Pool water (Phase 4, after GPU Gems 1 ch. 1)
+
+**Surface normal: a sum of directional waves.** For waves `h(p,t) = Σ Aᵢ sin(kᵢ dᵢ·p − ωᵢ t + φᵢ)`,
+the gradient is analytic: `∇h = Σ Aᵢ kᵢ dᵢ cos(kᵢ dᵢ·p − ωᵢ t + φᵢ)`, so `N = normalize(−∂h/∂x, 1, −∂h/∂z)`.
+No vertices move and no normal texture is needed.
+
+- **Sizes.** A pool is sheltered water, so there is no swell. The six wavelengths run from
+  0.9 m down to 0.12 m, with amplitudes from 2 mm down to 0.25 mm, so the slopes `kA` are about 0.013.
+- **Speed.** Each wave travels at the capillary-gravity dispersion rate, `ω² = g k + (σ/ρ) k³`
+  (with `σ/ρ = 7.3·10⁻⁵ m³/s²`), so short ripples move faster than gravity waves would.
+- **Ripples.** A drifting value-noise gradient adds cat's-paw ripples. A low-frequency gust
+  term modulates them.
+
+**Anti-aliasing by slope variance.** Each wave fades out once its wavelength drops below about
+two pixels of surface footprint (`px = |fwidth(P.xz)|`). Its lost slope variance `½(kA)²` is not
+thrown away. It is added to the GGX roughness of the sun glint, `α = √(0.012² + 2·Σ½(kA)²)`
+(the LEAN / Toksvig idea). Distant water therefore turns into a wider, softer highlight instead
+of sparkling noise.
+
+**Light transport at the surface.**
+- *Reflection:* Schlick Fresnel with `F₀ = 0.02` (water IOR 1.33). The reflection uses
+  screen-space reflections, falling back to the probe or sky.
+- *Refraction:* the opaque scene image, sampled at a UV offset by `N.xz`. The offset shrinks
+  with depth so far water does not swim.
+- *Absorption:* Beer-Lambert, `T = exp(−σₐ·d)`, where `d` is the view-ray length through the
+  water (scene depth minus surface depth).
+  - With `σₐ = (0.40, 0.07, 0.035) m⁻¹`, red dies first and deep water turns turquoise.
+  - The absorbed fraction `1 − T` is replaced by in-scattered sky light,
+    `σ_s · E_up + glow`. At night, `glow` is the pool-light group's emission.
+- *Output:* `colour = refr·(1 − F) + refl·F + sun glint`.
+
+**Caustics (pool floor and walls).**
+- *Pattern:* the bright network is the edge set of an animated Voronoi diagram. The intensity
+  is `1 − smoothstep(0, w, F₂ − F₁)` of the two nearest feature points, at two scales.
+- *Energy:* it is remapped to a multiplier with mean ≈ 1, because caustics redistribute light
+  and do not add it. Blurring widens `w` and lowers the contrast by `0.07/w`, leaving the mean
+  unchanged.
+- *Projection:* the pattern is sampled where the *refracted* sun ray enters the water. By
+  Snell's law (`sin θₜ = sin θᵢ / 1.33`), a floor point at depth `D` maps to
+  `p + Lₜ.xz · D / Lₜ.y`.
+- *Depth falloff:* it is attenuated by `exp(−σₐ·D·1.6)` and blurred with depth.
+
+## 17. Lawn grass that belongs to the lawn (Phase 4)
+
+About 5,600 instances of a 1.5k-triangle grass clump (BlenderKit) are placed on a jittered
+0.36 m grid. They are drawn only within 8.75 m of the camera. Three things make them read as
+part of the turf rather than as dark blotches:
+
+1. **Distance fade without popping.**
+   - In the vertex shader, every vertex is pulled toward its instance origin (and 4 cm into
+     the ground) by `f = 1 − smoothstep(5, 8.5, |cam − origin|)`.
+   - Clumps therefore shrink smoothly into the textured lawn before the LOD cut at 8.75 m
+     removes them.
+2. **Ground-normal shading.**
+   - The blade normal is bent toward the terrain normal: `n' = normalize(mix(n, +Y, 0.5))`.
+   - Back faces of these double-sided cards keep it un-flipped. Flipping a bent normal points
+     it at the soil, which turned half the blades black.
+3. **No self-occlusion.**
+   - Grass is left out of the depth buffer that SSAO and screen-space contact shadows read.
+   - Otherwise every 14 cm clump darkens a halo of lawn around itself.
+   - The grass still occludes and receives the sun's shadow map.
+
+The blade texture had no alpha (blades painted on black), so the cut-out mask was derived at
+preparation time: `α = smoothstep(0.03, 0.09, luminance)`.
+
+## 18. Shadow cascade seam (Phase 4)
+
+Cascade 0 used PCSS (penumbra ∝ receiver-to-blocker distance) and cascade 1 used a fixed
+1.5-texel PCF. A 7 m tree therefore cast a soft shadow on one side of the split and a hard
+one on the other, and a straight seam crossed the lawn. Both cascades now use PCSS, which
+gives the same world-space penumbra. They are cross-faded over the outer 16% of cascade 0:
+`s = mix(s₀, s₁, smoothstep(0.84, 0.99, max|ndc.xy|))`.
+
+## 19. Tree LODs by leaf-island thinning (Phase 4)
+
+Decimating a leaf mesh collapses cards into slivers. Instead, each LOD keeps a random subset
+of whole leaf islands, with probability `keep`, using a deterministic seed. Each survivor is
+scaled about its own centroid by `grow`, so canopy coverage stays roughly constant:
+`coverage ∝ keep · grow²`. Wood meshes are collapse-decimated.
+
+| Tree | LOD 0 | LOD 1 | LOD 2 | Bands |
+|---|---|---|---|---|
+| Olive | 277k | 66k | 19k | 0 / 10 / 22 m |
+| Pine | 161k | 73k | 19k | 0 / 10 / 22 m |

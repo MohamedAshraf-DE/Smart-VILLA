@@ -183,6 +183,9 @@ void buildArchitecture(Ctx& c, SceneNode* root) {
     // stepped frameless glass balustrade on the open side; 20 risers x 180 mm = 3.6 m
     const float sx0 = -0.15f, sx1 = 0.97f, sz = 5.2f, rise = 0.18f, go = 0.29f;
     a.straightStair(m.oak, m.ledStrip, sx0, sx1, sz, -1, 0.0f, 20, rise, go, 0.09f);
+    // stair head: the last tread ends 40 mm short of the slab edge (z -0.31 vs -0.35); a walk
+    // strip bridges it so a footstep landing in the joint never finds the ground floor below
+    a.walk({sx0, F1 - 0.03f, -0.40f}, {sx1, F1, -0.26f});
     for (int i = 0; i < 19; ++i) {
         float top = (i + 1) * rise, za = sz - (i + 1) * go, zb = sz - i * go;
         a.box(m.glass, {sx0 - 0.03f, top, za}, {sx0 - 0.014f, top + 1.0f, zb - 0.004f});

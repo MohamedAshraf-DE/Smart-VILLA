@@ -446,10 +446,12 @@ void Renderer::collect(const glm::mat4& viewProj, Filter f, bool skipGlass, cons
     m_instanceOffset += n;
 }
 
-void Renderer::drawBatches(Shader& s, const std::vector<Batch>& batches, const Scene& scene, bool bindMaterials) {
+void Renderer::drawBatches(Shader& s, const std::vector<Batch>& batches, const Scene& scene, bool bindMaterials,
+                           bool skipGroundCover) {
     const Material* last = nullptr;
     GLint baseLoc = s.loc("uInstanceBase");
     for (const Batch& b : batches) {
+        if (skipGroundCover && b.material->groundNormal > 0.0f) continue;
         if (bindMaterials && b.material != last) { bindMaterial(s, *b.material, scene); last = b.material; }
         glUniform1i(baseLoc, b.firstInstance);
         b.mesh->drawInstanced(b.count);
@@ -635,7 +637,9 @@ void Renderer::bindMaterial(Shader& s, const Material& m, const Scene& scene) {
     s.set("uWater", glm::vec4(m.waterLevel, m.caustics, 0, 0));
     s.set("uWaterAbsorb", glm::vec4(m.waterAbsorption, 0));
     s.set("uWaterScatter", glm::vec4(m.waterScatter, 0));
+    s.set("uWaterGlow", glm::vec4(m.waterGlow * (m.waterGlowGroup >= 0 ? sceneGroupLevel(scene, m.waterGlowGroup) : 0.0f), 0));
     s.set("uWind", settings.wind ? m.wind : glm::vec4(0.0f));
+    s.set("uFade", glm::vec4(m.distanceFade, m.groundNormal, 0.0f));
     TexturePtr white = m_textures.white();
     auto id = [&](const TexturePtr& t, const TexturePtr& fallback) { return t && t->id ? t->id : fallback->id; };
     glBindTextureUnit(0, id(m.albedoMap, white));
@@ -751,7 +755,10 @@ void Renderer::renderPrepassAndSSAO(const Scene& scene, const Camera& camera) {
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     m_prepass.use();
     m_a2cPass = false;
-    drawBatches(m_prepass, m_viewOpaque, scene, true);
+    // Lawn grass (ground-normal materials) stays out of this depth: it is shaded as part of
+    // the turf, so it must neither occlude the ground in SSAO nor cast screen-space contact
+    // shadows (thousands of 14 cm clumps would otherwise darken the lawn in blotches).
+    drawBatches(m_prepass, m_viewOpaque, scene, true, true);
     if (!settings.ssao) return;
 
     glDisable(GL_DEPTH_TEST);

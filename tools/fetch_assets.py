@@ -239,6 +239,16 @@ def main(root):
     if os.path.exists(path):
         with open(path, encoding="utf-8") as f:
             old = json.load(f)
+    bk_root = os.path.join(assets, "downloads", "blenderkit")
+    if os.path.isdir(bk_root):
+        for d in sorted(os.listdir(bk_root)):
+            mp = os.path.join(bk_root, d, "meta.json")
+            if os.path.exists(mp):
+                m = json.load(open(mp, encoding="utf-8"))
+                lic = {"royalty_free": "BlenderKit Royalty Free", "cc_zero": "CC0-1.0"}.get(m["license"], m["license"])
+                manifest.append(dict(id=m["id"], name=m["name"], type="model", source="BlenderKit", url=m["url"],
+                                     author=m["author"], license=lic, files=[m["file"].replace("assets/", "", 1)],
+                                     modifications="prepared in Blender: see assets/asset_recipes.json"))
     old_by_id = {e["id"]: e for e in old}
     for e in manifest:   # downloaded entries: keep a previously documented modification note
         prev = old_by_id.get(e["id"])
@@ -248,7 +258,8 @@ def main(root):
             if prev and k in prev:
                 e[k] = prev[k]
     ids = {e["id"] for e in manifest}
-    manifest += [e for e in old if e["id"] not in ids]   # authored / derived assets
+    # authored / derived assets; BlenderKit entries only while their download folder exists
+    manifest += [e for e in old if e["id"] not in ids and e.get("source") != "BlenderKit"]
     with open(path, "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
     print("wrote asset_manifest.json with", len(manifest), "entries")

@@ -61,12 +61,23 @@ struct Material {
     // Vegetation wind (vertex animation): x sway at the top (m), y leaf flutter (m),
     // z plant height (m), w phase variation
     glm::vec4 wind{0.0f};
+    // Distance fade (instanced lawn grass): between x and y metres from the camera each
+    // instance shrinks into the ground in the vertex shader (no popping, no pre-pass
+    // mismatch). 0 = off.
+    glm::vec2 distanceFade{0.0f};
+    // 0..1: bend the shading normal towards +Y (lawn grass is lit like the turf it stands
+    // on, so the instanced blades and the ground texture read as one surface)
+    float groundNormal = 0.0f;
     // Pool: water surface height for underwater caustics on this material (y, m)
     float     waterLevel = -1e9f;
     float     caustics = 0.0f;
     // Water surface (ShadingModel::Water): absorption per metre and scattering colour
     glm::vec3 waterAbsorption{0.45f, 0.11f, 0.075f};
     glm::vec3 waterScatter{0.02f, 0.11f, 0.13f};
+    // Underwater lights (night): radiance in-scattered by the water volume, scaled by the
+    // on/off level of light group waterGlowGroup (the pool lights)
+    glm::vec3 waterGlow{0.0f};
+    int       waterGlowGroup = -1;
 };
 
 using MaterialPtr = std::shared_ptr<Material>;

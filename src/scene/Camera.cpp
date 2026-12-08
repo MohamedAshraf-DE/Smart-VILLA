@@ -151,8 +151,12 @@ void Camera::updateFirstPerson(const Input& in, float dt, const Scene& scene) {
     if (noclip) { m_position += step; m_groundValid = false; return; }
     // Axis-separated collision response: try X, then Z, so the camera slides along walls.
     // A move is also refused where the floor would rise by more than one step.
+    // A move is refused, too, where the floor would DROP by more than 1.5 m: storeys are
+    // 3.6 m apart, so a footstep over a joint or a slab edge can never fall through a floor
+    // (terrain banks and the terrace edge drop at most ~1 m and stay walkable).
     auto tryMove = [&](glm::vec3 p) {
         float g = scene.groundHeight(p.x, p.z, m_groundY);
+        if (g < m_groundY - 1.5f) return false;
         if (collides(p, std::max(g, m_groundY), colliders)) return false;
         m_position.x = p.x; m_position.z = p.z;
         m_groundY = g;

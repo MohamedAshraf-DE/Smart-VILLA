@@ -1,5 +1,7 @@
 #pragma once
-// Phase 3: the complete luxury villa.
+// Phase 3: the complete luxury villa. Phase 4: professional BlenderKit assets (car, trees,
+// planting, bedroom/bath/kitchen furnishing, art, wall TV), enlarged vanishing-edge pool,
+// instanced lawn grass, TV light group.
 //
 // Two-storey modern villa (white rendered volumes, cedar cladding, deep cantilevered
 // slabs, panoramic glazing) on a landscaped plot with a terrace, pool, garden, driveway
@@ -10,7 +12,8 @@
 //   outside        north: entrance court, driveway, garage   south: terrace, pool, lawn, trees
 //
 // ALL architecture is procedural (ArchKit / MeshBuilder); imported GLBs are furniture
-// (authored in Blender, tools/blender/author_furniture.py), plants, trees and the car.
+// (authored in Blender, tools/blender/author_furniture.py, or licensed downloads prepared by
+// tools/blender/prepare_assets.py), plants, trees and the car.
 //
 // Time of day: four HDRI skies (afternoon, sunset, blue hour, night) cross-faded with
 // matching sun, exposure limits, colour grade and light groups (DayPhase).
@@ -43,7 +46,7 @@ public:
     // validation script and for the future Unity HDRP port).
     void exportLayout(const Scene& scene, const std::string& path) const;
 
-    int groupInterior = -1, groupExterior = -1, groupPool = -1, groupFireplace = -1;
+    int groupInterior = -1, groupExterior = -1, groupPool = -1, groupFireplace = -1, groupTV = -1;
     size_t proceduralTriangles = 0, importedTriangles = 0;
     double modelLoadSeconds = 0.0;
 

@@ -145,7 +145,7 @@ private:
     void destroyTargets();
     void buildDrawList(Scene& scene, const glm::vec3& eye);
     void collect(const glm::mat4& viewProj, Filter f, bool skipGlass, const glm::vec3& eye, std::vector<Batch>& out);
-    void drawBatches(Shader& s, const std::vector<Batch>& batches, const Scene& scene, bool bindMaterials);
+    void drawBatches(Shader& s, const std::vector<Batch>& batches, const Scene& scene, bool bindMaterials, bool skipGroundCover = false);
     void uploadLights(const Scene& scene, float time);
     void uploadLightData(const Scene& scene);
     void uploadProbes(const Scene& scene, bool capture);

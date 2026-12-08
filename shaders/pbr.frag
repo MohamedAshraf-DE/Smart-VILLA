@@ -11,6 +11,7 @@
 #include "common/brdf.glsl"
 #include "common/material.glsl"
 #include "common/lighting.glsl"
+uniform vec4 uFade;   // z: ground-normal bend of lawn grass (see pbr.vert)
 
 in VS_OUT {
     vec3 worldPos;
@@ -53,29 +54,69 @@ vec3 shadeLocal(uint i, vec3 P, vec3 N, vec3 Ng, vec3 V, vec3 albedo, float meta
     return c;
 }
 
-// Animated caustics on surfaces below the pool's water level: two layers of ridged
-// noise (thin bright lines where light is focused by the waves).
-float caustics(vec2 p, float t) {
-    float c1 = 1.0 - abs(valueNoise(p * 2.3 + vec2(t * 0.35, t * 0.21)) * 2.0 - 1.0);
-    float c2 = 1.0 - abs(valueNoise(p * 2.9 - vec2(t * 0.27, -t * 0.31) + 13.0) * 2.0 - 1.0);
-    return pow(c1, 7.0) + pow(c2, 7.0);
+// Pool caustics. The rippled surface focuses sunlight into a network of bright lines on
+// the floor and walls; a classic real-time stand-in is the edge set of an animated
+// Voronoi diagram (distance to the 2nd-nearest minus the nearest feature point, F2 - F1,
+// is 0 on the cell borders). Two layers at different scales and speeds interfere like
+// real caustics. 'blur' widens the lines: deeper surfaces and distant pixels get softer,
+// lower-contrast caustics (light focuses at a finite depth; no sub-pixel aliasing).
+vec2 hash22(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.xx + p3.yz) * p3.zy);
+}
+float causticEdge(vec2 p, float t) {
+    vec2 i = floor(p), f = fract(p);
+    float d1 = 8.0, d2 = 8.0;
+    for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x) {
+            vec2 g = vec2(x, y);
+            vec2 h = hash22(i + g);
+            vec2 o = 0.5 + 0.4 * sin(t * (0.5 + 0.6 * h) + 6.2831 * h);
+            float d = length(g + o - f);
+            if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+        }
+    return d2 - d1;
+}
+// Returns a light multiplier with mean ~1 (caustics redistribute light, they do not add it).
+float caustics(vec2 p, float t, float blur) {
+    float w = 0.07 + blur;
+    float c = (1.0 - smoothstep(0.0, w, causticEdge(p * 3.4, t * 0.9))) +
+              0.6 * (1.0 - smoothstep(0.0, w, causticEdge(p * 5.3 + 7.3, t * 1.25)));
+    float contrast = 0.07 / w;              // blurred caustics lose contrast, not energy
+    return 1.0 + (c - 0.32) * 1.6 * contrast;
 }
 
-// Water surface: sum of directional sine waves + fine ripples, analytic gradient.
-vec3 waterNormal(vec2 p, float t) {
-    const vec4 W[4] = vec4[](vec4(0.85, 0.53, 1.10, 0.012), vec4(-0.42, 0.91, 1.73, 0.008),
-                             vec4(0.21, -0.98, 2.61, 0.005), vec4(-0.93, -0.36, 3.90, 0.003));
+// Pool water surface (GPU Gems 1, ch. 1: sum of directional waves with an analytic
+// normal). A pool is sheltered water: no swell, only wind ruffle - capillary-gravity
+// ripples of 0.12-0.9 m with millimetre amplitudes (slope k*A ~ 0.013 each). Phase speed
+// from the capillary-gravity dispersion relation w^2 = g k + (sigma / rho) k^3.
+// px = pixel footprint on the surface (m): waves shorter than ~2 pixels fade out, so the
+// surface never aliases into sparkle at a distance (their slope variance goes into the
+// glint roughness instead).
+vec3 waterNormal(vec2 p, float t, float px, out float lostSlope) {
+    const vec4 W[6] = vec4[](vec4(0.94, 0.34, 0.90, 0.0020), vec4(0.62, 0.78, 0.55, 0.0012),
+                             vec4(0.99, -0.14, 0.37, 0.0008), vec4(0.31, 0.95, 0.26, 0.00055),
+                             vec4(0.83, -0.56, 0.18, 0.00038), vec4(-0.20, 0.98, 0.12, 0.00025));
     vec2 g = vec2(0.0);
-    for (int i = 0; i < 4; ++i) {
-        vec2 d = W[i].xy;
-        float k = W[i].z * 2.0;
-        float w = sqrt(9.81 * k);            // deep-water dispersion relation
-        g += d * k * W[i].w * cos(dot(d, p) * k - w * t * 0.5);
+    lostSlope = 0.0;
+    for (int i = 0; i < 6; ++i) {
+        vec2 d = normalize(W[i].xy);
+        float k = 6.2831853 / W[i].z;
+        float w = sqrt(9.81 * k + 7.3e-5 * k * k * k);
+        float keep = 1.0 - smoothstep(0.2 * W[i].z, 0.55 * W[i].z, px);
+        float slope = k * W[i].w;
+        g += d * slope * cos(dot(d, p) * k - w * t + float(i) * 1.7) * keep;
+        lostSlope += slope * slope * 0.5 * (1.0 - keep);
     }
-    float e = 0.04;
-    vec2 q = p * 3.1 + vec2(t * 0.11, t * 0.07);
+    // fine wind-driven cat's-paw ripples drifting across the pool
+    float e = 0.02;
+    vec2 q = p * 7.0 + vec2(t * 0.35, t * 0.22);
+    float keepN = 1.0 - smoothstep(0.03, 0.09, px);
     float n0 = valueNoise(q), nx = valueNoise(q + vec2(e, 0)), nz = valueNoise(q + vec2(0, e));
-    g += vec2(nx - n0, nz - n0) / e * 0.010;
+    float gust = 0.6 + 0.4 * valueNoise(p * 0.35 + vec2(t * 0.05, 0.0));
+    g += vec2(nx - n0, nz - n0) / e * 0.0016 * keepN * gust;
+    lostSlope += 0.0002 * (1.0 - keepN);
     return normalize(vec3(-g.x, 1.0, -g.y));
 }
 
@@ -117,7 +158,8 @@ void main() {
 
     // ---- water surface ------------------------------------------------------------
     if (uChannels.w == SHADING_WATER) {
-        vec3 N = waterNormal(P.xz, uCamPos.w);
+        float lostSlope;
+        vec3 N = waterNormal(P.xz, uCamPos.w, length(fwidth(P.xz)), lostSlope);
         if (dot(N, V) < 0.05) N = normalize(N + V * (0.05 - dot(N, V)));
         float NdotV = max(dot(N, V), 1e-3);
         float Fw = F_Schlick(NdotV, vec3(0.02)).r;   // water IOR 1.33 -> F0 = 0.02
@@ -133,7 +175,7 @@ void main() {
             vec3 L = uSunDir.xyz;
             vec3 H = normalize(V + L);
             float NdotL = max(dot(N, L), 0.0);
-            float aw = 0.012;
+            float aw = sqrt(0.012 * 0.012 + 2.0 * lostSlope);   // filtered ripples widen the glint
             sunSpec = D_GGX(max(dot(N, H), 0.0), aw) * V_SmithGGXCorrelated(NdotV, NdotL, aw) * Fw * uSunColor.rgb * NdotL *
                       sunShadow(P, vec3(0, 1, 0));
             upIrr += uSunColor.rgb * max(L.y, 0.0) / PI * 0.5;
@@ -144,14 +186,14 @@ void main() {
         if (!capture) {
             vec2 suv = gl_FragCoord.xy * uScreen.zw;
             float surfDepth = linearizeDepth(gl_FragCoord.z);
-            vec2 ruv = clamp(suv + N.xz * 0.045 / max(surfDepth * 0.25, 1.0), vec2(0.001), vec2(0.999));
+            vec2 ruv = clamp(suv + N.xz * 0.11 / max(surfDepth * 0.25, 1.0), vec2(0.001), vec2(0.999));
             float behind = linearizeDepth(textureLod(uSceneDepth, ruv, 0.0).r);
             if (behind < surfDepth) { ruv = suv; behind = linearizeDepth(textureLod(uSceneDepth, ruv, 0.0).r); }
             float thickness = clamp((behind - surfDepth) * mix(0.45, 1.0, NdotV), 0.0, 30.0);
             vec3 T = exp(-uWaterAbsorb.rgb * thickness);
-            refr = textureLod(uSceneColor, ruv, 0.0).rgb * T + uWaterScatter.rgb * upIrr * (1.0 - T);
+            refr = textureLod(uSceneColor, ruv, 0.0).rgb * T + (uWaterScatter.rgb * upIrr + uWaterGlow.rgb) * (1.0 - T);
         } else {
-            refr = uWaterScatter.rgb * upIrr;
+            refr = uWaterScatter.rgb * upIrr + uWaterGlow.rgb;
         }
         vec3 col = refr * (1.0 - Fw) + refl * Fw * specOn + sunSpec * specOn;
         if (uFeatures2.z > 0.0) col = mix(col, uFogColor.rgb, 1.0 - exp(-uFeatures2.z * max(viewDist - uFogColor.w, 0.0)));
@@ -171,7 +213,9 @@ void main() {
 
     // ---- normal: geometric -> tangent frame -> normal map ----------------------------
     vec3 Ng = normalize(fs.normal);
-    if (uModes.y == 1 && !gl_FrontFacing) Ng = -Ng;
+    // double-sided: back faces use the flipped normal - except ground-bent grass (uFade.z),
+    // whose normal already points up for both sides of the blade
+    if (uModes.y == 1 && !gl_FrontFacing && uFade.z <= 0.0) Ng = -Ng;
     vec3 N = Ng;
     if (uFeatures.z > 0.5 && uPBR.z > 0.0) {
         vec3 T = normalize(fs.tangent.xyz - Ng * dot(Ng, fs.tangent.xyz));
@@ -210,8 +254,11 @@ void main() {
         vec3 sunRad = uSunColor.rgb * shadow;
         if (uWater.y > 0.0 && P.y < uWater.x) {   // underwater: caustics, light absorbed on the way down
             float depthW = uWater.x - P.y;
-            float c = caustics(P.xz + L.xz * depthW / max(L.y, 0.2), uCamPos.w);
-            sunRad *= (0.55 + c * uWater.y * 1.6) * exp(-vec3(0.35, 0.08, 0.05) * depthW * 2.0);
+            // project along the refracted sun ray up to the surface (Snell: sin t = sin i / 1.33)
+            vec2 Lr = L.xz / 1.33;
+            vec2 sp = P.xz + Lr * depthW / max(sqrt(1.0 - dot(Lr, Lr)), 0.3);
+            float c = caustics(sp, uCamPos.w, 0.03 * depthW + 6.0 * length(fwidth(P.xz)));
+            sunRad *= mix(1.0, max(c, 0.0), uWater.y) * exp(-uWaterAbsorb.rgb * depthW * 1.6);
         }
         direct += evaluateLightEx(N, V, L, sunRad, albedo, metallic, a, F0, specOn, ex);
         if (foliage)   // thin leaves transmit light (back-lit glow)
