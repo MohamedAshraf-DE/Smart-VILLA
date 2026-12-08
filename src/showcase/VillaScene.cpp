@@ -44,8 +44,11 @@ std::unique_ptr<SceneNode> Ctx::load(const std::string& rel, int lightGroup) {
             std::transform(n.begin(), n.end(), n.begin(), [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
             if (n.find("leaves") != std::string::npos || n.find("leaf") != std::string::npos) {
                 bool clipped = n.find("clipped") != std::string::npos;
+                bool grass = n.find("grass") != std::string::npos || n.find("molinia") != std::string::npos;
                 // sway at the top (m), flutter (m), plant height (m), phase variation
-                m.wind = clipped ? glm::vec4(0.0f, 0.004f, 1.5f, 1.0f) : glm::vec4(0.07f, 0.012f, 5.0f, 1.0f);
+                m.wind = clipped ? glm::vec4(0.0f, 0.004f, 1.5f, 1.0f)
+                       : grass   ? glm::vec4(0.035f, 0.006f, 0.5f, 2.0f)
+                                 : glm::vec4(0.07f, 0.012f, 5.0f, 1.0f);
                 m.roughness = std::max(m.roughness, 0.55f);
             }
         };
@@ -79,6 +82,15 @@ SceneNode* Ctx::place(const std::string& rel, vec3 pos, float yawDeg, float scal
     }
     placements.push_back({rel, category, name, pos, yawDeg, scale, b});
     return n;
+}
+
+int Ctx::swapMaterial(SceneNode* n, const std::string& name, const MaterialPtr& with) {
+    if (!n) return 0;
+    int count = 0;
+    for (MeshDraw& d : n->draws())
+        if (d.material && d.material->name == name) { d.material = with; ++count; }
+    for (auto& ch : n->children()) count += swapMaterial(ch.get(), name, with);
+    return count;
 }
 
 SceneNode* Ctx::placeLod(const std::vector<std::string>& files, const std::vector<float>& bands, vec3 pos, float yawDeg,
@@ -215,6 +227,7 @@ void buildMaterials(Ctx& c) {
     m.poolTile->roughness = 0.5f;
     m.poolTile->waterLevel = WATER;
     m.poolTile->caustics = 1.0f;
+    m.poolTile->waterAbsorption = vec3(0.40f, 0.07f, 0.035f);   // clear chlorinated water (per metre)
 
     m.water = std::make_shared<Material>();
     m.water->name = "pool water";
@@ -222,6 +235,19 @@ void buildMaterials(Ctx& c) {
     m.water->castShadow = false;
     m.water->roughness = 0.02f;
     m.water->waterLevel = WATER;
+    m.water->waterAbsorption = vec3(0.40f, 0.07f, 0.035f);
+    m.water->waterScatter = vec3(0.015f, 0.085f, 0.10f);
+    m.water->waterGlow = lampColor(6000.0f) * vec3(0.10f, 0.32f, 0.40f) * 0.9f;   // lit water volume at night
+    m.water->waterGlowGroup = c.v.groupPool;
+
+    // spill sheet over the vanishing edge: a thin, slightly rough transmissive film
+    m.spill = std::make_shared<Material>();
+    m.spill->name = "pool spill sheet";
+    m.spill->alphaMode = AlphaMode::Glass;
+    m.spill->baseColor = glm::vec4(0.72f, 0.86f, 0.88f, 1.0f);
+    m.spill->roughness = 0.12f;
+    m.spill->transmission = 0.75f;
+    m.spill->castShadow = false;
 
     auto led = [&](const char* name, vec3 col, float intensity, int group) {
         auto l = std::make_shared<Material>();
@@ -313,6 +339,7 @@ void buildMaterials(Ctx& c) {
     m.bathTile = mf.ambientCG("Marble012", 1.6f);
     m.bathTile->name = "bathroom marble";
     m.bathTile->roughness = 3.6f;             // x map -> ~0.24
+    m.bathTile->baseColor = glm::vec4(1.22f, 1.19f, 1.13f, 1.0f);   // Phase 4: lighter, warmer Carrara (the bath read dark and cold)
     m.garageFloor = mf.polyHaven("brushed_concrete", 2.5f);
     m.garageFloor->name = "garage epoxy concrete";
     m.garageFloor->baseColor = glm::vec4(1.4f, 1.38f, 1.35f, 1.0f);
@@ -507,6 +534,7 @@ bool VillaScene::build(Scene& scene, Animator& animator, TextureCache& textures)
     groupExterior = scene.addGroup("Exterior lights", false);
     groupPool = scene.addGroup("Pool lights", false);
     groupFireplace = scene.addGroup("Fireplace", true);
+    groupTV = scene.addGroup("TV", false);
 
     villa::Ctx c{scene, animator, textures, *this, arch::MatFactory{textures}, {}, {}, {}, m_placements};
     villa::buildMaterials(c);
@@ -560,7 +588,7 @@ bool VillaScene::build(Scene& scene, Animator& animator, TextureCache& textures)
         return CameraBookmark{name, eye, glm::degrees(std::atan2(d.x, -d.z)), glm::degrees(std::asin(d.y)), fov};
     };
     scene.bookmarks = {
-        look("Garden: villa and pool", {13.0f, 1.6f, 32.0f}, {-2.0f, 2.6f, 4.0f}, 52.0f),
+        look("Garden: villa and pool", {11.5f, 1.6f, 29.0f}, {-2.0f, 2.2f, 6.0f}, 54.0f),
         look("Terrace lounge", {10.5f, 1.65f, 16.5f}, {-4.0f, 1.4f, 7.0f}, 62.0f),
         look("Living room", {-3.8f, 1.55f, 4.8f}, {-9.0f, 1.7f, -3.0f}, 66.0f),
         look("Fireplace", {-6.9f, 1.45f, 4.6f}, {-6.9f, 1.7f, -5.7f}, 60.0f),
@@ -590,8 +618,8 @@ bool VillaScene::build(Scene& scene, Animator& animator, TextureCache& textures)
         look("", {4.4f, F1 + 1.6f, 4.8f}, {4.4f, F1 + 1.2f, 9.0f}, 64.0f),
         look("", {4.4f, F1 + 1.7f, 7.6f}, {-4.0f, 1.5f, 14.0f}, 62.0f),
         look("", {2.0f, 5.0f, 14.0f}, {-6.0f, 0.0f, 10.0f}, 60.0f),
-        look("", {-2.0f, 1.8f, 21.0f}, {-4.0f, 1.5f, 8.0f}, 58.0f),
-        look("", {15.0f, 2.0f, 30.0f}, {-2.0f, 2.5f, 4.0f}, 54.0f),
+        look("", {-2.0f, 1.45f, 21.0f}, {-4.0f, 1.3f, 8.0f}, 58.0f),      // lawn is lower in Phase 4
+        look("", {12.0f, 1.1f, 28.5f}, {-2.0f, 2.0f, 4.0f}, 54.0f),
         look("", {30.0f, 17.0f, 34.0f}, {0.0f, 0.0f, 6.0f}, 48.0f),
     };
 

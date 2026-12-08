@@ -65,11 +65,24 @@ float sunShadowCascade(int c, vec3 P, vec3 Ng, bool pcss) {
     return lit / 16.0;
 }
 
+// Both cascades use PCSS (penumbra from blocker distance, so a 7 m tree casts the same
+// soft-edged shadow on either side of the split) and are cross-faded over the outer 16%
+// of cascade 0 - a hard switch showed as a straight seam across the lawn.
 float sunShadow(vec3 P, vec3 Ng) {
     if (uFeatures.x < 0.5) return 1.0;
-    float s = sunShadowCascade(0, P, Ng, true);
-    if (s < 0.0) s = sunShadowCascade(1, P, Ng, false);
-    return s < 0.0 ? 1.0 : s;
+    float s0 = sunShadowCascade(0, P, Ng, true);
+    if (s0 < 0.0) {
+        float s1 = sunShadowCascade(1, P, Ng, true);
+        return s1 < 0.0 ? 1.0 : s1;
+    }
+    vec4 lp = uSunViewProj[0] * vec4(P, 1.0);
+    vec2 e = abs(lp.xy / lp.w);                 // 0 at the cascade centre, 1 at its edge
+    float w = smoothstep(0.84, 0.99, max(e.x, e.y));
+    if (w > 0.0) {
+        float s1 = sunShadowCascade(1, P, Ng, true);
+        if (s1 >= 0.0) s0 = mix(s0, s1, w);
+    }
+    return s0;
 }
 
 // ---------------------------------------------------------------------------------

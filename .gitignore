@@ -5,10 +5,12 @@ build/
 .vs/
 logs/
 # large downloaded assets (re-downloadable with tools/fetch_assets.py; manifest is tracked)
-assets/textures/
+assets/textures/*
+!assets/textures/tv/
 assets/hdri/
 assets/models/
 assets/cache/
+assets/downloads/
 # generated output
 screenshots/
 benchmark/

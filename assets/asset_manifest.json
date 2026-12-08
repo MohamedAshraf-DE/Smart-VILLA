@@ -789,5 +789,382 @@
       "models/GlamVelvetSofa/GlamVelvetSofa.glb"
     ],
     "modifications": "material colour override at load time (Phase 2: warm greige velvet instead of the navy sheen variant)"
+  },
+  {
+    "id": "armchair_boucle",
+    "name": "Minnimal modern Armchair",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/99354d1e-eb68-4ab9-8a1d-9f5a892d5dbd/",
+    "author": "Joris LM",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/armchair_boucle/armchair_boucle.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "art_abstract_large",
+    "name": "Abstract painting",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/1fe58ca8-5877-4c5a-b59f-cbe56ee4f29c/",
+    "author": "Jan Hecl",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/art_abstract_large/art_abstract_large.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "art_gestural",
+    "name": "Abstract Painting Gestural-Inspired",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/7f6cbda2-d026-4621-88f9-ebef58313ab9/",
+    "author": "Maksymilian Zarychta",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/art_gestural/art_gestural.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "art_marianna",
+    "name": "Marianna Abstract Wall Art",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/ccdb1b61-52fe-4dd5-bb88-7ea713c3a45d/",
+    "author": "Sero tonin",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/art_marianna/art_marianna.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "art_rothko",
+    "name": "Abstract Painting Rothko-Inspired",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/126fe0f9-33c5-4fe0-9e3c-3e4b97536ecd/",
+    "author": "Maksymilian Zarychta",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/art_rothko/art_rothko.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "bed_ultima",
+    "name": "Ultima Upholstered King Bed",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/9d002926-2be4-4070-9743-76e094fe218d/",
+    "author": "Mohammed Fouad",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/bed_ultima/bed_ultima.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "books_stack",
+    "name": "Stacked set of books",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/55486511-6374-4c64-ab5b-76dfb0c6e2a4/",
+    "author": "jhon maycon",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/books_stack/books_stack.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "bush_flowering",
+    "name": "Small bush plant",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/09677fbb-b182-4a21-b743-036432fb27dd/",
+    "author": "Soran Mohammadi",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/bush_flowering/bush_flowering.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "car_amg_gt",
+    "name": "Mercedes Benz AMG GT 63 (Rigged)",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/970dfa31-0308-400d-8e34-d4b00d3b2f02/",
+    "author": "3d cars studio",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/car_amg_gt/car_amg_gt.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "coffee_machine",
+    "name": "Coffee machine",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/e433b3ae-83ca-4392-9be2-89f3b61166ba/",
+    "author": "Dovydas Alytas",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/coffee_machine/coffee_machine.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "cutting_boards",
+    "name": "KITCHEN SET 2 - Cutting Board",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/4234ab25-b9f4-472e-949c-dc98a7b40ede/",
+    "author": "Lucas Paludo",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/cutting_boards/cutting_boards.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "fruit_bowl",
+    "name": "Simple Fruit Bowl",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/58c3f401-72f9-49f0-a9d2-07d21c4adcde/",
+    "author": "cgi Moon",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/fruit_bowl/fruit_bowl.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "grass_clump",
+    "name": "Realistic grass clump",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/6fb05a3f-f141-4b94-8e39-18d19337cc49/",
+    "author": "3dhub ",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/grass_clump/grass_clump.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "grass_molinia",
+    "name": "Grass Molinia Caerulea Heidebraut",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/052d906d-e251-48ae-b123-073a7abe5983/",
+    "author": "Pandora Land",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/grass_molinia/grass_molinia.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "nightstand_fluted",
+    "name": "Modern Bed Side Table",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/e6c2dee0-9e04-4da5-81f1-492378e63926/",
+    "author": "Ceyhun Sevilmi\u015f",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/nightstand_fluted/nightstand_fluted.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "plant_agave",
+    "name": "Agave sisalana",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/7470b998-e61d-4b33-84e5-1eb73c81b436/",
+    "author": "Maxtree Sichuan Maishicui Digital Technology Co., Ltd.,",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/plant_agave/plant_agave.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "plant_cigar",
+    "name": "Indoor Plant  - Cuban Cigar",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/fafdbaf8-70f0-4965-a76d-5f096a22b7d5/",
+    "author": "Pandora Land",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/plant_cigar/plant_cigar.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "plant_phlox_b",
+    "name": "Phlox subulata",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/fd4c7bcb-e7bc-4b5c-b9b1-876d1c2bcee7/",
+    "author": "Alexander Novgorodtsev",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/plant_phlox_b/plant_phlox_b.blend"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "rug_modern",
+    "name": "Modern Rug",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/df76b663-a2fa-4531-9325-0238eff813fe/",
+    "author": "Ibrohim Toxirov",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/rug_modern/rug_modern.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "rug_pearl",
+    "name": "Pearl Beige Carpet",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/481efd9a-7a68-4adb-bce3-bd27477cea70/",
+    "author": "Vicky Nguyen",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/rug_pearl/rug_pearl.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "shrub_green_b",
+    "name": "Shrub",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/8d028649-180c-4a40-974d-842bd061fc04/",
+    "author": "Blendkit Community",
+    "license": "CC0-1.0",
+    "files": [
+      "downloads/blenderkit/shrub_green_b/shrub_green_b.blend"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "towel_hanging",
+    "name": "Hanging Towel",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/eaf4c92a-4a9b-4bc4-811e-47d1a994bd68/",
+    "author": "Blender Akademie",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/towel_hanging/towel_hanging.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "towel_rail",
+    "name": "Bathroom heated towel rail",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/24198e1f-3111-441a-95ed-c6da10d0fd72/",
+    "author": "Mesk911 ",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/towel_rail/towel_rail.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "towels_folded",
+    "name": "Pack of 03 Folded Towels",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/c9362ddd-103e-495d-a16a-9bdd389bb43e/",
+    "author": "GL3D Gabriela Linhares",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/towels_folded/towels_folded.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "tree_birch",
+    "name": "Birch Tree lowpoly",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/c0187218-d025-4e88-bc9f-4d54abe3269c/",
+    "author": "Alexander Novgorodtsev",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/tree_birch/tree_birch.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "tree_olive",
+    "name": "Olive tree",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/08bc3c6d-2549-4229-bee8-861329038c67/",
+    "author": "Tomasz Czerniak",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/tree_olive/tree_olive.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "tree_palm",
+    "name": "Palm Tree Medium Dense",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/f9c65ca8-8ad7-4b2b-80c1-b3634862da1d/",
+    "author": "Amanpreet Bajwa",
+    "license": "CC0-1.0",
+    "files": [
+      "downloads/blenderkit/tree_palm/tree_palm.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "tree_realistic",
+    "name": "Realistic 3D Tree Plant Forest",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/bce456f9-a2a1-418d-9b44-7983407bb363/",
+    "author": "DiCaprio ",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/tree_realistic/tree_realistic.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "tv_modern",
+    "name": "Modern TV",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/a048a1b2-7171-48ad-ab99-8c83ee436e3e/",
+    "author": "Dovydas Alytas",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/tv_modern/tv_modern.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
   }
 ]

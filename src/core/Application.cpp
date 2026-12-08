@@ -317,7 +317,8 @@ void Application::toggleInteractive(const std::string& key) {
     Interactive* it = m_animator.find(key);
     if (!it) return;
     m_animator.toggle(key);
-    toast(it->name + (it->open() ? ": opening" : ": closing"));
+    if (key == "tv") toast(std::string("Television: ") + (it->open() ? "on" : "off"));
+    else toast(it->name + (it->open() ? ": opening" : ": closing"));
 }
 
 // Cinematic walkthrough: opens the doors on the path first (entrance, dining sliders,
@@ -354,6 +355,7 @@ void Application::onKey(unsigned char k) {
         case '4': toggleInteractive("garage"); break;
         case '5': toggleInteractive("masterSlider"); break;
         case '6': toggleInteractive("masterDoor"); break;
+        case 't': toggleInteractive("tv"); break;
         case 'l': m_scene.toggleGroup(m_villa.groupInterior); toast(std::string("Interior lights: ") + onoff(m_scene.groups[m_villa.groupInterior].on)); break;
         case 'o': m_scene.toggleGroup(m_villa.groupExterior); toast(std::string("Exterior lights: ") + onoff(m_scene.groups[m_villa.groupExterior].on)); break;
         case 'p': m_scene.toggleGroup(m_villa.groupPool); toast(std::string("Pool lights: ") + onoff(m_scene.groups[m_villa.groupPool].on)); break;
@@ -541,7 +543,7 @@ void Application::drawOverlay() {
     // interaction prompt
     if (m_hover >= 0) {
         const Interactive& it = m_animator.items()[m_hover];
-        std::string verb = it.open() ? "Close " : "Open ";
+        std::string verb = it.key == "tv" ? (it.open() ? "Switch off " : "Switch on ") : it.open() ? "Close " : "Open ";
         std::string msg = "E / click   " + verb + it.name;
         float w = o.measure(msg) + 2 * pad;
         o.rect((W - w) * 0.5f, Hh * 0.78f, w, lh + pad, panel);
@@ -567,8 +569,8 @@ void Application::drawOverlay() {
                       {"Space / C", "fly up / down (free fly, orbit)"}}},
             {"LOOK", {{"Mouse drag", "look around (left or right button)"}, {"Arrow keys", "look around"},
                       {"M", "mouse-look without dragging (Esc frees)"}, {"Tab", "orbit camera (wheel zooms)"}}},
-            {"USE", {{"E or click", "door / slider / garage / curtains ahead"}, {"1 2 3", "entrance / dining sliders / curtains"},
-                     {"4 5 6", "garage / balcony slider / bedroom door"}}},
+            {"USE", {{"E or click", "door / slider / garage / curtains / TV ahead"}, {"1 2 3", "entrance / dining sliders / curtains"},
+                     {"4 5 6", "garage / balcony slider / bedroom door"}, {"T", "living-room TV on / off"}}},
             {"VIEWS", {{"V", "next viewpoint (12 rooms and views)"}, {"B", "cinematic tour (move to take over)"}}}};
         static const std::vector<Group> right = {
             {"LIGHT & TIME", {{"K", "afternoon > sunset > blue hour > night"}, {"L / O", "interior / exterior lights"},
@@ -659,7 +661,7 @@ void Application::resetDefaults() {
 }
 
 void Application::buildCaptureScript() {
-    m_captureDir = paths::output("screenshots") + "phase3/";
+    m_captureDir = paths::output("screenshots") + "phase4/";
     std::filesystem::create_directories(m_captureDir);
     auto view = [this](int i) {
         const CameraBookmark& b = m_scene.bookmarks[i];
@@ -690,6 +692,35 @@ void Application::buildCaptureScript() {
         for (char ch : n) if (!(ch == '_' && !o.empty() && o.back() == '_')) o += ch;
         return o;
     };
+
+    if (m_opt.keytest) { buildKeyTest(); return; }
+
+    // --- quick shots from the command line: --look "ex,ey,ez;tx,ty,tz;fov;phase;name"
+    if (!m_opt.looks.empty()) {
+        for (const std::string& spec : m_opt.looks) {
+            std::vector<std::string> f;
+            std::stringstream ss(spec);
+            for (std::string part; std::getline(ss, part, ';');) f.push_back(part);
+            if (f.size() < 5) { LOG_ERROR("--look needs 'ex,ey,ez;tx,ty,tz;fov;phase;name': %s", spec.c_str()); continue; }
+            glm::vec3 e, t;
+            std::sscanf(f[0].c_str(), "%f,%f,%f", &e.x, &e.y, &e.z);
+            std::sscanf(f[1].c_str(), "%f,%f,%f", &t.x, &t.y, &t.z);
+            glm::vec3 d = glm::normalize(t - e);
+            CameraBookmark b{f[4], e, glm::degrees(std::atan2(d.x, -d.z)), glm::degrees(std::asin(d.y)), static_cast<float>(std::atof(f[2].c_str()))};
+            DayPhase p = f[3] == "sunset" ? DayPhase::Sunset : f[3] == "bluehour" ? DayPhase::BlueHour : f[3] == "night" ? DayPhase::Night : DayPhase::Day;
+            std::vector<std::string> open;   // optional 6th field: interactives to switch on / open ("tv,garage")
+            if (f.size() > 5) { std::stringstream os(f[5]); for (std::string k; std::getline(os, k, ',');) open.push_back(k); }
+            add(f[4], [=] {
+                resetDefaults(); tod(p);
+                for (const std::string& k : open) m_animator.set(k, true, true);
+                m_camera.setMode(Camera::Mode::FirstPerson); m_camera.noclip = true;
+                m_camera.setPose(b.position, b.yawDeg, b.pitchDeg); m_camera.flyTo(b, 0.001f);
+                m_scene.probesDirty = true; m_renderer->resetExposure();
+            }, 40);
+        }
+        add("__done", [=] { glutLeaveMainLoop(); }, 1);
+        return;
+    }
 
     // --- every viewpoint in the afternoon, then the key views at sunset / blue hour / night
     for (int i = 0; i < static_cast<int>(m_scene.bookmarks.size()); ++i) {
@@ -731,6 +762,68 @@ void Application::buildCaptureScript() {
         m_shots = std::move(keep);
     }
     add("__done", [=] { writeValidationReport(); glutLeaveMainLoop(); }, 1);
+}
+
+// ---------------------------------------------------------------------------------
+// --keytest: the controls, exercised through the same GLUT keyboard callbacks a physical
+// key press reaches (sKeyDown / sKeyUp / sSpecialDown), from the normal interactive start.
+// Only the OS delivery is skipped. Every step logs the resulting state and saves a frame
+// with the overlay (help panel, toasts, hover prompt) to screenshots/phase4/keytest/.
+// ---------------------------------------------------------------------------------
+void Application::buildKeyTest() {
+    m_captureDir = paths::output("screenshots") + "phase4/keytest/";
+    std::filesystem::create_directories(m_captureDir);
+    auto press = [](unsigned char k) { Win32Keyboard::msgVk = 0x10000; sKeyDown(k, 0, 0); sKeyUp(k, 0, 0); };
+    auto down = [](unsigned char k) { Win32Keyboard::msgVk = 0x10000; sKeyDown(k, 0, 0); };
+    auto up = [](unsigned char k) { Win32Keyboard::msgVk = 0x10000; sKeyUp(k, 0, 0); };
+    auto special = [](int k) { sSpecialDown(k, 0, 0); sSpecialUp(k, 0, 0); };
+    auto state = [this](const std::string& step) {
+        auto on = [this](const char* k) { Interactive* it = m_animator.find(k); return it ? (it->open() ? "on" : "off") : "?"; };
+        glm::vec3 p = m_camera.position();
+        LOG_INFO("keytest %-16s cam (%.2f, %.2f, %.2f) %s%s | tv %s garage %s curtains %s | quality %s | %s | help %d | hover %s | window %dx%d | toast \"%s\"",
+                 step.c_str(), p.x, p.y, p.z, m_camera.modeName(), m_camera.noclip ? " noclip" : "", on("tv"), on("garage"), on("curtainL"),
+                 qualityName(m_renderer->settings.quality), dayPhaseName(m_villa.phase()), m_showHelp ? 1 : 0,
+                 m_hover >= 0 ? m_animator.items()[m_hover].name.c_str() : "-", glutGet(GLUT_WINDOW_WIDTH), glutGet(GLUT_WINDOW_HEIGHT), m_toast.c_str());
+    };
+    auto step = [&, state](const std::string& name, std::function<void()> act, int frames) {
+        m_shots.push_back({name, [this, act] { m_captureOverlay = true; if (act) act(); }, frames});
+        m_shots.push_back({"__state_" + name, [state, name] { state(name); }, 1});
+    };
+    auto pose = [this](glm::vec3 p, float yaw, float pitch) {
+        m_camera.setMode(Camera::Mode::FirstPerson); m_camera.noclip = false;
+        m_camera.setPose(p, yaw, pitch); m_camera.flyTo(CameraBookmark{"", p, yaw, pitch, 62.0f}, 0.001f);
+    };
+    step("k00_start", [this] { m_showHelp = true; }, 60);   // as an interactive session starts
+    step("k01_h_hides_help", [=] { press('h'); }, 10);
+    step("k02_w_walk_1s", [=] { down('w'); }, 60);
+    step("k03_w_released", [=] { up('w'); }, 10);
+    step("k04_left_arrow_turn", [=] { sSpecialDown(GLUT_KEY_LEFT, 0, 0); }, 30);
+    step("k05_q_quality", [=] { sSpecialUp(GLUT_KEY_LEFT, 0, 0); press('q'); }, 10);
+    step("k06_q_quality", [=] { press('q'); }, 10);
+    step("k07_q_quality", [=] { press('q'); }, 10);
+    step("k08_q_back_high", [=] { press('q'); }, 10);
+    step("k09_v_next_view", [=] { press('v'); }, 90);
+    // living room, facing the TV: hover prompt, E toggles it; T toggles it back
+    step("k10_face_tv", [=] { pose({-7.0f, 1.65f, -2.2f}, 0.0f, 5.0f); }, 30);
+    step("k11_e_tv_on", [=] { press('e'); }, 20);
+    step("k12_t_tv_off", [=] { press('t'); }, 20);
+    step("k13_t_tv_on", [=] { press('t'); }, 20);
+    // garage (4) and bedroom curtains (3)
+    step("k14_4_garage", [=] { press('t'); pose({10.5f, 1.65f, -13.0f}, 159.0f, -1.0f); press('4'); }, 150);
+    step("k15_3_curtains", [=] { pose({4.0f, 3.6f + 1.65f, 1.6f}, 180.0f, -5.0f); press('3'); }, 150);
+    // stairs: walk up the 20 risers from the hall (collision on, gravity on)
+    step("k16_stair_bottom", [=] { press('3'); pose({0.41f, 1.65f, 5.45f}, 0.0f, 0.0f); }, 20);
+    step("k17_stair_climb", [=] { down('w'); }, 40);
+    for (int i = 0; i < 8; ++i) step("k17_climb_" + std::to_string(i), nullptr, 40);
+    step("k18_stair_top", [=] { up('w'); }, 20);
+    step("k18_descend", [=] { pose({0.41f, 3.6f + 1.65f, -0.9f}, 180.0f, -10.0f); down('w'); }, 40);
+    for (int i = 0; i < 4; ++i) step("k18_descend_" + std::to_string(i), nullptr, 40);
+    step("k18_descended", [=] { up('w'); }, 20);
+    step("k19_k_time_of_day", [=] { press('k'); }, 300);
+    step("k20_f11_fullscreen", [=] { special(GLUT_KEY_F11); }, 60);
+    step("k21_f11_windowed", [=] { special(GLUT_KEY_F11); }, 60);
+    step("k22_f1_help", [=] { special(GLUT_KEY_F1); }, 10);
+    m_shots.push_back({"__done", [this] { writeValidationReport(); glutLeaveMainLoop(); }, 1});
 }
 
 void Application::stepCapture() {

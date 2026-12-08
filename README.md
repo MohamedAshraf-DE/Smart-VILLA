@@ -1,4 +1,4 @@
-# Smart Villa — Phase 3: Full Luxury Villa (OpenGL 4.5 + FreeGLUT)
+# Smart Villa — Phase 4: Photorealistic Polish (OpenGL 4.5 + FreeGLUT)
 
 A real-time architectural visualisation of a complete two-storey luxury villa, written in C++20
 with **OpenGL 4.5 core profile + FreeGLUT** only (GLEW loads the OpenGL functions, GLM provides
@@ -10,11 +10,18 @@ The whole building and site are generated in code from primitives:
 * kitchen and dining, two bedrooms, two bathrooms, corridor and garage;
 * stepped terrace with an LED-lit pool, terrain, driveway and garden.
 
-Furniture, fixtures and planting modules were authored in Blender by script for this project.
-Trees, decor, the car and every texture are licensed CC0/CC-BY downloads (see `docs/ASSETS.md`).
+Phase 4 replaces the weak secondary objects with professional licensed assets (BlenderKit,
+Poly Haven, ambientCG), prepared in Blender by recipe (`tools/blender/prepare_assets.py`):
+a Mercedes-AMG GT 63 on the driveway, olive / pine / palm / birch trees with three LODs,
+planted beds, instanced lawn grass, a wall-mounted TV above the fireplace (key **T**), and
+furnished bedrooms, baths and kitchen. The pool is larger with a vanishing edge, and the water
+shader follows GPU Gems 1 ch. 1 (capillary ripples, Fresnel, refraction, absorption, caustics).
+The remaining furniture was authored in Blender by script for this project. Every asset is
+licensed and credited in `docs/ASSETS.md`.
 
 | Document | Contents |
 |---|---|
+| `docs/PHASE4_REPORT.md` | Phase 4 completion report: assets, car, pool and water, landscaping, TV, interiors, controls verification, performance, deliverables |
 | `docs/PHASE3_REPORT.md` | Phase 3 completion report: requirements → features, fixes, screenshots, performance, limitations, Unity export |
 | `docs/PHASE2_REPORT.md` | Phase 2 report (the single living room) |
 | `docs/ARCHITECTURE.md` | Modules, frame pipeline, design decisions |
@@ -82,6 +89,8 @@ Command-line build (equivalent):
 | **E** or left click while looking at it | use the door, slider, garage door or curtains in front of you |
 | 1 2 3 | entrance pivot door (**rotation**) / dining sliders (**translation**) / curtains (**scaling**) |
 | 4 5 6 | garage door (rotation + lift) / balcony slider / bedroom door |
+| T | living-room TV on / off (or look at it and press E) |
+| H or F1 | show / hide the controls panel (shown at start) |
 | L O P F | interior / exterior / pool lights, fireplace (all fade) |
 | K | time of day: afternoon → sunset → blue hour → night (4 s blended transition) |
 | Q | quality preset: Low / Medium / High / Ultra |
@@ -95,7 +104,11 @@ Command-line build (equivalent):
 ## 4. Automated modes
 
 ```
-SmartVilla.exe --capture [--only TEXT]         # every viewpoint in every day phase + comparisons -> screenshots/phase3/
+SmartVilla.exe --capture [--only TEXT]         # every viewpoint in every day phase + comparisons -> screenshots/phase4/
+SmartVilla.exe --look "ex,ey,ez;tx,ty,tz;fov;day|sunset|bluehour|night;name[;tv,garage]"
+                                               # one shot from an exact camera (repeatable) -> screenshots/phase4/name.png
+SmartVilla.exe --keytest                       # controls check: keys fed through the GLUT keyboard callbacks,
+                                               # state logged + frames in screenshots/phase4/keytest/
 SmartVilla.exe --fullscreen --width 1920 --height 1080 --benchmark 80 --label final [--quality high]
                                                # cinematic walkthrough, V-Sync off; JSON + CSV in benchmark/
 SmartVilla.exe --benchmark 5 --view 0          # same statistics for one fixed viewpoint (profiling)

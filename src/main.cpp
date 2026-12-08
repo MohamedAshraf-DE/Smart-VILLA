@@ -1,4 +1,4 @@
-// Smart Villa - Phase 3 luxury villa (OpenGL 4.5 core + FreeGLUT).
+// Smart Villa - Phase 4: photorealistic polish of the luxury villa (OpenGL 4.5 core + FreeGLUT).
 // Entry point: parses the command line, prepares logging/paths and runs the Application.
 #include "core/Application.h"
 #include "core/Log.h"
@@ -36,13 +36,15 @@ int main(int argc, char** argv) {
         else if (a == "--only") opt.captureOnly = next("");
         else if (a == "--view") opt.benchmarkView = std::atoi(next("-1"));
         else if (a == "--record") opt.recordDir = next("");
+        else if (a == "--keytest") { opt.keytest = true; opt.capture = true; }
+        else if (a == "--look") { opt.looks.push_back(next("")); opt.capture = true; }
         else if (a == "--quality") {
             std::string q = next("high");
             opt.quality = q == "low" ? 0 : q == "medium" ? 1 : q == "ultra" ? 3 : 2;
         }
         else if (a == "--help" || a == "-h") {
             std::printf("SmartVilla [--width W --height H] [--fullscreen] [--novsync] [--gldebug]\n"
-                        "           [--capture [--only TEXT]] [--benchmark SECONDS --label NAME [--view N]] [--record DIR] [--quality low|medium|high|ultra]\n");
+                        "           [--capture [--only TEXT]] [--benchmark SECONDS --label NAME [--view N]] [--record DIR] [--keytest] [--look SPEC] [--quality low|medium|high|ultra]\n");
             return 0;
         }
     }
@@ -51,7 +53,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     sv::logInit(sv::paths::output("logs") + "smartvilla.log");
-    LOG_INFO("Smart Villa Phase 3 | root %s", sv::paths::root().c_str());
+    LOG_INFO("Smart Villa Phase 4 | root %s", sv::paths::root().c_str());
 
     sv::Application app(opt);
     int code = app.run(argc, argv);

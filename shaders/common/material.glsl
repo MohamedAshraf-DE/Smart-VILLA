@@ -22,6 +22,7 @@ uniform vec4  uWater;         // x water level (y, m), y caustics strength, z/w 
 uniform vec4  uSheen;         // rgb sheen colour (velvet, fabrics), w sheen roughness
 uniform vec4  uWaterAbsorb;   // rgb absorption coefficient per metre (water)
 uniform vec4  uWaterScatter;  // rgb in-scattering colour (water)
+uniform vec4  uWaterGlow;     // rgb radiance in-scattered from the underwater lights (night)
 
 #define SHADING_STANDARD 0
 #define SHADING_FOLIAGE  1

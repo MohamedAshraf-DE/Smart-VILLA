@@ -2,6 +2,8 @@
 // cabinetry + island, bathroom cladding, chandelier) + authored furniture + room lighting.
 #include "showcase/VillaInternal.h"
 
+#include "core/Log.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -47,6 +49,37 @@ void buildInterior(Ctx& c, SceneNode* root) {
                           {0, 0}, {1, 0}, {1, 1}, {0, 1});
     a.box(m.glass, {fx0, fy0, bz - 0.006f}, {fx1, fy1, bz - 0.001f});
     c.point("fireplace", {-7.0f, 0.85f, bz + 0.15f}, 1700.0f, 0.6f, 6.0f, gF).flicker = 0.18f;
+
+    // Wall-mounted 75" TV on the marble above the fire (BlenderKit "Modern TV", desk stand
+    // removed in Blender). The panel is an Interactive: T or click toggles it. Its screen
+    // material is swapped for one whose emission follows the "TV" light group: off = black
+    // glossy glass that mirrors the room, on = a picture (a still rendered by this engine
+    // from the garden) at roughly 250 cd/m2, plus a dim cool fill light on the room.
+    {
+        const vec3 tvPos{-7.0f, 1.52f, bz + 0.045f};
+        auto screen = std::make_shared<Material>();
+        screen->name = "tv screen (live)";
+        screen->baseColor = glm::vec4(0.006f, 0.007f, 0.008f, 1.0f);
+        screen->roughness = 0.05f;
+        screen->emissiveMap = c.mf.t("textures/tv/villa_feed.jpg", TexUsage::Color);
+        screen->emissive = vec3(1.0f);
+        screen->emissiveIntensity = 2.2f;
+        screen->lightGroup = c.v.groupTV;
+        SceneNode* tv = c.place("models/prepared/tv_wall.glb", tvPos, 0.0f, 1.0f, true, -1, "tv");
+        int swapped = c.swapMaterial(tv, "tv_screen", screen);
+        if (swapped == 0) LOG_WARN("TV: screen material 'tv_screen' not found");
+        c.point("tv glow", {-7.0f, 2.0f, bz + 0.6f}, 7500.0f, 0.35f, 4.5f, c.v.groupTV);
+        Interactive it;
+        it.name = "Television";
+        it.key = "tv";
+        it.node = tv;
+        it.duration = 0.25f;
+        Scene* scene = &c.scene;
+        const int g = c.v.groupTV;
+        it.apply = [scene, g](SceneNode&, float e) { if (scene->groups[g].on != (e > 0.5f)) scene->setGroup(g, e > 0.5f); };
+        it.pickBox = AABB{{-7.9f, 1.45f, bz - 0.1f}, {-6.1f, 2.55f, bz + 0.25f}};
+        c.animator.add(it);
+    }
 
     // shelving niches either side of the breast
     for (auto [x0, x1] : {std::pair{-10.55f, -8.85f}, std::pair{-5.15f, -3.25f}}) {
@@ -119,7 +152,11 @@ void buildInterior(Ctx& c, SceneNode* root) {
     // tall wall of walnut cabinetry (fridge, ovens, pantry) with an open marble niche
     const float kz0 = NZ, kz1 = NZ + 0.62f, kTop = 2.35f;
     a.box(m.blackMetal, {1.6f, 0.0f, kz0}, {9.4f, 0.1f, kz1 - 0.05f});                       // recessed plinth
-    a.box(m.walnut, {1.6f, 0.1f, kz0}, {9.4f, kTop, kz1 - 0.02f}, arch::Collide);           // carcass
+    // carcass, open between x 4.6 and 7.6 for the marble niche (counter 0.88-0.92, uppers from 2.0)
+    a.box(m.walnut, {1.6f, 0.1f, kz0}, {4.6f, kTop, kz1 - 0.02f}, arch::Collide);
+    a.box(m.walnut, {7.6f, 0.1f, kz0}, {9.4f, kTop, kz1 - 0.02f}, arch::Collide);
+    a.box(m.walnut, {4.6f, 0.1f, kz0}, {7.6f, 0.88f, kz1 - 0.02f}, arch::Collide);
+    a.box(m.walnut, {4.6f, 2.0f, kz0}, {7.6f, kTop, kz1 - 0.02f});
     for (int i = 0; i < 13; ++i) {
         float x0 = 1.6f + i * 0.6f + 0.0015f, x1 = x0 + 0.597f;
         bool niche = i >= 5 && i <= 9;
@@ -181,6 +218,11 @@ void buildInterior(Ctx& c, SceneNode* root) {
     }
     for (float x : {4.4f, 5.4f, 6.4f})
         c.place("models/authored/bar_stool.glb", {x, 0.0f, -1.45f}, 180.0f, 1.0f, false, -1);
+    // kitchen accessories (BlenderKit): espresso machine and boards in the marble niche,
+    // fruit on the island - a lived-in kitchen, not a staged one
+    c.place("models/prepared/coffee_machine.glb", {5.05f, 0.92f, -5.21f}, 0.0f, 1.0f, false, -1, "decor");
+    c.place("models/prepared/cutting_boards.glb", {7.05f, 0.92f, -5.3f}, 0.0f, 1.0f, false, -1, "decor");
+    c.place("models/prepared/fruit_bowl.glb", {7.1f, 0.92f, -2.35f}, 25.0f, 1.0f, false, -1, "decor");
 
     // ======================================================= DINING
     c.place("models/authored/dining_table.glb", {5.4f, 0.0f, 3.0f}, 0.0f, 1.0f, true);
@@ -213,6 +255,7 @@ void buildInterior(Ctx& c, SceneNode* root) {
     c.point("floor lamp", {-9.05f, 1.45f, 1.95f}, 2700.0f, 0.6f, 5.0f, gI);
     c.place("models/ceramic_vase_03/ceramic_vase_03.gltf", {-6.85f, 0.352f, -0.95f}, 0.0f, 1.0f, false, -1, "decor");
     c.place("models/wooden_bowl_01/wooden_bowl_01.gltf", {-6.35f, 0.352f, -0.75f}, 0.0f, 1.0f, false, -1, "decor");
+    c.place("models/prepared/books_stack.glb", {-6.0f, 0.352f, -1.15f}, -20.0f, 1.0f, false, -1, "decor");
     c.place("models/potted_plant_02/potted_plant_02.gltf", {-10.05f, 0.0f, 5.05f}, 30.0f, 1.8f, true, -1, "plant");
     c.place("models/authored/console_low.glb", {-10.45f, 0.0f, -2.6f}, 90.0f, 1.0f, true);
     c.place("models/ceramic_vase_01/ceramic_vase_01.gltf", {-10.45f, 0.5f, -3.3f}, 0.0f, 1.2f, false, -1, "decor");
@@ -227,6 +270,7 @@ void buildInterior(Ctx& c, SceneNode* root) {
     c.place("models/authored/console_low.glb", {-2.62f, 0.0f, -4.2f}, 90.0f, 0.75f, true);
     c.place("models/GlassVaseFlowers/GlassVaseFlowers.glb", {-2.62f, 0.375f, -4.5f}, 0.0f, 1.5f, false, -1, "decor");
     c.place("models/potted_plant_02/potted_plant_02.gltf", {-2.2f, 0.0f, 5.2f}, 120.0f, 1.5f, true, -1, "plant");
+    c.place("models/prepared/art_gestural.glb", {-2.97f, 0.95f, -4.3f}, 90.0f, 0.75f, false, -1, "art");
 
     // ======================================================= FIRST FLOOR
     // gallery reading corner by the north window
@@ -234,6 +278,8 @@ void buildInterior(Ctx& c, SceneNode* root) {
     c.place("models/authored/lounge_chair.glb", {-0.5f, F1, -4.4f}, 200.0f, 1.0f, true);
     c.place("models/authored/side_table.glb", {-1.3f, F1, -4.95f}, 0.0f, 0.9f, true);
     c.place("models/authored/floor_lamp.glb", {-2.6f, F1, -5.25f}, 0.0f, 1.0f, true, gI, "lighting");
+    c.place("models/prepared/art_abstract_large.glb", {0.985f, F1 + 0.95f, -3.2f}, -90.0f, 1.0f, false, -1, "art");   // stair-head corridor wall
+    c.place("models/prepared/art_marianna.glb", {9.66f, F1 + 1.05f, -0.7f}, -90.0f, 1.0f, false, -1, "art");   // corridor end wall
     c.point("gallery lamp", {-2.6f, F1 + 1.45f, -5.25f}, 2700.0f, 0.5f, 5.0f, gI);
     for (vec2 p : {vec2(-1.6f, -3.5f), vec2(-1.6f, 0.5f), vec2(-1.6f, 4.0f)}) {
         c.downlight(a, {p.x, C2, p.y}, m.downLens);
@@ -244,18 +290,21 @@ void buildInterior(Ctx& c, SceneNode* root) {
         c.spot("corridor", {x, C2 - 0.03f, -0.7f}, {0, -1, 0}, K_WARM, 1.0f, 25.0f, 55.0f, 5.0f, gI);
     }
 
-    // master bedroom
-    c.place("models/authored/bed_king.glb", {3.8f, F1, 1.42f}, 0.0f, 1.0f, true);
-    c.place("models/authored/nightstand.glb", {2.19f, F1, 0.45f}, 0.0f, 1.0f, true);
-    c.place("models/authored/nightstand.glb", {5.41f, F1, 0.45f}, 0.0f, 1.0f, true);
-    c.place("models/authored/bench_ottoman.glb", {3.8f, F1, 2.9f}, 0.0f, 1.0f, true);
-    c.place("models/authored/lounge_chair.glb", {5.55f, F1, 4.7f}, -150.0f, 1.0f, true);
-    c.place("models/authored/side_table.glb", {5.85f, F1, 3.95f}, 0.0f, 0.9f, true);
-    c.place("models/ceramic_vase_03/ceramic_vase_03.gltf", {2.05f, F1 + 0.53f, 0.42f}, 0.0f, 0.8f, false, -1, "decor");
-    c.place("models/standing_picture_frame_02/standing_picture_frame_02.gltf", {5.55f, F1 + 0.53f, 0.42f}, -15.0f, 1.0f, false, -1, "decor");
-    a.box(m.rugBed, {2.1f, F1, 0.9f}, {5.5f, F1 + 0.012f, 3.7f}, arch::None, MeshBuilder::All & ~MeshBuilder::NegY);
-    // king bed headboard is 2.6 m (x 2.5-5.1): nightstands 30 mm clear of it each side
-    for (float x : {2.19f, 5.41f}) {   // bedside pendants on long cords
+    // master bedroom (Phase 4: BlenderKit upholstered king bed, fluted nightstands, boucle
+    // armchair, striped wool rug, framed canvas on the plaster wall, a calathea)
+    const std::string P = "models/prepared/";
+    c.place(P + "bed_king.glb", {3.8f, F1, 0.19f + 1.045f}, 0.0f, 1.0f, true);
+    c.place(P + "nightstand.glb", {2.46f, F1, 0.43f}, 0.0f, 1.0f, true);
+    c.place(P + "nightstand.glb", {5.14f, F1, 0.43f}, 0.0f, 1.0f, true);
+    c.place(P + "rug_pearl.glb", {3.8f, F1 + 0.002f, 2.15f}, 0.0f, 1.0f, false, -1, "decor");
+    c.place(P + "armchair_boucle.glb", {5.5f, F1, 4.75f}, -140.0f, 1.0f, true);
+    c.place("models/authored/side_table.glb", {5.9f, F1, 3.95f}, 0.0f, 0.9f, true);
+    c.place(P + "books_stack.glb", {5.9f, F1 + 0.5f, 3.95f}, 15.0f, 0.8f, false, -1, "decor");
+    c.place("models/ceramic_vase_03/ceramic_vase_03.gltf", {2.3f, F1 + 0.48f, 0.4f}, 0.0f, 0.8f, false, -1, "decor");
+    c.place("models/standing_picture_frame_02/standing_picture_frame_02.gltf", {5.3f, F1 + 0.48f, 0.4f}, -15.0f, 1.0f, false, -1, "decor");
+    c.place(P + "art_rothko.glb", {6.37f, F1 + 0.85f, 2.6f}, -90.0f, 1.0f, false, -1, "art");
+    c.place(P + "plant_cigar.glb", {1.65f, F1, 5.3f}, 30.0f, 1.0f, true, -1, "plant");
+    for (float x : {2.46f, 5.14f}) {   // bedside pendants on long cords
         c.place("models/authored/pendant_globe.glb", {x, F1 + 2.2f, 0.45f}, 0.0f, 0.55f, false, gI, "lighting");
         a.of(m.blackMetal).addCylinder({x, F1 + 2.2f, 0.45f}, 0.003f, C2 - F1 - 2.2f, 6, false);
         c.point("bedside pendant", {x, F1 + 1.55f, 0.45f}, 2700.0f, 0.25f, 3.5f, gI);
@@ -266,11 +315,14 @@ void buildInterior(Ctx& c, SceneNode* root) {
     }
     a.box(m.walnut, {1.15f, F1, 0.15f}, {6.4f, C2, 0.17f});   // walnut panelled bed wall
 
-    // bedroom 2
-    c.place("models/authored/bed_king.glb", {8.56f, F1, 3.0f}, -90.0f, 0.9f, true);
-    c.place("models/authored/nightstand.glb", {9.47f, F1, 1.55f}, -90.0f, 1.0f, true);
-    c.place("models/authored/nightstand.glb", {9.47f, F1, 4.45f}, -90.0f, 1.0f, true);
-    c.place("models/ceramic_vase_01/ceramic_vase_01.gltf", {9.5f, F1 + 0.53f, 4.45f}, 0.0f, 0.8f, false, -1, "decor");
+    // bedroom 2 (headboard on the east wall)
+    c.place(P + "bed_king.glb", {9.68f - 0.94f, F1, 3.0f}, -90.0f, 0.9f, true);
+    c.place(P + "nightstand.glb", {9.45f, F1, 1.8f}, -90.0f, 0.9f, true);
+    c.place(P + "nightstand.glb", {9.45f, F1, 4.2f}, -90.0f, 0.9f, true);
+    c.place("models/ceramic_vase_01/ceramic_vase_01.gltf", {9.5f, F1 + 0.44f, 4.2f}, 0.0f, 0.8f, false, -1, "decor");
+    c.place(P + "books_stack.glb", {9.45f, F1 + 0.44f, 1.8f}, 80.0f, 0.75f, false, -1, "decor");
+    c.place(P + "art_gestural.glb", {8.1f, F1 + 0.95f, 0.19f}, 0.0f, 0.85f, false, -1, "art");
+    c.place(P + "rug_modern.glb", {7.55f, F1 + 0.002f, 3.0f}, 0.0f, 1.0f, false, -1, "decor");
     for (vec2 p : {vec2(7.6f, 1.5f), vec2(7.6f, 4.5f)}) {
         c.downlight(a, {p.x, C2, p.y}, m.downLens);
         c.spot("bedroom 2", {p.x, C2 - 0.03f, p.y}, {0, -1, 0}, K_WARM, 1.3f, 22.0f, 50.0f, 6.0f, gI);
@@ -288,7 +340,13 @@ void buildInterior(Ctx& c, SceneNode* root) {
     c.place("models/authored/vanity_double.glb", {6.13f, F1, -3.6f}, -90.0f, 1.0f, true);
     a.box(m.mirror, {6.385f, F1 + 1.15f, -4.4f}, {6.4f, F1 + 2.2f, -2.8f});
     a.box(m.ledStrip, {6.38f, F1 + 1.12f, -4.35f}, {6.4f, F1 + 1.14f, -2.85f});
+    c.point("vanity glow", {6.0f, F1 + 1.3f, -3.6f}, 3000.0f, 0.45f, 3.5f, gI);   // light bouncing off the basin
     c.place("models/authored/wc_wallhung.glb", {5.6f, F1, -5.42f}, 0.0f, 1.0f, true);
+    // towels and a heated rail (BlenderKit), folded towels on the vanity
+    c.place(P + "towel_rail.glb", {4.3f, F1 + 0.15f, -1.57f - 0.1f}, 180.0f, 1.0f, false, -1, "decor");
+    c.place(P + "towels_folded.glb", {6.15f, F1 + 0.85f, -2.95f}, 90.0f, 1.0f, false, -1, "decor");
+    c.place(P + "towel_hanging.glb", {1.25f, F1 + 1.0f, -1.95f}, 90.0f, 1.0f, false, -1, "decor");
+    c.place(P + "plant_cigar.glb", {1.75f, F1, -5.15f}, 60.0f, 0.85f, true, -1, "plant");
     for (vec2 p : {vec2(1.8f, -2.5f), vec2(3.0f, -4.3f), vec2(5.6f, -3.6f)}) {
         c.downlight(a, {p.x, C2, p.y}, m.downLens);
         c.spot("bath", {p.x, C2 - 0.03f, p.y}, {0, -1, 0}, K_WARM, 1.3f, 25.0f, 50.0f, 5.0f, gI, p.y < -4.0f);
@@ -297,6 +355,8 @@ void buildInterior(Ctx& c, SceneNode* root) {
     c.place("models/authored/vanity_double.glb", {6.82f, F1, -3.7f}, 90.0f, 1.0f, true);
     a.box(m.mirror, {6.55f, F1 + 1.15f, -4.5f}, {6.565f, F1 + 2.2f, -2.9f});
     c.place("models/authored/wc_wallhung.glb", {9.45f, F1, -2.6f}, -90.0f, 1.0f, true);
+    c.place(P + "towel_rail.glb", {8.0f, F1 + 0.15f, -1.67f}, 180.0f, 1.0f, false, -1, "decor");
+    c.place(P + "towels_folded.glb", {6.8f, F1 + 0.85f, -2.95f}, -90.0f, 1.0f, false, -1, "decor");
     a.box(m.marbleDark, {8.5f, F1, NZ}, {9.7f, C2, NZ + 0.02f});
     a.box(m.glass, {8.5f, F1, -4.5f}, {9.7f, F1 + 2.1f, -4.488f});
     a.collider("shower screen 2", {8.5f, F1, -4.52f}, {9.7f, F1 + 2.1f, -4.47f});

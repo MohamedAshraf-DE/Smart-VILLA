@@ -11,54 +11,83 @@ pool, terrain) is generated in C++ from primitives, not imported.
 | Asset | Type | Used in | Source | Author | Licence | Modifications |
 |---|---|---|---|---|---|---|
 | [Meadow 2](https://polyhaven.com/a/meadow_2) | hdri | Phase 2 | Poly Haven | Sergej Majboroda | CC0-1.0 | none |
-| [Qwantani Afternoon (Pure Sky)](https://polyhaven.com/a/qwantani_afternoon_puresky) | hdri | Phase 3 | Poly Haven | Greg Zaal, Jarod Guest | CC0-1.0 | none |
-| [Qwantani Sunset (Pure Sky)](https://polyhaven.com/a/qwantani_sunset_puresky) | hdri | Phase 3 | Poly Haven | Greg Zaal, Jarod Guest | CC0-1.0 | none |
-| [Qwantani Dusk 2 (Pure Sky)](https://polyhaven.com/a/qwantani_dusk_2_puresky) | hdri | Phase 3 | Poly Haven | Greg Zaal, Jarod Guest | CC0-1.0 | none |
-| [Qwantani Night (Pure Sky)](https://polyhaven.com/a/qwantani_night_puresky) | hdri | Phase 3 | Poly Haven | Greg Zaal, Jarod Guest | CC0-1.0 | none |
+| [Qwantani Afternoon (Pure Sky)](https://polyhaven.com/a/qwantani_afternoon_puresky) | hdri | Phase 3-4 | Poly Haven | Greg Zaal, Jarod Guest | CC0-1.0 | none |
+| [Qwantani Sunset (Pure Sky)](https://polyhaven.com/a/qwantani_sunset_puresky) | hdri | Phase 3-4 | Poly Haven | Greg Zaal, Jarod Guest | CC0-1.0 | none |
+| [Qwantani Dusk 2 (Pure Sky)](https://polyhaven.com/a/qwantani_dusk_2_puresky) | hdri | Phase 3-4 | Poly Haven | Greg Zaal, Jarod Guest | CC0-1.0 | none |
+| [Qwantani Night (Pure Sky)](https://polyhaven.com/a/qwantani_night_puresky) | hdri | Phase 3-4 | Poly Haven | Greg Zaal, Jarod Guest | CC0-1.0 | none |
 | [Laminate Floor 02](https://polyhaven.com/a/laminate_floor_02) | texture | Phase 2 | Poly Haven | Dario Barresi, Charlotte Baglioni | CC0-1.0 | none |
-| [Concrete Slab Wall](https://polyhaven.com/a/concrete_slab_wall) | texture | Phase 3, Phase 2 | Poly Haven | Dimitrios Savva | CC0-1.0 | none |
-| [Plaster Grey 04](https://polyhaven.com/a/plaster_grey_04) | texture | Phase 3, Phase 2 | Poly Haven | Rob Tuytel | CC0-1.0 | only the normal map is used at runtime (painted walls/ceiling) |
-| [Walnut Veneer](https://polyhaven.com/a/walnut_veneer) | texture | Phase 3, Phase 2 | Poly Haven | Jenelle van Heerden | CC0-1.0 | none |
-| [Leafy Grass](https://polyhaven.com/a/leafy_grass) | texture | Phase 3, Phase 2 | Poly Haven | Charlotte Baglioni | CC0-1.0 | none |
-| [Oak Veneer 01](https://polyhaven.com/a/oak_veneer_01) | texture | Phase 3 | Poly Haven | Jenelle van Heerden | CC0-1.0 | none |
-| [Herringbone Parquet](https://polyhaven.com/a/herringbone_parquet) | texture | Phase 3 | Poly Haven | Jenelle van Heerden, Sergej Majboroda | CC0-1.0 | none |
-| [Japanese Cedar Planks](https://polyhaven.com/a/japanese_cedar_planks) | texture | Phase 3 | Poly Haven | Charlotte Baglioni, Rico Cilliers | CC0-1.0 | none |
+| [Concrete Slab Wall](https://polyhaven.com/a/concrete_slab_wall) | texture | Phase 3-4, Phase 2 | Poly Haven | Dimitrios Savva | CC0-1.0 | none |
+| [Plaster Grey 04](https://polyhaven.com/a/plaster_grey_04) | texture | Phase 3-4, Phase 2 | Poly Haven | Rob Tuytel | CC0-1.0 | only the normal map is used at runtime (painted walls/ceiling) |
+| [Walnut Veneer](https://polyhaven.com/a/walnut_veneer) | texture | Phase 3-4, Phase 2 | Poly Haven | Jenelle van Heerden | CC0-1.0 | none |
+| [Leafy Grass](https://polyhaven.com/a/leafy_grass) | texture | Phase 3-4, Phase 2 | Poly Haven | Charlotte Baglioni | CC0-1.0 | none |
+| [Oak Veneer 01](https://polyhaven.com/a/oak_veneer_01) | texture | Phase 3-4 | Poly Haven | Jenelle van Heerden | CC0-1.0 | none |
+| [Herringbone Parquet](https://polyhaven.com/a/herringbone_parquet) | texture | Phase 3-4 | Poly Haven | Jenelle van Heerden, Sergej Majboroda | CC0-1.0 | none |
+| [Japanese Cedar Planks](https://polyhaven.com/a/japanese_cedar_planks) | texture | Phase 3-4 | Poly Haven | Charlotte Baglioni, Rico Cilliers | CC0-1.0 | none |
 | [White Plaster 02](https://polyhaven.com/a/white_plaster_02) | texture | not used (downloaded as a candidate) | Poly Haven | Rob Tuytel | CC0-1.0 | none |
-| [Marble 01](https://polyhaven.com/a/marble_01) | texture | Phase 3 | Poly Haven | Rob Tuytel | CC0-1.0 | none |
+| [Marble 01](https://polyhaven.com/a/marble_01) | texture | Phase 3-4 | Poly Haven | Rob Tuytel | CC0-1.0 | none |
 | [Marble Tiles](https://polyhaven.com/a/marble_tiles) | texture | not used (downloaded as a candidate) | Poly Haven | Charlotte Baglioni | CC0-1.0 | none |
-| [Long White Tiles](https://polyhaven.com/a/long_white_tiles) | texture | Phase 3 | Poly Haven | Jenelle van Heerden, Sergej Majboroda | CC0-1.0 | none |
+| [Long White Tiles](https://polyhaven.com/a/long_white_tiles) | texture | Phase 3-4 | Poly Haven | Jenelle van Heerden, Sergej Majboroda | CC0-1.0 | none |
 | [Marble Mosaic Tiles](https://polyhaven.com/a/marble_mosaic_tiles) | texture | not used (downloaded as a candidate) | Poly Haven | Amal Kumar | CC0-1.0 | none |
-| [Clean Pebbles](https://polyhaven.com/a/clean_pebbles) | texture | Phase 3 | Poly Haven | Dario Barresi, Charlotte Baglioni | CC0-1.0 | none |
-| [Brushed Concrete ](https://polyhaven.com/a/brushed_concrete) | texture | Phase 3 | Poly Haven | Dario Barresi, Dimitrios Savva | CC0-1.0 | none |
+| [Clean Pebbles](https://polyhaven.com/a/clean_pebbles) | texture | Phase 3-4 | Poly Haven | Dario Barresi, Charlotte Baglioni | CC0-1.0 | none |
+| [Brushed Concrete ](https://polyhaven.com/a/brushed_concrete) | texture | Phase 3-4 | Poly Haven | Dario Barresi, Dimitrios Savva | CC0-1.0 | none |
 | [Wool Boucle](https://polyhaven.com/a/wool_boucle) | texture | not used (downloaded as a candidate) | Poly Haven | colormass, Rico Cilliers | CC0-1.0 | none |
-| [Rough Linen](https://polyhaven.com/a/rough_linen) | texture | Phase 3 | Poly Haven | colormass, Rico Cilliers | CC0-1.0 | none |
-| [Velour Velvet](https://polyhaven.com/a/velour_velvet) | texture | Phase 3 | Poly Haven | colormass, Rico Cilliers | CC0-1.0 | none |
-| [Leather White](https://polyhaven.com/a/leather_white) | texture | Phase 3 | Poly Haven | Rob Tuytel | CC0-1.0 | none |
+| [Rough Linen](https://polyhaven.com/a/rough_linen) | texture | Phase 3-4 | Poly Haven | colormass, Rico Cilliers | CC0-1.0 | none |
+| [Velour Velvet](https://polyhaven.com/a/velour_velvet) | texture | Phase 3-4 | Poly Haven | colormass, Rico Cilliers | CC0-1.0 | none |
+| [Leather White](https://polyhaven.com/a/leather_white) | texture | Phase 3-4 | Poly Haven | Rob Tuytel | CC0-1.0 | none |
 | [Poly Wool Herringbone](https://polyhaven.com/a/poly_wool_herringbone) | texture | not used (downloaded as a candidate) | Poly Haven | colormass, Rico Cilliers | CC0-1.0 | none |
 | [Mid Century Lounge Chair](https://polyhaven.com/a/mid_century_lounge_chair) | model | Phase 2 | Poly Haven | Kuutti Siitonen | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
 | [Modern Arm Chair 01](https://polyhaven.com/a/modern_arm_chair_01) | model | Phase 2 | Poly Haven | Vibrant Nordic | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
 | [Modern Coffee Table 01](https://polyhaven.com/a/modern_coffee_table_01) | model | Phase 2 | Poly Haven | Amin | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
 | [Coffee Table Round 01](https://polyhaven.com/a/coffee_table_round_01) | model | Phase 2 | Poly Haven | Ulan Cabanilla | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
 | [Modern Wooden Cabinet](https://polyhaven.com/a/modern_wooden_cabinet) | model | Phase 2 | Poly Haven | Patrik Pangerl | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
-| [Potted Plant 02](https://polyhaven.com/a/potted_plant_02) | model | Phase 3, Phase 2 | Poly Haven | Rico Cilliers | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
-| [Ceramic Vase 01](https://polyhaven.com/a/ceramic_vase_01) | model | Phase 3, Phase 2 | Poly Haven | James Ray Cock | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
+| [Potted Plant 02](https://polyhaven.com/a/potted_plant_02) | model | Phase 3-4, Phase 2 | Poly Haven | Rico Cilliers | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
+| [Ceramic Vase 01](https://polyhaven.com/a/ceramic_vase_01) | model | Phase 3-4, Phase 2 | Poly Haven | James Ray Cock | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
 | [Modern Ceiling Lamp 01](https://polyhaven.com/a/modern_ceiling_lamp_01) | model | Phase 2 | Poly Haven | James Ray Cock | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
 | [Jacaranda Tree](https://polyhaven.com/a/jacaranda_tree) | model | Phase 2 | Poly Haven | Rob Tuytel, Rico Cilliers | CC0-1.0 | Original kept unmodified as the Blender source. A derived file models/jacaranda_tree_opt/jacaranda_tree_opt.glb (used at runtime) was produced by tools/blender/prepare_jacaranda.py: meshes split by material, trunk/branches decimated (collapse ratio 0.12), 30% of leaf cards kept (deterministic seed 7) and enlarged 1.25x, diffuse + leaves_alpha merged into one RGBA PNG; 3,863,832 -> 900,111 triangles. |
-| [Island Tree 01](https://polyhaven.com/a/island_tree_01) | model | Phase 3 | Poly Haven | Rob Tuytel, Rico Cilliers | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
-| [Island Tree 02](https://polyhaven.com/a/island_tree_02) | model | Phase 3 | Poly Haven | Rob Tuytel, Rico Cilliers | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
-| [Tree Small 02](https://polyhaven.com/a/tree_small_02) | model | Phase 3 | Poly Haven | Rico Cilliers | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
+| [Island Tree 01](https://polyhaven.com/a/island_tree_01) | model | Phase 3-4 | Poly Haven | Rob Tuytel, Rico Cilliers | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
+| [Island Tree 02](https://polyhaven.com/a/island_tree_02) | model | Phase 3-4 | Poly Haven | Rob Tuytel, Rico Cilliers | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
+| [Tree Small 02](https://polyhaven.com/a/tree_small_02) | model | Phase 3-4 | Poly Haven | Rico Cilliers | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
 | [Potted Plant 04](https://polyhaven.com/a/potted_plant_04) | model | not used (downloaded as a candidate) | Poly Haven | James Ray Cock | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
-| [Ceramic Vase 03](https://polyhaven.com/a/ceramic_vase_03) | model | Phase 3 | Poly Haven | James Ray Cock | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
-| [Boulder 01](https://polyhaven.com/a/boulder_01) | model | Phase 3 | Poly Haven | Rico Cilliers | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
-| [Standing Picture Frame 02](https://polyhaven.com/a/standing_picture_frame_02) | model | Phase 3 | Poly Haven | James Ray Cock | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
-| [Wooden Bowl 01](https://polyhaven.com/a/wooden_bowl_01) | model | Phase 3 | Poly Haven | Oliver Harries | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
-| [Marble016](https://ambientcg.com/view?id=Marble016) | texture | Phase 3, Phase 2 | ambientCG | Lennart Demes (ambientCG) | CC0-1.0 | only the listed maps were kept |
-| [Marble012](https://ambientcg.com/view?id=Marble012) | texture | Phase 3, Phase 2 | ambientCG | Lennart Demes (ambientCG) | CC0-1.0 | only the listed maps were kept |
-| [Carpet014](https://ambientcg.com/view?id=Carpet014) | texture | Phase 3, Phase 2 | ambientCG | Lennart Demes (ambientCG) | CC0-1.0 | only the listed maps were kept; also used as the curtain weave normal map |
-| [Travertine009](https://ambientcg.com/view?id=Travertine009) | texture | Phase 3, Phase 2 | ambientCG | Lennart Demes (ambientCG) | CC0-1.0 | only the listed maps were kept |
-| [CarConcept](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept) | model | Phase 3 | Khronos glTF-Sample-Assets | (c) 2024 Darmstadt Graphics Group GmbH, Eric Chadwick; based on a CC0 model by Unity Fan | CC-BY-4.0 | none (placed, rotated and scaled at load time only) |
-| [GlassVaseFlowers](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/GlassVaseFlowers) | model | Phase 3 | Khronos glTF-Sample-Assets | Eric Chadwick; owner Wayfair, LLC | CC-BY-4.0 | none (placed, rotated and scaled at load time only) |
+| [Ceramic Vase 03](https://polyhaven.com/a/ceramic_vase_03) | model | Phase 3-4 | Poly Haven | James Ray Cock | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
+| [Boulder 01](https://polyhaven.com/a/boulder_01) | model | Phase 3-4 | Poly Haven | Rico Cilliers | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
+| [Standing Picture Frame 02](https://polyhaven.com/a/standing_picture_frame_02) | model | Phase 3-4 | Poly Haven | James Ray Cock | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
+| [Wooden Bowl 01](https://polyhaven.com/a/wooden_bowl_01) | model | Phase 3-4 | Poly Haven | Oliver Harries | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
+| [Marble016](https://ambientcg.com/view?id=Marble016) | texture | Phase 3-4, Phase 2 | ambientCG | Lennart Demes (ambientCG) | CC0-1.0 | only the listed maps were kept |
+| [Marble012](https://ambientcg.com/view?id=Marble012) | texture | Phase 3-4, Phase 2 | ambientCG | Lennart Demes (ambientCG) | CC0-1.0 | only the listed maps were kept |
+| [Carpet014](https://ambientcg.com/view?id=Carpet014) | texture | Phase 3-4, Phase 2 | ambientCG | Lennart Demes (ambientCG) | CC0-1.0 | only the listed maps were kept; also used as the curtain weave normal map |
+| [Travertine009](https://ambientcg.com/view?id=Travertine009) | texture | Phase 3-4, Phase 2 | ambientCG | Lennart Demes (ambientCG) | CC0-1.0 | only the listed maps were kept |
+| [CarConcept](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept) | model | not used (downloaded as a candidate) | Khronos glTF-Sample-Assets | (c) 2024 Darmstadt Graphics Group GmbH, Eric Chadwick; based on a CC0 model by Unity Fan | CC-BY-4.0 | none (placed, rotated and scaled at load time only) |
+| [GlassVaseFlowers](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/GlassVaseFlowers) | model | Phase 3-4 | Khronos glTF-Sample-Assets | Eric Chadwick; owner Wayfair, LLC | CC-BY-4.0 | none (placed, rotated and scaled at load time only) |
 | [GlamVelvetSofa](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/GlamVelvetSofa) | model | Phase 2 | Khronos glTF-Sample-Assets | Eric Chadwick; owner Wayfair, LLC (2021) | CC-BY-4.0 | material colour override at load time (Phase 2: warm greige velvet instead of the navy sheen variant) |
+| [Minnimal modern Armchair](https://www.blenderkit.com/get-blenderkit/99354d1e-eb68-4ab9-8a1d-9f5a892d5dbd/) | model | Phase 4 (`armchair_boucle`) | BlenderKit | Joris LM | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Abstract painting](https://www.blenderkit.com/get-blenderkit/1fe58ca8-5877-4c5a-b59f-cbe56ee4f29c/) | model | Phase 4 (`art_abstract_large`) | BlenderKit | Jan Hecl | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Abstract Painting Gestural-Inspired](https://www.blenderkit.com/get-blenderkit/7f6cbda2-d026-4621-88f9-ebef58313ab9/) | model | Phase 4 (`art_gestural`) | BlenderKit | Maksymilian Zarychta | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Marianna Abstract Wall Art](https://www.blenderkit.com/get-blenderkit/ccdb1b61-52fe-4dd5-bb88-7ea713c3a45d/) | model | Phase 4 (`art_marianna`) | BlenderKit | Sero tonin | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Abstract Painting Rothko-Inspired](https://www.blenderkit.com/get-blenderkit/126fe0f9-33c5-4fe0-9e3c-3e4b97536ecd/) | model | Phase 4 (`art_rothko`) | BlenderKit | Maksymilian Zarychta | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Ultima Upholstered King Bed](https://www.blenderkit.com/get-blenderkit/9d002926-2be4-4070-9743-76e094fe218d/) | model | Phase 4 (`bed_king`) | BlenderKit | Mohammed Fouad | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Stacked set of books](https://www.blenderkit.com/get-blenderkit/55486511-6374-4c64-ab5b-76dfb0c6e2a4/) | model | Phase 4 (`books_stack`) | BlenderKit | jhon maycon | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Small bush plant](https://www.blenderkit.com/get-blenderkit/09677fbb-b182-4a21-b743-036432fb27dd/) | model | Phase 4 (`bush_flowering`) | BlenderKit | Soran Mohammadi | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Mercedes Benz AMG GT 63 (Rigged)](https://www.blenderkit.com/get-blenderkit/970dfa31-0308-400d-8e34-d4b00d3b2f02/) | model | Phase 4 (`car_amg_gt`) | BlenderKit | 3d cars studio | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Coffee machine](https://www.blenderkit.com/get-blenderkit/e433b3ae-83ca-4392-9be2-89f3b61166ba/) | model | Phase 4 (`coffee_machine`) | BlenderKit | Dovydas Alytas | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [KITCHEN SET 2 - Cutting Board](https://www.blenderkit.com/get-blenderkit/4234ab25-b9f4-472e-949c-dc98a7b40ede/) | model | Phase 4 (`cutting_boards`) | BlenderKit | Lucas Paludo | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Simple Fruit Bowl](https://www.blenderkit.com/get-blenderkit/58c3f401-72f9-49f0-a9d2-07d21c4adcde/) | model | Phase 4 (`fruit_bowl`) | BlenderKit | cgi Moon | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Realistic grass clump](https://www.blenderkit.com/get-blenderkit/6fb05a3f-f141-4b94-8e39-18d19337cc49/) | model | Phase 4 (`grass_clump`) | BlenderKit | 3dhub  | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Grass Molinia Caerulea Heidebraut](https://www.blenderkit.com/get-blenderkit/052d906d-e251-48ae-b123-073a7abe5983/) | model | Phase 4 (`grass_molinia`) | BlenderKit | Pandora Land | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Modern Bed Side Table](https://www.blenderkit.com/get-blenderkit/e6c2dee0-9e04-4da5-81f1-492378e63926/) | model | Phase 4 (`nightstand`) | BlenderKit | Ceyhun Sevilmiş | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Agave sisalana](https://www.blenderkit.com/get-blenderkit/7470b998-e61d-4b33-84e5-1eb73c81b436/) | model | Phase 4 (`plant_agave`) | BlenderKit | Maxtree Sichuan Maishicui Digital Technology Co., Ltd., | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Indoor Plant  - Cuban Cigar](https://www.blenderkit.com/get-blenderkit/fafdbaf8-70f0-4965-a76d-5f096a22b7d5/) | model | Phase 4 (`plant_cigar`) | BlenderKit | Pandora Land | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Phlox subulata](https://www.blenderkit.com/get-blenderkit/fd4c7bcb-e7bc-4b5c-b9b1-876d1c2bcee7/) | model | Phase 4 (`plant_phlox`) | BlenderKit | Alexander Novgorodtsev | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Modern Rug](https://www.blenderkit.com/get-blenderkit/df76b663-a2fa-4531-9325-0238eff813fe/) | model | Phase 4 (`rug_modern`) | BlenderKit | Ibrohim Toxirov | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Pearl Beige Carpet](https://www.blenderkit.com/get-blenderkit/481efd9a-7a68-4adb-bce3-bd27477cea70/) | model | Phase 4 (`rug_pearl`) | BlenderKit | Vicky Nguyen | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Shrub](https://www.blenderkit.com/get-blenderkit/8d028649-180c-4a40-974d-842bd061fc04/) | model | Phase 4 (`shrub_green`) | BlenderKit | Blendkit Community | CC0-1.0 | prepared in Blender: see assets/asset_recipes.json |
+| [Hanging Towel](https://www.blenderkit.com/get-blenderkit/eaf4c92a-4a9b-4bc4-811e-47d1a994bd68/) | model | Phase 4 (`towel_hanging`) | BlenderKit | Blender Akademie | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Bathroom heated towel rail](https://www.blenderkit.com/get-blenderkit/24198e1f-3111-441a-95ed-c6da10d0fd72/) | model | Phase 4 (`towel_rail`) | BlenderKit | Mesk911  | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Pack of 03 Folded Towels](https://www.blenderkit.com/get-blenderkit/c9362ddd-103e-495d-a16a-9bdd389bb43e/) | model | Phase 4 (`towels_folded`) | BlenderKit | GL3D Gabriela Linhares | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Birch Tree lowpoly](https://www.blenderkit.com/get-blenderkit/c0187218-d025-4e88-bc9f-4d54abe3269c/) | model | Phase 4 (`tree_birch`) | BlenderKit | Alexander Novgorodtsev | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Olive tree](https://www.blenderkit.com/get-blenderkit/08bc3c6d-2549-4229-bee8-861329038c67/) | model | Phase 4 (`tree_olive`) | BlenderKit | Tomasz Czerniak | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Palm Tree Medium Dense](https://www.blenderkit.com/get-blenderkit/f9c65ca8-8ad7-4b2b-80c1-b3634862da1d/) | model | Phase 4 (`tree_palm`) | BlenderKit | Amanpreet Bajwa | CC0-1.0 | prepared in Blender: see assets/asset_recipes.json |
+| [Realistic 3D Tree Plant Forest](https://www.blenderkit.com/get-blenderkit/bce456f9-a2a1-418d-9b44-7983407bb363/) | model | Phase 4 (`tree_pine`) | BlenderKit | DiCaprio  | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Modern TV](https://www.blenderkit.com/get-blenderkit/a048a1b2-7171-48ad-ab99-8c83ee436e3e/) | model | Phase 4 (`tv_wall`) | BlenderKit | Dovydas Alytas | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
 
 ## Required attribution (CC BY 4.0)
 
@@ -112,6 +141,48 @@ use the leaf texture of Poly Haven *Island Tree 01* (CC0).
 | `models/authored/planter_trough.glb` | dark trough planter with dense planting | 1.80 x 0.48 x 0.95 | 36,200 |
 | `models/authored/hedge_block_lod1.glb` | hedge module LOD1 (fewer, larger leaves) | 2.38 x 1.16 x 1.47 | 26,412 |
 | `models/authored/hedge_block_lod2.glb` | hedge module LOD2 (silhouette only) | 2.65 x 1.43 x 1.67 | 6,252 |
+
+## Phase 4: BlenderKit assets prepared in Blender (`tools/blender/prepare_assets.py`)
+
+Each download in `assets/downloads/blenderkit/<id>/` (with `meta.json`: name, author, licence, page)
+is turned into an engine-ready GLB by a recipe in `assets/asset_recipes.json`: world-space bake,
+unwanted parts dropped, decimation, real-world size, grounding, material fixes, WebP/Draco removed
+(the engine's stb_image cannot decode WebP), Cycles-style alpha cut-outs rebaked into the base
+colour alpha, textures moved to UV set 0, and for trees three LODs with whole leaf islands thinned.
+BlenderKit's free licence (Royalty Free) allows use in a project; the files are not redistributed
+on their own (the download folder is git-ignored and re-fetched with `tools/blenderkit.py fetch`).
+
+| Prepared file | From | Triangles (source -> used) | Size (m, w x d x h) |
+|---|---|---|---|
+| `models/prepared/armchair_boucle.glb` | `blenderkit/armchair_boucle/armchair_boucle.glb` | 15,960 -> 15,960 | 0.71 x 1.02 x 0.76 |
+| `models/prepared/art_abstract_large.glb` | `blenderkit/art_abstract_large/art_abstract_large.glb` | 44 -> 44 | 1.60 x 0.03 x 1.22 |
+| `models/prepared/art_gestural.glb` | `blenderkit/art_gestural/art_gestural.glb` | 764 -> 764 | 1.16 x 0.04 x 1.46 |
+| `models/prepared/art_marianna.glb` | `blenderkit/art_marianna/art_marianna.glb` | 39,960 -> 39,960 | 0.90 x 0.08 x 0.90 |
+| `models/prepared/art_rothko.glb` | `blenderkit/art_rothko/art_rothko.glb` | 1,612 -> 1,612 | 1.16 x 0.04 x 1.46 |
+| `models/prepared/bed_king.glb` | `blenderkit/bed_ultima/bed_ultima.glb` | 95,196 -> 95,196 | 1.96 x 2.09 x 1.04 |
+| `models/prepared/books_stack.glb` | `blenderkit/books_stack/books_stack.glb` | 2,520 -> 2,520 | 0.30 x 0.24 x 0.08 |
+| `models/prepared/bush_flowering.glb` | `blenderkit/bush_flowering/bush_flowering.glb` | 132,388 -> 54,768 | 1.54 x 1.52 x 1.20 |
+| `models/prepared/car_amg_gt.glb` | `blenderkit/car_amg_gt/car_amg_gt.glb` | 432,224 -> 256,792 | 2.07 x 5.05 x 1.46 |
+| `models/prepared/coffee_machine.glb` | `blenderkit/coffee_machine/coffee_machine.glb` | 29,026 -> 29,026 | 0.44 x 0.19 x 0.31 |
+| `models/prepared/cutting_boards.glb` | `blenderkit/cutting_boards/cutting_boards.glb` | 2,272 -> 2,272 | 0.35 x 0.16 x 0.42 |
+| `models/prepared/fruit_bowl.glb` | `blenderkit/fruit_bowl/fruit_bowl.glb` | 118,804 -> 35,641 | 0.36 x 0.34 x 0.21 |
+| `models/prepared/grass_clump.glb` | `blenderkit/grass_clump/grass_clump.glb` | 12,718 -> 1,526 | 0.38 x 0.40 x 0.14 |
+| `models/prepared/grass_molinia.glb` | `blenderkit/grass_molinia/grass_molinia.glb` | 266,524 -> 15,991 | 0.42 x 0.46 x 0.75 |
+| `models/prepared/nightstand.glb` | `blenderkit/nightstand_fluted/nightstand_fluted.glb` | 32,532 -> 32,532 | 0.60 x 0.47 x 0.48 |
+| `models/prepared/plant_agave.glb` | `blenderkit/plant_agave/plant_agave.glb` | 18,878 -> 18,878 | 1.14 x 1.11 x 0.85 |
+| `models/prepared/plant_cigar.glb` | `blenderkit/plant_cigar/plant_cigar.glb` | 33,407 -> 33,407 | 0.78 x 0.73 x 1.45 |
+| `models/prepared/plant_phlox.glb` | `blenderkit/plant_phlox_b/plant_phlox_b.blend` | 112,360 -> 16,854 | 0.66 x 0.56 x 0.35 |
+| `models/prepared/rug_modern.glb` | `blenderkit/rug_modern/rug_modern.glb` | 1,584 -> 1,584 | 1.60 x 2.30 x 0.01 |
+| `models/prepared/rug_pearl.glb` | `blenderkit/rug_pearl/rug_pearl.glb` | 5,708 -> 5,708 | 3.00 x 2.00 x 0.02 |
+| `models/prepared/shrub_green.glb` | `blenderkit/shrub_green_b/shrub_green_b.blend` | 34,840 -> 17,419 | 1.65 x 1.71 x 0.90 |
+| `models/prepared/towel_hanging.glb` | `blenderkit/towel_hanging/towel_hanging.glb` | 21,420 -> 6,425 | 0.21 x 0.14 x 0.60 |
+| `models/prepared/towel_rail.glb` | `blenderkit/towel_rail/towel_rail.glb` | 88,252 -> 27,807 | 0.61 x 0.19 x 0.98 |
+| `models/prepared/towels_folded.glb` | `blenderkit/towels_folded/towels_folded.glb` | 34,478 -> 10,342 | 0.18 x 0.34 x 0.10 |
+| `models/prepared/tree_birch*.glb` | `blenderkit/tree_birch/tree_birch.glb` | 44,621, 16,228, 4,573 (LOD 0/1/2) | 6.01 x 5.70 x 11.00 |
+| `models/prepared/tree_olive*.glb` | `blenderkit/tree_olive/tree_olive.glb` | 277,601, 65,848, 18,814 (LOD 0/1/2) | 7.64 x 8.58 x 6.40 |
+| `models/prepared/tree_palm.glb` | `blenderkit/tree_palm/tree_palm.glb` | 15,851 -> 15,851 | 4.42 x 4.51 x 8.50 |
+| `models/prepared/tree_pine*.glb` | `blenderkit/tree_realistic/tree_realistic.glb` | 160,668, 72,600, 19,424 (LOD 0/1/2) | 6.22 x 6.54 x 8.00 |
+| `models/prepared/tv_wall.glb` | `blenderkit/tv_modern/tv_modern.glb` | 36,925 -> 36,925 | 1.68 x 0.07 x 0.97 |
 
 ## Derived assets (Blender processing of downloads)
 

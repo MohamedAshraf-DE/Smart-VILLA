@@ -1,0 +1,584 @@
+{
+ "_comment": "Blender preparation recipes for downloaded assets (tools/blender/prepare_assets.py). Sizes are real product dimensions.",
+ "car_amg_gt": {
+  "source": "assets/downloads/blenderkit/car_amg_gt/car_amg_gt.glb",
+  "delete": [
+   "Icosphere"
+  ],
+  "decimate": {
+   "min_tris": 12000,
+   "ratio": 0.35
+  },
+  "size": {
+   "axis": "y",
+   "metres": 5.05
+  },
+  "materials": [
+   {
+    "match": "carpaint",
+    "rename": "car_paint",
+    "base": [
+     0.032,
+     0.036,
+     0.044
+    ],
+    "metallic": 0.85,
+    "roughness": 0.36,
+    "coat": 1.0,
+    "coat_roughness": 0.03
+   },
+   {
+    "match": "wind",
+    "rename": "car_glass_tinted",
+    "base": [
+     0.1,
+     0.11,
+     0.12
+    ],
+    "metallic": 0.0,
+    "roughness": 0.02,
+    "transmission": 0.3,
+    "ior": 1.5
+   },
+   {
+    "match": "headlight glass",
+    "rename": "car_headlight_glass",
+    "base": [
+     0.92,
+     0.93,
+     0.95
+    ],
+    "metallic": 0.0,
+    "roughness": 0.02,
+    "transmission": 0.95,
+    "ior": 1.5
+   },
+   {
+    "match": "head light led",
+    "rename": "car_headlamp",
+    "base": [
+     0.82,
+     0.82,
+     0.84
+    ],
+    "metallic": 0.0,
+    "roughness": 0.25
+   },
+   {
+    "match": "tailight led",
+    "rename": "car_taillamp",
+    "base": [
+     0.3,
+     0.008,
+     0.01
+    ],
+    "metallic": 0.0,
+    "roughness": 0.08
+   },
+   {
+    "match": "indicatores",
+    "rename": "car_indicator",
+    "base": [
+     0.55,
+     0.26,
+     0.02
+    ],
+    "metallic": 0.0,
+    "roughness": 0.1
+   },
+   {
+    "match": "mirror",
+    "rename": "car_mirror",
+    "base": [
+     0.9,
+     0.9,
+     0.9
+    ],
+    "metallic": 1.0,
+    "roughness": 0.03
+   },
+   {
+    "match": "chrome",
+    "base": [
+     0.9,
+     0.9,
+     0.9
+    ],
+    "metallic": 1.0,
+    "roughness": 0.05
+   },
+   {
+    "match": "gril",
+    "rename": "car_gloss_black",
+    "base": [
+     0.04,
+     0.04,
+     0.045
+    ],
+    "metallic": 0.6,
+    "roughness": 0.18
+   },
+   {
+    "match": "plastic",
+    "rename": "car_trim",
+    "base": [
+     0.022,
+     0.022,
+     0.024
+    ],
+    "metallic": 0.0,
+    "roughness": 0.5
+   },
+   {
+    "match": "tyre side",
+    "roughness": 0.75
+   },
+   {
+    "match": "tyre",
+    "base": [
+     0.025,
+     0.025,
+     0.026
+    ],
+    "metallic": 0.0,
+    "roughness": 0.8
+   },
+   {
+    "match": "rims",
+    "base": [
+     0.1,
+     0.1,
+     0.11
+    ],
+    "metallic": 1.0,
+    "roughness": 0.28
+   }
+  ]
+ },
+ "tv_wall": {
+  "source": "assets/downloads/blenderkit/tv_modern/tv_modern.glb",
+  "drop_parts": {
+   "below_z": 0.06
+  },
+  "size": {
+   "axis": "x",
+   "metres": 1.68
+  },
+  "materials": [
+   {
+    "match": "screen",
+    "rename": "tv_screen",
+    "base": [
+     0.008,
+     0.009,
+     0.011
+    ],
+    "metallic": 0.0,
+    "roughness": 0.06
+   }
+  ]
+ },
+ "tree_olive": {
+  "source": "assets/downloads/blenderkit/tree_olive/tree_olive.glb",
+  "size": {
+   "axis": "z",
+   "metres": 6.4
+  },
+  "materials": [
+   {
+    "match": "leaf.olive",
+    "rename": "olive_leaf",
+    "metallic": 0.0,
+    "coat": 0.0,
+    "roughness": 0.55
+   },
+   {
+    "match": "bark",
+    "rename": "olive_bark",
+    "base": [
+     0.15,
+     0.135,
+     0.115
+    ],
+    "metallic": 0.0,
+    "roughness": 1.0
+   }
+  ],
+  "leaf_match": [
+   "leaf"
+  ],
+  "lods": [
+   [
+    0.1,
+    0.3,
+    1.12
+   ],
+   [
+    0.025,
+    0.07,
+    1.75
+   ],
+   [
+    0.006,
+    0.016,
+    2.9
+   ]
+  ]
+ },
+ "tree_birch": {
+  "source": "assets/downloads/blenderkit/tree_birch/tree_birch.glb",
+  "size": {
+   "axis": "z",
+   "metres": 11.0
+  },
+  "materials": [
+   {
+    "match": "Birch Leaf",
+    "rename": "birch_leaf"
+   }
+  ],
+  "leaf_match": [
+   "leaf"
+  ],
+  "lods": [
+   [
+    1.0,
+    1.0,
+    1.0
+   ],
+   [
+    0.35,
+    0.45,
+    1.35
+   ],
+   [
+    0.1,
+    0.12,
+    2.2
+   ]
+  ]
+ },
+ "tree_palm": {
+  "source": "assets/downloads/blenderkit/tree_palm/tree_palm.glb",
+  "size": {
+   "axis": "z",
+   "metres": 8.5
+  },
+  "materials": [
+   {
+    "match": "Canopy_01",
+    "rename": "palm_leaf_a"
+   },
+   {
+    "match": "Canopy_02",
+    "rename": "palm_leaf_b"
+   }
+  ]
+ },
+ "plant_agave": {
+  "source": "assets/downloads/blenderkit/plant_agave/plant_agave.glb",
+  "size": {
+   "axis": "z",
+   "metres": 0.85
+  },
+  "materials": [
+   {
+    "match": "_Le",
+    "rename": "agave_leaf"
+   }
+  ]
+ },
+ "grass_molinia": {
+  "source": "assets/downloads/blenderkit/grass_molinia/grass_molinia.glb",
+  "decimate": {
+   "min_tris": 10000,
+   "ratio": 0.06
+  },
+  "size": {
+   "axis": "z",
+   "metres": 0.75
+  },
+  "materials": [
+   {
+    "match": "Molinia",
+    "rename": "molinia_leaf"
+   }
+  ]
+ },
+ "grass_clump": {
+  "source": "assets/downloads/blenderkit/grass_clump/grass_clump.glb",
+  "decimate": {
+   "min_tris": 3000,
+   "ratio": 0.12
+  },
+  "size": {
+   "axis": "z",
+   "metres": 0.14
+  },
+  "materials": [
+   {
+    "match": "Material",
+    "rename": "lawn_grass_leaf",
+    "metallic": 0.0,
+    "roughness": 0.75
+   }
+  ],
+  "alpha_from_luma": {
+   "match": "Material",
+   "lo": 0.03,
+   "hi": 0.09
+  }
+ },
+ "shrub_green": {
+  "source": "assets/downloads/blenderkit/shrub_green_b/shrub_green_b.blend",
+  "size": {
+   "axis": "z",
+   "metres": 0.9
+  },
+  "materials": [
+   {
+    "match": "Material.001",
+    "rename": "shrub_leaf"
+   }
+  ],
+  "decimate": {
+   "min_tris": 10000,
+   "ratio": 0.5
+  }
+ },
+ "bush_flowering": {
+  "source": "assets/downloads/blenderkit/bush_flowering/bush_flowering.glb",
+  "decimate": {
+   "min_tris": 15000,
+   "ratio": 0.15
+  },
+  "size": {
+   "axis": "z",
+   "metres": 1.2
+  },
+  "materials": [
+   {
+    "match": "Material",
+    "rename": "bush_leaf"
+   }
+  ]
+ },
+ "plant_phlox": {
+  "source": "assets/downloads/blenderkit/plant_phlox_b/plant_phlox_b.blend",
+  "decimate": {
+   "min_tris": 10000,
+   "ratio": 0.15
+  },
+  "size": {
+   "axis": "z",
+   "metres": 0.35
+  },
+  "materials": [
+   {
+    "match": "phlox leaf",
+    "rename": "phlox_leaf"
+   },
+   {
+    "match": "phlox flower",
+    "rename": "phlox_flower_leaf"
+   }
+  ]
+ },
+ "plant_cigar": {
+  "source": "assets/downloads/blenderkit/plant_cigar/plant_cigar.glb",
+  "size": {
+   "axis": "z",
+   "metres": 1.45
+  },
+  "materials": [
+   {
+    "match": "Cigar_L",
+    "rename": "calathea_leaf"
+   }
+  ]
+ },
+ "bed_king": {
+  "source": "assets/downloads/blenderkit/bed_ultima/bed_ultima.glb",
+  "size": {
+   "axis": "x",
+   "metres": 1.96
+  }
+ },
+ "nightstand": {
+  "source": "assets/downloads/blenderkit/nightstand_fluted/nightstand_fluted.glb",
+  "size": {
+   "axis": "x",
+   "metres": 0.6
+  }
+ },
+ "armchair_boucle": {
+  "source": "assets/downloads/blenderkit/armchair_boucle/armchair_boucle.glb",
+  "size": {
+   "axis": "z",
+   "metres": 0.76
+  }
+ },
+ "art_rothko": {
+  "source": "assets/downloads/blenderkit/art_rothko/art_rothko.glb",
+  "rotate_x": 90,
+  "size": {
+   "axis": "z",
+   "metres": 1.46
+  },
+  "ground": true
+ },
+ "art_gestural": {
+  "source": "assets/downloads/blenderkit/art_gestural/art_gestural.glb",
+  "rotate_x": 90,
+  "size": {
+   "axis": "z",
+   "metres": 1.46
+  }
+ },
+ "art_marianna": {
+  "source": "assets/downloads/blenderkit/art_marianna/art_marianna.glb",
+  "rotate_x": 90,
+  "size": {
+   "axis": "z",
+   "metres": 0.9
+  }
+ },
+ "art_abstract_large": {
+  "source": "assets/downloads/blenderkit/art_abstract_large/art_abstract_large.glb",
+  "rotate_x": 90,
+  "size": {
+   "axis": "x",
+   "metres": 1.6
+  }
+ },
+ "rug_modern": {
+  "source": "assets/downloads/blenderkit/rug_modern/rug_modern.glb",
+  "size": {
+   "axis": "y",
+   "metres": 2.3
+  },
+  "materials": [
+   {
+    "match": "",
+    "metallic": 0.0,
+    "roughness": 0.95
+   }
+  ]
+ },
+ "towels_folded": {
+  "source": "assets/downloads/blenderkit/towels_folded/towels_folded.glb",
+  "decimate": {
+   "min_tris": 10000,
+   "ratio": 0.3
+  },
+  "size": {
+   "axis": "y",
+   "metres": 0.34
+  }
+ },
+ "towel_rail": {
+  "source": "assets/downloads/blenderkit/towel_rail/towel_rail.glb",
+  "rotate_x": 90,
+  "decimate": {
+   "min_tris": 10000,
+   "ratio": 0.25
+  },
+  "size": {
+   "axis": "z",
+   "metres": 0.98
+  }
+ },
+ "towel_hanging": {
+  "source": "assets/downloads/blenderkit/towel_hanging/towel_hanging.glb",
+  "rotate_x": 90,
+  "decimate": {
+   "min_tris": 10000,
+   "ratio": 0.3
+  },
+  "size": {
+   "axis": "z",
+   "metres": 0.6
+  }
+ },
+ "tree_pine": {
+  "source": "assets/downloads/blenderkit/tree_realistic/tree_realistic.glb",
+  "size": {
+   "axis": "z",
+   "metres": 8.0
+  },
+  "materials": [
+   {
+    "match": "Material.003",
+    "rename": "pine_leaf",
+    "roughness": 0.6
+   }
+  ],
+  "leaf_match": [
+   "leaf"
+  ],
+  "lods": [
+   [
+    0.45,
+    0.55,
+    1.06
+   ],
+   [
+    0.2,
+    0.25,
+    1.5
+   ],
+   [
+    0.05,
+    0.07,
+    2.3
+   ]
+  ]
+ },
+ "coffee_machine": {
+  "source": "assets/downloads/blenderkit/coffee_machine/coffee_machine.glb",
+  "size": {
+   "axis": "z",
+   "metres": 0.31
+  }
+ },
+ "fruit_bowl": {
+  "source": "assets/downloads/blenderkit/fruit_bowl/fruit_bowl.glb",
+  "decimate": {
+   "min_tris": 20000,
+   "ratio": 0.3
+  },
+  "size": {
+   "axis": "x",
+   "metres": 0.36
+  }
+ },
+ "cutting_boards": {
+  "source": "assets/downloads/blenderkit/cutting_boards/cutting_boards.glb",
+  "size": {
+   "axis": "z",
+   "metres": 0.42
+  }
+ },
+ "books_stack": {
+  "source": "assets/downloads/blenderkit/books_stack/books_stack.glb",
+  "size": {
+   "axis": "x",
+   "metres": 0.3
+  }
+ },
+ "rug_pearl": {
+  "source": "assets/downloads/blenderkit/rug_pearl/rug_pearl.glb",
+  "rotate_z": 90,
+  "size": {
+   "axis": "x",
+   "metres": 3.0
+  },
+  "materials": [
+   {
+    "match": "",
+    "metallic": 0.0,
+    "roughness": 0.95
+   }
+  ]
+ }
+}

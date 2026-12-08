@@ -18,8 +18,17 @@ p3 = "".join(read(*f.split("/")) for f in ["src/showcase/VillaScene.cpp", "src/s
                                           "tools/blender/author_furniture.py", "tools/blender/prepare_vegetation.py"])
 p2 = read("src", "showcase", "LivingRoomScene.cpp")
 
+recipes = {k: v for k, v in json.loads(read("assets", "asset_recipes.json")).items() if isinstance(v, dict)}
+
+def prepared_ids(a):
+    """Recipe ids (assets/models/prepared/<id>.glb) built from this download."""
+    return [rid for rid, r in recipes.items() if "/%s/" % a["id"] in r.get("source", "")]
+
 def used(a):
-    u = [n for n, src in (("Phase 3", p3), ("Phase 2", p2)) if a["id"] in src]
+    if a.get("source") == "BlenderKit":   # Phase 4: loaded as models/prepared/<recipe id>
+        rids = [r for r in prepared_ids(a) if ('"%s"' % r) in p3 or ("%s.glb" % r) in p3 or ("%s_lod" % r) in p3]
+        return "Phase 4 (`%s`)" % "`, `".join(rids) if rids else "not used (downloaded as a candidate)"
+    u = [n for n, src in (("Phase 3-4", p3), ("Phase 2", p2)) if a["id"] in src]
     return ", ".join(u) if u else "not used (downloaded as a candidate)"
 
 L = ["# Asset sources and licences", "",
@@ -51,6 +60,25 @@ L += ["## Assets authored for Phase 3 (Blender 5.2, `tools/blender/author_furnit
       "| File | Description | Size (m, w x d x h) | Triangles |", "|---|---|---|---|"]
 for k, v in authored.items():
     L.append("| `%s` | %s | %s | %s |" % (v["file"], v.get("note", ""), " x ".join("%.2f" % x for x in v["size_m"]), "{:,}".format(v["triangles"])))
+
+prep = json.loads(read("assets", "models", "prepared", "prepared_report.json"))
+L += ["", "## Phase 4: BlenderKit assets prepared in Blender (`tools/blender/prepare_assets.py`)", "",
+      "Each download in `assets/downloads/blenderkit/<id>/` (with `meta.json`: name, author, licence, page)",
+      "is turned into an engine-ready GLB by a recipe in `assets/asset_recipes.json`: world-space bake,",
+      "unwanted parts dropped, decimation, real-world size, grounding, material fixes, WebP/Draco removed",
+      "(the engine's stb_image cannot decode WebP), Cycles-style alpha cut-outs rebaked into the base",
+      "colour alpha, textures moved to UV set 0, and for trees three LODs with whole leaf islands thinned.",
+      "BlenderKit's free licence (Royalty Free) allows use in a project; the files are not redistributed",
+      "on their own (the download folder is git-ignored and re-fetched with `tools/blenderkit.py fetch`).", "",
+      "| Prepared file | From | Triangles (source -> used) | Size (m, w x d x h) |", "|---|---|---|---|"]
+for k in sorted(prep):
+    v = prep[k]
+    if not isinstance(v, dict) or "source" not in v or k not in recipes:
+        continue
+    tri = v.get("triangles"), v.get("triangles_source")
+    tris = ("{:,} -> {:,}".format(tri[1], tri[0]) if tri[0] else ", ".join("{:,}".format(t) for t in v.get("lod_triangles", [])) + " (LOD 0/1/2)")
+    size = " x ".join("%.2f" % x for x in v.get("size_m", [])) or "-"
+    L.append("| `%s` | `%s` | %s | %s |" % (v.get("file", "models/prepared/%s*.glb" % k).replace("assets/", ""), v["source"].replace("assets/downloads/", ""), tris, size))
 
 L += ["", "## Derived assets (Blender processing of downloads)", "",
       "* `tools/blender/prepare_vegetation.py` builds three LODs of each tree and the boulder into",
