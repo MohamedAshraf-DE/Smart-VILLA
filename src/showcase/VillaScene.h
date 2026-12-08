@@ -46,7 +46,13 @@ public:
     // validation script and for the future Unity HDRP port).
     void exportLayout(const Scene& scene, const std::string& path) const;
 
+    // Light groups. Phase 5: the interior is split into independent room circuits
+    // (interiorGroups; groupInterior is the entrance hall circuit, the first of them).
     int groupInterior = -1, groupExterior = -1, groupPool = -1, groupFireplace = -1, groupTV = -1;
+    int groupRoof = -1, groupStreet = -1, groupCar = -1, groupFridge = -1, groupOven = -1, groupHob = -1;
+    std::vector<int> interiorGroups;
+    SceneNode* carNode = nullptr;   // the drivable car (CarController binds to it)
+    void setInterior(Scene& scene, bool on) const { for (int g : interiorGroups) scene.setGroup(g, on); }
     size_t proceduralTriangles = 0, importedTriangles = 0;
     double modelLoadSeconds = 0.0;
 
@@ -64,7 +70,7 @@ private:
         glm::vec3 skyTint{1.0f};
         float expMin = -5.0f, expMax = 5.0f, expBias = 0.0f;
         ColorGrade grade;
-        bool interior = false, exterior = false, pool = false;
+        bool interior = false, exterior = false, pool = false, roof = false, street = false;
     };
     PhaseSettings settingsFor(DayPhase p) const;
     void apply(Scene& scene, const PhaseSettings& a, const PhaseSettings& b, float t);

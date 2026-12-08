@@ -76,11 +76,60 @@ struct Ctx {
                      float range, int group, bool shadow = false);
     LocalLight& point(const char* name, vec3 pos, float kelvin, float intensity, float range, int group);
     void downlight(Arch& a, vec3 ceilingPoint, const MaterialPtr& lens, float radius = 0.045f);
+
+    // Phase 5: independent lighting circuits. setRoom() makes 'name' the current circuit
+    // (created on first use); lens() / led() return the downlight-lens / LED-strip
+    // materials whose emission follows the current circuit.
+    int room = -1;
+    int setRoom(const std::string& name);
+    MaterialPtr lens();
+    MaterialPtr led();
+    std::map<int, MaterialPtr> lensByGroup, ledByGroup;
 };
+
+// ---- Phase 5 interactive builders (VillaInteractive.cpp) -----------------------------
+struct HingeSpec {
+    const char* key;
+    const char* name;
+    vec3 hinge;                  // bottom of the hinge line (world)
+    float width = 0.96f, height = 2.49f, thick = 0.05f;
+    float closedYaw = 0.0f;      // leaf direction from the hinge (degrees, arch::yawQuat)
+    float openDeg = 92.0f;       // swing (sign = direction)
+    MaterialPtr leaf;            // default oak
+    float duration = 1.4f;
+    std::string room;            // Smart Home panel section
+    bool glassLeaf = false;
+    // cabinet / appliance door (fridge, pantry): front faces world +Z when closedYaw = 0
+    // (-Z when 180), a vertical bronze pull on the front only, a soft sound, optional light
+    // group switched with the door (fridge light) and a pair id (French doors open together)
+    bool cabinet = false;
+    const char* pair = "";
+    int lightGroup = -1;
+};
+void hingedDoor(Ctx& c, const HingeSpec& s);
+// kitchen and bath appliances (VillaInteractive.cpp)
+void drawer(Ctx& c, const char* key, vec3 front, float y0, float y1, float z0, float z1, float depth, const std::string& room);
+void waterStream(Ctx& c, const char* key, const char* name, vec3 outlet, float length, float spread, const AABB& pick,
+                 const std::string& room, float gain);
+void slidingGlass(Ctx& c, const char* key, const char* name, float x0, float x1, float y0, float y1, float z, float travel,
+                  const std::string& room);
+void groupSwitch(Ctx& c, const std::string& key, const std::string& name, int group, const AABB& pick, const std::string& room,
+                 bool pickable);
+void wallSwitch(Ctx& c, Arch& a, const std::string& room, int group, vec3 p, vec3 normal);
+// Wall switches for every room circuit, appliance and outdoor circuits (Smart Home panel).
+void buildSmartHome(Ctx& c, SceneNode* root);
+glm::vec3 lampColor(float kelvin);   // lamp colour relative to a 3400 K white point (VillaScene.cpp)
 
 void buildMaterials(Ctx& c);
 void buildArchitecture(Ctx& c, SceneNode* root);
 void buildInterior(Ctx& c, SceneNode* root);
 void buildSite(Ctx& c, SceneNode* root);
+// Phase 5 world (VillaWorld.cpp): one height function for the estate, road and coast.
+constexpr float SEA_LEVEL = -18.0f;
+float estateTerrain(float x, float z);   // the Phase 4 garden terrain (VillaSite.cpp)
+float worldHeight(float x, float z);
+void initLandscape();                    // FastNoise2 noise grid (once)
+void buildWorld(Ctx& c, SceneNode* root);
+void buildRooftop(Ctx& c, SceneNode* root);   // roof terrace furnishing (VillaWorld.cpp)
 
 } // namespace sv::villa

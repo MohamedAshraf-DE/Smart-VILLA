@@ -29,6 +29,8 @@ uniform vec4  uWaterGlow;     // rgb radiance in-scattered from the underwater l
 #define SHADING_FLAME    2
 #define SHADING_SCREEN   3
 #define SHADING_WATER    4
+#define SHADING_TERRAIN  5
+#define SHADING_SEA      6
 
 vec2 materialUV(vec2 uv) {
     vec2 s = uv * uUV.xy;

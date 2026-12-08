@@ -206,5 +206,27 @@ on their own (the download folder is git-ignored and re-fetched with `tools/blen
 | Assimp 6.0 | BSD-3-Clause | glTF/GLB import |
 | stb_image, stb_image_write, stb_truetype | Public domain / MIT | image decode, PNG/JPEG output, font baking |
 
+### Phase 5 libraries
+
+| Library | Licence | Use |
+|---|---|---|
+| Jolt Physics 5.7.0 (vcpkg) | MIT | physics world: static collision, character controller, vehicle, kinematic doors and gates |
+| meshoptimizer 1.3 (vcpkg) | MIT | mesh optimisation of every import; far-LOD simplification of trees, shrubs and boulders |
+| FastNoise2 1.1.1 + FastSIMD (built from source) | MIT | OpenSimplex2 fBm height field of the coastal landscape |
+
+The licence texts are in `third_party/licenses/` (see its README for versions and build origin).
+
+### Phase 5 asset use
+
+Phase 5 adds no new downloads. The new roof terrace, kitchen and bath fittings, boundary, gates,
+road and coast are procedural; the roof terrace is furnished with the authored outdoor set
+(`outdoor_sofa`, `outdoor_armchair`, `outdoor_coffee_table`, `outdoor_dining_*`, `sun_lounger`,
+`bar_stool`, `planter_trough`, `topiary_ball_planter`) and existing downloads (Glass Vase
+Flowers, Fruit Bowl). The road surface reuses Poly Haven *Clean Pebbles* (CC0) tinted to
+asphalt; the landscape uses the existing grass, rock and sand scans. The far LOD of the trees,
+shrubs and boulders is derived at load time with meshoptimizer (see GRAPHICS_MATH.md section 22).
+The three birch trees at the boundary were replaced by Tree Small 02: the birch leaf texture
+has no alpha channel, so its leaf cards rendered as squares.
+
 The UI font is the Windows system font Segoe UI, read from `C:\Windows\Fonts` at runtime. It is not redistributed.
 Blender 5.2.1 (GPL) is used only as an offline tool; nothing from Blender is linked or redistributed.

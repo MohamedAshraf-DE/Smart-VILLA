@@ -43,6 +43,7 @@ const char* Camera::modeName() const {
         case Mode::FirstPerson: return noclip ? "Free fly" : "First person";
         case Mode::Orbit: return "Orbit";
         case Mode::Cinematic: return "Cinematic";
+        case Mode::Follow: return "Driving";
     }
     return "";
 }
@@ -93,18 +94,24 @@ void Camera::update(const Input& in, float dt, const Scene& scene) {
         case Mode::FirstPerson: updateFirstPerson(in, dt, scene); break;
         case Mode::Orbit: updateOrbit(in, dt); break;
         case Mode::Cinematic: updateCinematic(dt); break;
+        case Mode::Follow: break;
     }
 }
 
-bool Camera::collides(const glm::vec3& p, float feetY, const std::vector<Collider>& colliders) const {
+// 'from' (the current position): a collider that already overlaps it is ignored, so a
+// door that swings shut onto the player, or a car parked against them, never traps them.
+bool Camera::collides(const glm::vec3& p, float feetY, const std::vector<Collider>& colliders, const glm::vec3* from) const {
     float feet = feetY + 0.30f;             // ignore anything lower than a 30 cm step
     float head = feetY + eyeHeight + 0.10f;
+    auto overlaps = [&](const Collider& c, const glm::vec3& q) {
+        float cx = std::clamp(q.x, c.box.min.x, c.box.max.x);
+        float cz = std::clamp(q.z, c.box.min.z, c.box.max.z);
+        float dx = q.x - cx, dz = q.z - cz;
+        return dx * dx + dz * dz < radius * radius;
+    };
     for (const Collider& c : colliders) {
         if (!c.enabled || c.box.max.y < feet || c.box.min.y > head) continue;
-        float cx = std::clamp(p.x, c.box.min.x, c.box.max.x);
-        float cz = std::clamp(p.z, c.box.min.z, c.box.max.z);
-        float dx = p.x - cx, dz = p.z - cz;
-        if (dx * dx + dz * dz < radius * radius) return true;
+        if (overlaps(c, p) && !(from && overlaps(c, *from))) return true;
     }
     return false;
 }
@@ -115,6 +122,7 @@ void Camera::updateFirstPerson(const Input& in, float dt, const Scene& scene) {
         if (!m_groundValid) {   // after a teleport / bookmark: the floor just below the eye
             m_groundY = scene.groundHeight(m_position.x, m_position.z, m_position.y - eyeHeight);
             m_groundValid = true;
+            if (placeWalker) placeWalker({m_position.x, m_groundY, m_position.z});
         }
         // Eye height eases towards the floor (stairs feel like steps, not a lift); the
         // collision test always uses the true floor so a lagging eye never blocks a step.
@@ -145,6 +153,16 @@ void Camera::updateFirstPerson(const Input& in, float dt, const Scene& scene) {
         if (in.key(' ')) dir.y += 1.0f;
         if (in.key('c')) dir.y -= 1.0f;
     }
+    if (walker && !noclip) {
+        // Jolt character: gravity, sliding, stair stepping and doors all happen in physics;
+        // the camera takes the capsule's x/z directly and eases its eye towards feet + eye height.
+        glm::vec3 v = glm::dot(dir, dir) > 1e-6f ? glm::normalize(dir) * speed : glm::vec3(0.0f);
+        glm::vec3 feet = walker(v, dt);
+        m_position.x = feet.x;
+        m_position.z = feet.z;
+        m_groundY = feet.y;
+        return;
+    }
     if (glm::dot(dir, dir) < 1e-6f) return;
     glm::vec3 step = glm::normalize(dir) * speed * dt;
 
@@ -157,7 +175,7 @@ void Camera::updateFirstPerson(const Input& in, float dt, const Scene& scene) {
     auto tryMove = [&](glm::vec3 p) {
         float g = scene.groundHeight(p.x, p.z, m_groundY);
         if (g < m_groundY - 1.5f) return false;
-        if (collides(p, std::max(g, m_groundY), colliders)) return false;
+        if (collides(p, std::max(g, m_groundY), colliders, &m_position)) return false;
         m_position.x = p.x; m_position.z = p.z;
         m_groundY = g;
         return true;

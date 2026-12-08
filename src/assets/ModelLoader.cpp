@@ -1,5 +1,7 @@
 #include "assets/ModelLoader.h"
 
+#include <meshoptimizer.h>
+
 #include "core/Log.h"
 #include "core/Timer.h"
 
@@ -22,6 +24,7 @@ struct LoadContext {
     TextureCache* textures = nullptr;
     std::vector<std::shared_ptr<Mesh>> meshes;          // indexed like scene->mMeshes
     std::vector<MaterialPtr> materials;                 // indexed like scene->mMaterials
+    float farLod = 0.0f;
     ModelStats stats;
 };
 
@@ -125,7 +128,38 @@ MaterialPtr convertMaterial(LoadContext& ctx, const aiMaterial* m) {
     return mat;
 }
 
-std::shared_ptr<Mesh> convertMesh(const aiMesh* am, ModelStats& stats) {
+// Leaf-card thinning: connected components (cards) are kept with probability 'keep' and
+// scaled about their centroid by 1/sqrt(keep), so the canopy keeps its coverage.
+void thinCards(std::vector<Vertex>& verts, std::vector<uint32_t>& idx, float keep) {
+    std::vector<uint32_t> parent(verts.size());
+    for (uint32_t i = 0; i < parent.size(); ++i) parent[i] = i;
+    std::function<uint32_t(uint32_t)> find = [&](uint32_t x) {
+        while (parent[x] != x) { parent[x] = parent[parent[x]]; x = parent[x]; }
+        return x;
+    };
+    for (size_t t = 0; t + 2 < idx.size(); t += 3) {
+        uint32_t a = find(idx[t]), b = find(idx[t + 1]), c = find(idx[t + 2]);
+        parent[b] = a;
+        parent[find(c)] = a;
+    }
+    std::vector<glm::vec3> sum(verts.size(), glm::vec3(0.0f));
+    std::vector<int> cnt(verts.size(), 0);
+    for (uint32_t v = 0; v < verts.size(); ++v) { uint32_t r = find(v); sum[r] += verts[v].position; ++cnt[r]; }
+    auto kept = [&](uint32_t r) { uint32_t h = r * 2654435761u; h ^= h >> 15; return (h % 10000) < keep * 10000.0f; };
+    std::vector<uint32_t> out;
+    for (size_t t = 0; t + 2 < idx.size(); t += 3)
+        if (kept(find(idx[t]))) out.insert(out.end(), {idx[t], idx[t + 1], idx[t + 2]});
+    const float s = std::min(1.0f / std::sqrt(std::max(keep, 0.01f)), 2.6f);
+    for (uint32_t v = 0; v < verts.size(); ++v) {
+        uint32_t r = find(v);
+        if (!kept(r) || cnt[r] < 3) continue;
+        glm::vec3 c = sum[r] / static_cast<float>(cnt[r]);
+        verts[v].position = c + (verts[v].position - c) * s;
+    }
+    idx.swap(out);
+}
+
+std::shared_ptr<Mesh> convertMesh(const aiMesh* am, ModelStats& stats, const Material* mat, float farLod) {
     std::vector<Vertex> verts(am->mNumVertices);
     for (unsigned i = 0; i < am->mNumVertices; ++i) {
         Vertex& v = verts[i];
@@ -151,6 +185,30 @@ std::shared_ptr<Mesh> convertMesh(const aiMesh* am, ModelStats& stats) {
         if (face.mNumIndices != 3) continue;   // points/lines left over after triangulation
         idx.insert(idx.end(), {face.mIndices[0], face.mIndices[1], face.mIndices[2]});
     }
+    stats.sourceTriangles += idx.size() / 3;
+    if (farLod > 0.0f && idx.size() >= 3 * 64) {
+        bool foliage = mat && (mat->alphaMode == AlphaMode::Mask || mat->shading == ShadingModel::Foliage);
+        if (foliage) {
+            thinCards(verts, idx, std::clamp(farLod * 1.6f, 0.06f, 1.0f));
+        } else {
+            std::vector<uint32_t> out(idx.size());
+            size_t target = std::max<size_t>(3 * 12, static_cast<size_t>(idx.size() * farLod) / 3 * 3);
+            float err = 0.0f;
+            size_t n = meshopt_simplify(out.data(), idx.data(), idx.size(), &verts[0].position.x, verts.size(), sizeof(Vertex), target, 0.05f, 0, &err);
+            if (n > target * 2)   // topology prevented it (many open borders): cluster-based fallback
+                n = meshopt_simplifySloppy(out.data(), idx.data(), idx.size(), &verts[0].position.x, verts.size(), sizeof(Vertex), target, 0.05f, &err);
+            out.resize(n);
+            idx.swap(out);
+        }
+    }
+    // GPU-friendly ordering (meshoptimizer): post-transform vertex cache, then overdraw
+    // (front-to-back clusters), then vertex fetch locality (vertices in first-use order).
+    if (!idx.empty()) {
+        meshopt_optimizeVertexCache(idx.data(), idx.data(), idx.size(), verts.size());
+        meshopt_optimizeOverdraw(idx.data(), idx.data(), idx.size(), &verts[0].position.x, verts.size(), sizeof(Vertex), 1.05f);
+        size_t used = meshopt_optimizeVertexFetch(verts.data(), idx.data(), idx.size(), verts.data(), verts.size(), sizeof(Vertex));
+        verts.resize(used);
+    }
     stats.triangles += idx.size() / 3;
     auto mesh = std::make_shared<Mesh>();
     mesh->upload(verts, idx);
@@ -168,7 +226,7 @@ std::unique_ptr<SceneNode> convertNode(LoadContext& ctx, const aiNode* an) {
     for (unsigned i = 0; i < an->mNumMeshes; ++i) {
         unsigned mi = an->mMeshes[i];
         const aiMesh* am = ctx.scene->mMeshes[mi];
-        if (!ctx.meshes[mi]) ctx.meshes[mi] = convertMesh(am, ctx.stats);
+        if (!ctx.meshes[mi]) ctx.meshes[mi] = convertMesh(am, ctx.stats, ctx.materials[am->mMaterialIndex].get(), ctx.farLod);
         node->addMesh(ctx.meshes[mi], ctx.materials[am->mMaterialIndex]);
     }
     for (unsigned c = 0; c < an->mNumChildren; ++c) node->addChild(convertNode(ctx, an->mChildren[c]));
@@ -194,6 +252,7 @@ std::unique_ptr<SceneNode> loadModel(const std::string& path, TextureCache& text
     ctx.modelPath = path;
     ctx.directory = std::filesystem::path(path).parent_path().generic_string() + "/";
     ctx.textures = &textures;
+    ctx.farLod = options.farLod;
     ctx.meshes.resize(scene->mNumMeshes);
     for (unsigned i = 0; i < scene->mNumMaterials; ++i) {
         MaterialPtr m = convertMaterial(ctx, scene->mMaterials[i]);

@@ -1,7 +1,9 @@
 """Generates SmartVilla/SmartVilla.vcxproj and .vcxproj.filters from the files in src/ and shaders/.
 
 Run again after adding or removing source files:  python tools/gen_vcxproj.py
-Dependencies come from vcpkg (classic mode, triplet x64-windows): freeglut, glew, glm, assimp, stb.
+Dependencies come from vcpkg (classic mode, triplet x64-windows): freeglut, glew, glm, assimp, stb,
+joltphysics and meshoptimizer (Phase 5). FastNoise2 is not in vcpkg: its headers and static libs
+are built from the pinned v1.1.1 source by tools/build_fastnoise2.sh into third_party/FastNoise2.
 Only the libraries we use are linked explicitly (vcpkg auto-link is disabled so that no other
 library installed in the shared vcpkg tree - e.g. GLFW or SDL - can end up in the program).
 """
@@ -36,10 +38,15 @@ def rel(p):  # path from the project folder
 
 
 def config(name, debug):
-    libs_dir = r"$(VcpkgRoot)installed\x64-windows" + (r"\debug\lib" if debug else r"\lib")
+    libs_dir = (r"$(VcpkgRoot)installed\x64-windows" + (r"\debug\lib" if debug else r"\lib") +
+                r";$(SolutionDir)third_party\FastNoise2\lib" + (r"\Debug" if debug else r"\Release"))
     libs = ["freeglutd.lib" if debug else "freeglut.lib", "glew32d.lib" if debug else "glew32.lib",
-            "assimp-vc145-mtd.lib" if debug else "assimp-vc145-mt.lib", "opengl32.lib", "psapi.lib", "%(AdditionalDependencies)"]
-    defs = ("_DEBUG;" if debug else "NDEBUG;") + "NOMINMAX;WIN32_LEAN_AND_MEAN;_CRT_SECURE_NO_WARNINGS;GLM_FORCE_SILENT_WARNINGS;%(PreprocessorDefinitions)"
+            "assimp-vc145-mtd.lib" if debug else "assimp-vc145-mt.lib",
+            "Joltd.lib" if debug else "Jolt.lib", "meshoptimizer.lib", "FastNoiseD.lib" if debug else "FastNoise.lib",
+            "winmm.lib", "opengl32.lib", "psapi.lib", "%(AdditionalDependencies)"]
+    # JPH_DEBUG must match vcpkg's Debug Jolt build (it changes the library's object layout)
+    defs = (("_DEBUG;JPH_DEBUG;" if debug else "NDEBUG;") +
+            "FASTNOISE_STATIC_LIB;NOMINMAX;WIN32_LEAN_AND_MEAN;_CRT_SECURE_NO_WARNINGS;GLM_FORCE_SILENT_WARNINGS;%(PreprocessorDefinitions)")
     opt = "" if debug else """      <Optimization>MaxSpeed</Optimization>
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
@@ -59,7 +66,7 @@ def config(name, debug):
       <ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel>
       <TreatAngleIncludeAsExternal>true</TreatAngleIncludeAsExternal>
       <PreprocessorDefinitions>{defs}</PreprocessorDefinitions>
-      <AdditionalIncludeDirectories>$(SolutionDir)src;$(VcpkgRoot)installed\\x64-windows\\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(SolutionDir)src;$(SolutionDir)third_party\\FastNoise2\\include;$(VcpkgRoot)installed\\x64-windows\\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <RuntimeLibrary>{"MultiThreadedDebugDLL" if debug else "MultiThreadedDLL"}</RuntimeLibrary>
 {opt}    </ClCompile>
     <Link>

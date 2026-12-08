@@ -47,6 +47,9 @@ public:
 
     Transform transform;
     bool visible = true;
+    // moves every frame (the driven car): its shadow is drawn over a cached copy of the
+    // static casters' shadow map instead of invalidating the whole cache (inherited)
+    bool dynamic = false;
     // Level of detail: this node and its children are drawn only while the camera is
     // between lodMin and lodMax metres from the node's origin (distance bands of LOD0/1/2).
     float lodMin = 0.0f, lodMax = 1e9f;

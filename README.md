@@ -1,31 +1,41 @@
-# Smart Villa — Phase 4: Photorealistic Polish (OpenGL 4.5 + FreeGLUT)
+# Smart Villa — Phase 5: Interactive Smart Villa and Coastal Estate (OpenGL 4.5 + FreeGLUT)
 
-A real-time architectural visualisation of a complete two-storey luxury villa, written in C++20
-with **OpenGL 4.5 core profile + FreeGLUT** only (GLEW loads the OpenGL functions, GLM provides
-the math, Assimp imports glTF models, stb decodes images). It builds on the Phase 2 renderer.
+A real-time architectural visualisation of a two-storey luxury villa on a coastal estate. It is
+written in C++20 with **OpenGL 4.5 core profile + FreeGLUT**:
+* GLEW loads the OpenGL functions, GLM provides the maths and stb decodes images;
+* Assimp imports glTF models;
+* Jolt Physics simulates walking, doors and the car;
+* meshoptimizer builds the far LODs, and FastNoise2 generates the landscape.
 
-The whole building and site are generated in code from primitives:
-* white cantilevered volumes, cedar and limestone cladding, panoramic glazing;
-* double-height living room, floating oak stair and glass gallery;
-* kitchen and dining, two bedrooms, two bathrooms, corridor and garage;
-* stepped terrace with an LED-lit pool, terrain, driveway and garden.
+The renderer is the project's own, extended since Phase 2.
 
-Phase 4 replaces the weak secondary objects with professional licensed assets (BlenderKit,
-Poly Haven, ambientCG), prepared in Blender by recipe (`tools/blender/prepare_assets.py`):
-a Mercedes-AMG GT 63 on the driveway, olive / pine / palm / birch trees with three LODs,
-planted beds, instanced lawn grass, a wall-mounted TV above the fireplace (key **T**), and
-furnished bedrooms, baths and kitchen. The pool is larger with a vanishing edge, and the water
-shader follows GPU Gems 1 ch. 1 (capillary ripples, Fresnel, refraction, absorption, caustics).
-The remaining furniture was authored in Blender by script for this project. Every asset is
-licensed and credited in `docs/ASSETS.md`.
+The building, site, boundary, road and coast are generated in code; furniture, vegetation and
+the car are licensed assets (see `docs/ASSETS.md`). Phase 5 adds:
+
+* **A drivable Mercedes-AMG GT 63** (Jolt vehicle: AWD, auto gearbox, suspension). You walk to
+  it, get in, open the gate with the remote, drive the loop road, park and get out. It has
+  chase and driver's-seat cameras, head and brake lamps, and engine sound.
+* **A smart home.** Every door, slider, curtain, the garage, the gate and the pedestrian gate
+  animate with physical collision; you can't walk through a closed door. There are room
+  lighting circuits with wall switches, fridge, pantry, drawers, oven, hob, kitchen tap and two
+  rain showers. Context prompts ("[E] Open Bedroom door") and a Smart Home panel (**U**) cover
+  them all.
+* **A coastal environment.** FastNoise2 landscape, coastline and beach, an animated sea with
+  sun glint, distant hills and neighbouring villas, a street-lit loop road with kerbs, a
+  driveway and a continuous boundary.
+* **A roof terrace** reached by a second stair flight: pergola lounge, bar, loungers, dining,
+  planters, glass balustrade and its own lighting circuit.
+* **A start-up loading screen** with progress, a static/dynamic shadow cache, far LODs, and a
+  driving benchmark.
 
 | Document | Contents |
 |---|---|
+| `docs/PHASE5_REPORT.md` | Phase 5 completion report: physics, doors, smart home, car, coast and road, rooftop, performance, requirements map |
 | `docs/PHASE4_REPORT.md` | Phase 4 completion report: assets, car, pool and water, landscaping, TV, interiors, controls verification, performance, deliverables |
 | `docs/PHASE3_REPORT.md` | Phase 3 completion report: requirements → features, fixes, screenshots, performance, limitations, Unity export |
 | `docs/PHASE2_REPORT.md` | Phase 2 report (the single living room) |
 | `docs/ARCHITECTURE.md` | Modules, frame pipeline, design decisions |
-| `docs/GRAPHICS_MATH.md` | The mathematics: transforms, PBR, shadows, IBL, exposure, clustering, white balance |
+| `docs/GRAPHICS_MATH.md` | The mathematics: transforms, PBR, shadows, IBL, exposure, clustering, white balance; Phase 5: wheel transforms, world height / road SDF, far LOD, shadow cache, sea, autopilot (sections 20-26) |
 | `docs/ASSETS.md` | Every external and authored asset, with author, licence and modifications |
 
 ---
@@ -37,11 +47,13 @@ licensed and credited in `docs/ASSETS.md`.
 * vcpkg in `C:\vcpkg` (classic mode) with these x64-windows packages:
 
   ```
-  C:\vcpkg\vcpkg install freeglut glew glm assimp stb --triplet x64-windows
+  C:\vcpkg\vcpkg install freeglut glew glm assimp stb joltphysics meshoptimizer --triplet x64-windows
   ```
 
   If vcpkg is somewhere else, either set the environment variable `SMARTVILLA_VCPKG` before
   running `python tools/gen_vcxproj.py`, or pass `/p:VcpkgRoot=D:\path\to\vcpkg\` to MSBuild.
+* FastNoise2 is vendored in `third_party/FastNoise2` (headers + static libs built from the
+  pinned v1.1.1 source; rebuild with `tools/build_fastnoise2.sh`). Licences: `third_party/licenses/`.
 * The `assets/` folder (already downloaded). To fetch it again: `python tools/fetch_assets.py`.
   The Blender-derived assets are then rebuilt with Blender 5.2 (background mode):
   `blender -b --factory-startup --python tools/blender/prepare_vegetation.py -- .` (tree LODs) and
@@ -70,50 +82,58 @@ Executables:
 
 The Debug build creates a KHR_debug context, so every driver error or warning is logged.
 Its startup is slow because unoptimised Assimp parses the 2.2M imported triangles.
-Use **Release** to look at the villa (about 6 s startup).
+Use **Release** to look at the villa (about 8 s startup behind a loading screen; Debug takes about a minute).
 
 Command-line build (equivalent):
 ```
 "C:\Program Files\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\amd64\MSBuild.exe" SmartVilla.sln /p:Configuration=Release /p:Platform=x64 /m
 ```
 
-## 3. Controls (press **F1** in the program)
+## 3. Controls (press **H** or **F1** in the program)
+
+The keys work on any keyboard layout (English, Arabic, ...): they are read by physical position.
 
 | Key | Action |
 |---|---|
-| W A S D | walk (Shift = run, Ctrl = slow); collision with walls and furniture; follows floors, stairs and terrain |
-| Right mouse drag, or **M** to capture the mouse | look around |
-| Tab | first-person ⇄ orbit camera (orbit: left drag rotate, right drag pan, wheel zoom) |
-| N | free-fly without collision (Space up, C down) |
-| V / B | fly to the next of 12 viewpoints / cinematic walkthrough |
-| **E** or left click while looking at it | use the door, slider, garage door or curtains in front of you |
-| 1 2 3 | entrance pivot door (**rotation**) / dining sliders (**translation**) / curtains (**scaling**) |
-| 4 5 6 | garage door (rotation + lift) / balcony slider / bedroom door |
-| T | living-room TV on / off (or look at it and press E) |
-| H or F1 | show / hide the controls panel (shown at start) |
-| L O P F | interior / exterior / pool lights, fireplace (all fade) |
-| K | time of day: afternoon → sunset → blue hour → night (4 s blended transition) |
+| W A S D | walk (Shift = run, Ctrl = slow); you collide with walls, furniture and closed doors (Jolt character); stairs and terrain are followed |
+| mouse drag, arrow keys, or **M** to capture the mouse | look around |
+| **E** or left click | what the prompt shows: open / close a door, slider, drawer, fridge, curtains, the gate; switch lights, TV, oven, hob, tap or shower |
+| **U** | Smart Home panel: every room's lights and devices (↑ ↓ select, Enter or click toggles) |
+| **E** at the car's driver door | get in; **E** again (stopped) gets out |
+| **R** | remote: opens / closes the main gate (or the garage, whichever is nearer) |
+| while driving: W / S, A / D, Space | throttle / brake then reverse, steer, hand brake |
+| while driving: C, L | chase ⇄ driver's-seat camera, headlights |
+| Tab, N | orbit camera; free fly without collision (Space up, C down) |
+| V / B | next of 12 viewpoints / cinematic walkthrough |
+| 1 2 3 4 5 6 | entrance pivot / dining sliders / curtains / garage / balcony slider / bedroom door |
+| K | time of day: afternoon → sunset → blue hour → night (blended transition) |
+| L O P F T | all interior lights / exterior / pool / fireplace / TV |
 | Q | quality preset: Low / Medium / High / Ultra |
 | F2 | performance overlay (FPS, per-pass GPU times, draw calls, RAM, VRAM) |
 | F3 F4 F5 F6 F7 F8 | shadows / SSAO / image-based light / interior probes / bloom / normal maps |
-| F9 / F10 | tone mapper (AgX, ACES, Reinhard, none) / MSAA |
-| ` then G | developer mode, then debug views (albedo, normals, roughness, AO, light complexity, ...) |
+| F9 / F10 | tone mapper / MSAA |
+| ` then G or R | developer mode, then debug views / reload shaders |
 | X, + / − | auto exposure on/off, exposure compensation |
-| R / F12 / F11 / Esc | reload shaders / screenshot / fullscreen / quit |
+| H or F1 / F11 / F12 / Esc | controls panel / fullscreen / screenshot / quit |
 
 ## 4. Automated modes
 
 ```
 SmartVilla.exe --capture [--only TEXT]         # every viewpoint in every day phase + comparisons -> screenshots/phase4/
-SmartVilla.exe --look "ex,ey,ez;tx,ty,tz;fov;day|sunset|bluehour|night;name[;tv,garage]"
+SmartVilla.exe --look "ex,ey,ez;tx,ty,tz;fov;day|sunset|bluehour|night;name[;fridgeL,oven,shower,...]"
                                                # one shot from an exact camera (repeatable) -> screenshots/phase4/name.png
-SmartVilla.exe --keytest                       # controls check: keys fed through the GLUT keyboard callbacks,
+SmartVilla.exe --keytest                       # controls check (doors, panel, get in, gate, drive, brake, get out):
+                                               # keys fed through the GLUT keyboard callbacks,
                                                # state logged + frames in screenshots/phase4/keytest/
 SmartVilla.exe --fullscreen --width 1920 --height 1080 --benchmark 80 --label final [--quality high]
                                                # cinematic walkthrough, V-Sync off; JSON + CSV in benchmark/
 SmartVilla.exe --benchmark 5 --view 0          # same statistics for one fixed viewpoint (profiling)
+SmartVilla.exe --width 1920 --height 1080 --quality high --benchmark 60 --drive --label drive
+                                               # driving benchmark: the car laps the loop road on autopilot
 SmartVilla.exe --fullscreen --width 1920 --height 1080 --record DIR
-                                               # offline walkthrough, day to night, 30 fps JPEG frames
+                                               # offline walkthrough (house, roof terrace, coast; day to blue hour), 30 fps JPEG frames
+SmartVilla.exe --width 1920 --height 1080 --record DIR --drive
+                                               # offline driving demo at sunset: gate remote, then the loop road on autopilot
 blender -b --factory-startup --python tools/blender/encode_video.py -- DIR deliverables/walkthrough.mp4 30
 blender -b --factory-startup --python tools/blender/validate_layout.py -- .
                                                # floating / clash / overlap checks + top-down plan (export/)
@@ -132,17 +152,21 @@ This is the placement data for rebuilding the villa in Unity HDRP.
 ```
 SmartVilla.sln               solution (Debug|x64, Release|x64)
 SmartVilla/                  SmartVilla.vcxproj (+ .filters), generated by tools/gen_vcxproj.py
-src/core/                    application, GLUT callbacks, input, logging, paths, timer
+src/core/                    application, GLUT callbacks, input, logging, paths, timer, loading progress
 src/render/                  renderer, shaders, meshes, primitives, textures, materials, IBL, shadows, text overlay
 src/scene/                   scene graph (TRS transforms), lights, camera, scene container
-src/anim/                    animated interactive objects (door, sliding door, curtains)
+src/anim/                    interactive objects (doors, sliders, curtains, drawers, switches, water)
+src/physics/                 Jolt world: static collision, height fields, kinematic doors, character, vehicle
+src/audio/                   synthesised feedback sounds, engine and water (Windows waveOut)
 src/assets/                  glTF/GLB model loading (Assimp) -> meshes + PBR materials
 src/diag/                    GPU timer queries, frame-time statistics, RAM/CPU/VRAM sampling
-src/showcase/                the procedural villa: ArchKit (architectural primitives), Villa* builders, Phase 2 room
+src/showcase/                the procedural villa: ArchKit, Villa* builders (VillaWorld = coast, road, boundary,
+                             roof terrace; VillaInteractive = doors and appliances), Car (driving controller)
 shaders/                     GLSL 4.50 (shared code in shaders/common/)
 assets/                      textures, HDRI, models + asset_manifest.json (licences)
-tools/                       asset download, project generation, Blender scripts
+tools/                       asset download, project generation, Blender scripts, FastNoise2 build
+third_party/                 FastNoise2 (vendored build) and the Phase 5 library licences
 screenshots/phase2|phase3/  benchmark/  logs/  export/   generated output
-deliverables/                walkthrough video, comparison sheets
+deliverables/                walkthrough and driving videos (git-ignored), comparison and showcase sheets
 docs/                        documentation
 ```

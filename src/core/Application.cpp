@@ -1,5 +1,7 @@
 #include "core/Application.h"
 
+#include "audio/Audio.h"
+#include "core/Progress.h"
 #include "core/Log.h"
 #include "core/Paths.h"
 
@@ -150,8 +152,10 @@ void Application::sMouse(int button, int state, int x, int y) {
     if (button == 4 && state == GLUT_DOWN) g_app->m_in.wheel -= 1.0f;
     // Left button: drag to look, click (no drag) to use the door/slider under the crosshair.
     if (b == 0 && state == GLUT_DOWN) { g_app->m_pressX = x; g_app->m_pressY = y; g_app->m_leftDragged = false; }
-    if (b == 0 && state == GLUT_UP && !g_app->m_leftDragged && g_app->m_camera.mode() == Camera::Mode::FirstPerson &&
-        g_app->m_hover >= 0)
+    if (b == 0 && state == GLUT_UP && !g_app->m_leftDragged && g_app->m_showPanel && g_app->panelClick(x, y)) {
+        // a Smart Home panel row was clicked
+    } else if (b == 0 && state == GLUT_UP && !g_app->m_leftDragged && g_app->m_camera.mode() == Camera::Mode::FirstPerson &&
+               g_app->m_hover >= 0)
         g_app->interact();
     g_app->m_lastMouseX = x; g_app->m_lastMouseY = y; g_app->m_haveMouse = true;
 }
@@ -186,6 +190,27 @@ int Application::run(int argc, char** argv) {
     m_winW = glutGet(GLUT_WINDOW_WIDTH);
     m_winH = glutGet(GLUT_WINDOW_HEIGHT);
 
+    // while the scene loads only the loading screen draws (input callbacks come after)
+    glutDisplayFunc([] {});
+    m_renderer = std::make_unique<Renderer>();
+    if (!m_renderer->init(m_winW, m_winH)) { LOG_ERROR("renderer init failed"); return 1; }
+    m_overlay = std::make_unique<TextOverlay>();
+    if (!m_overlay->init(std::max(17.0f, m_winH / 46.0f))) LOG_WARN("overlay unavailable");
+    {
+        double last = -1.0;
+        loading::handler() = [this, last](float f, const std::string& stage) mutable {
+            double now = Timer::nowSeconds();
+            if (last >= 0.0 && now - last < 0.05 && f < 1.0f) return;
+            last = now;
+            drawLoading(f, stage);
+            glutMainLoopEvent();   // keep the window responsive (paint, move, close)
+        };
+        loading::report(0.0f, "Starting");
+    }
+    if (!initScene()) return 1;
+    loading::report(1.0f, "Ready");
+    loading::handler() = nullptr;
+
     glutDisplayFunc(sDisplay);
     glutIdleFunc(sIdle);
     glutReshapeFunc(sReshape);
@@ -199,12 +224,6 @@ int Application::run(int argc, char** argv) {
     glutMouseWheelFunc(sWheel);
     glutCloseFunc(sClose);
     glutIgnoreKeyRepeat(1);
-
-    m_renderer = std::make_unique<Renderer>();
-    if (!m_renderer->init(m_winW, m_winH)) { LOG_ERROR("renderer init failed"); return 1; }
-    m_overlay = std::make_unique<TextOverlay>();
-    if (!m_overlay->init(std::max(17.0f, m_winH / 46.0f))) LOG_WARN("overlay unavailable");
-    if (!initScene()) return 1;
 
     if (m_opt.quality >= 0) applyQualityPreset(m_renderer->settings, static_cast<QualityPreset>(std::clamp(m_opt.quality, 0, 3)));
     setVSync(m_opt.benchmarkSeconds > 0.0 ? false : m_opt.vsync);
@@ -242,11 +261,63 @@ bool Application::initGL() {
     return true;
 }
 
+// Start-up loading screen: title, the current stage and a progress bar, drawn straight
+// into the window (the renderer's targets are not in use yet).
+void Application::drawLoading(float f, const std::string& stage) {
+    const int w = m_renderer->width(), h = m_renderer->height();
+    m_renderer->beginOverlay();   // the LDR target (blend on), presented below
+    glDisable(GL_SCISSOR_TEST);
+    glClearColor(0.03f, 0.035f, 0.04f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    if (m_overlay) {
+        TextOverlay& o = *m_overlay;
+        const float W = static_cast<float>(w), H = static_cast<float>(h), lh = o.lineHeight();
+        const glm::vec4 text(0.93f, 0.92f, 0.90f, 1.0f), dim(0.62f, 0.61f, 0.60f, 1.0f), accent(0.95f, 0.78f, 0.45f, 1.0f);
+        o.begin(w, h);
+        const std::string title = "SMART VILLA", sub = "coastal estate  -  OpenGL 4.5";
+        o.text((W - o.measure(title)) * 0.5f, H * 0.42f, title, text);
+        o.text((W - o.measure(sub)) * 0.5f, H * 0.42f + lh * 1.3f, sub, dim);
+        const float bw = std::min(W * 0.4f, 640.0f), bx = (W - bw) * 0.5f, by = H * 0.42f + lh * 3.2f, bh = std::max(4.0f, lh * 0.22f);
+        o.rect(bx, by, bw, bh, glm::vec4(0.16f, 0.16f, 0.17f, 1.0f));
+        o.rect(bx, by, bw * std::clamp(f, 0.0f, 1.0f), bh, accent);
+        char pct[16];
+        std::snprintf(pct, sizeof(pct), "%d%%", static_cast<int>(std::round(std::clamp(f, 0.0f, 1.0f) * 100.0f)));
+        o.text(bx, by + bh + lh * 0.6f, stage, dim);
+        o.text(bx + bw - o.measure(pct), by + bh + lh * 0.6f, pct, dim);
+        o.end();
+    }
+    static bool shot = false;   // SV_LOADING_SHOT=1: save one loading frame (documentation)
+    if (!shot && f >= 0.4f && std::getenv("SV_LOADING_SHOT")) {
+        shot = true;
+        m_renderer->saveScreenshot(paths::output("screenshots") + "p5_loading.png");
+    }
+    m_renderer->blitToWindow();
+    glutSwapBuffers();
+}
+
 bool Application::initScene() {
     if (!m_villa.build(m_scene, m_animator, m_renderer->textures())) return false;
     m_villa.setPhase(m_scene, DayPhase::Day, 0.0f);
     if (!m_renderer->loadEnvironment(m_scene)) return false;
+    loading::report(0.93f, "Physics: collision, doors and the car");
     for (LightGroup& g : m_scene.groups) g.level = g.on ? 1.0f : 0.0f;
+    // Phase 5: Jolt physics - static world, kinematic doors, the walker and the car
+    if (m_physics.init()) {
+        Timer t;
+        m_animator.update(0.0f, m_scene);   // doors at their initial pose
+        m_physics.buildStatic(m_scene, m_animator, m_scene.terrainHeight);
+        m_physics.buildKinematic(m_animator);
+        m_camera.walker = [this](const glm::vec3& v, float dt) { return m_physics.moveCharacter(v, dt); };
+        m_camera.placeWalker = [this](const glm::vec3& feet) { m_physics.placeCharacter(feet); };
+        if (m_villa.carNode) m_car.bind(m_scene, m_villa.carNode, m_physics, m_villa.groupCar);
+        for (int i = 0; i < 30; ++i) { m_car.update(1.0f / 60.0f, m_in, false, m_scene); m_physics.step(1.0f / 60.0f); }   // settle on its springs
+        LOG_INFO("physics world built in %.2f s", t.elapsed());
+    } else {
+        LOG_WARN("physics unavailable: walking uses the Phase 4 collision, the car stays parked");
+    }
+    // sound only in interactive sessions (automated runs stay silent and never open a device)
+    if (!m_opt.capture && m_opt.benchmarkSeconds <= 0.0 && m_opt.recordDir.empty() && !m_opt.keytest && m_opt.looks.empty())
+        m_audio = audio::init();
     const CameraBookmark& b = m_scene.bookmarks[0];
     m_camera.setPose(b.position, b.yawDeg, b.pitchDeg);
     m_camera.flyTo(b, 0.01f);
@@ -267,6 +338,8 @@ void Application::shutdown() {
     m_running = false;
     // Release GPU resources while the context is still current.
     m_overlay.reset();
+    if (m_audio) audio::shutdown();
+    m_physics.shutdown();
     m_scene.root = SceneNode("root");
     m_renderer.reset();
     LOG_INFO("shutdown complete, %d errors logged, %d GL debug messages", logErrorCount(), glDebugMessageCount());
@@ -302,28 +375,89 @@ void Application::interact() {
     toggleInteractive(m_animator.items()[m_hover].key);
 }
 
-// Paired elements move together (both curtains, both dining sliders).
+// Paired elements move together (both curtains, both dining sliders): Animator::toggle.
 void Application::toggleInteractive(const std::string& key) {
-    auto pair = [&](const char* a, const char* b, const char* label) {
-        Interactive* it = m_animator.find(a);
-        if (!it) return;
-        bool open = !it->open();
-        m_animator.set(a, open);
-        m_animator.set(b, open);
-        toast(std::string(label) + (open ? ": opening" : ": closing"));
-    };
-    if (key == "curtainL" || key == "curtainR") { pair("curtainL", "curtainR", "Bedroom curtains"); return; }
-    if (key == "diningW" || key == "diningE") { pair("diningW", "diningE", "Dining sliding doors"); return; }
-    Interactive* it = m_animator.find(key);
+    Interactive* it = m_animator.toggle(key);
     if (!it) return;
-    m_animator.toggle(key);
-    if (key == "tv") toast(std::string("Television: ") + (it->open() ? "on" : "off"));
-    else toast(it->name + (it->open() ? ": opening" : ": closing"));
+    if (it->lightGroup >= 0) toast(it->name + (it->open() ? ": on" : ": off"));
+    else toast(it->name + (it->open() ? (it->verbOn == "Open" ? ": opening" : ": on") : (it->verbOff == "Close" ? ": closing" : ": off")));
+}
+
+// Switch items show the state of their light group, whoever changed it (phase change,
+// L key, panel, wall switch): copy the group state without firing the switch's side effects.
+void Application::syncSwitches() {
+    for (Interactive& it : m_animator.items()) {
+        if (it.lightGroup < 0) continue;
+        float v = m_scene.groups[it.lightGroup].on ? 1.0f : 0.0f;
+        it.t = it.target = v;
+    }
+    // running water: loudness falls with distance from the nearest open tap / shower
+    if (audio::active()) {
+        float water = 0.0f;
+        glm::vec3 ear = m_camera.position();
+        for (const Interactive& it : m_animator.items()) {
+            if (it.waterGain <= 0.0f || it.t <= 0.0f || !it.node) continue;
+            glm::vec3 p = glm::vec3(it.node->world()[3]) - glm::vec3(0.0f, 1.0f, 0.0f);
+            float d = glm::length(p - ear), f = std::clamp(1.0f - d / 8.0f, 0.0f, 1.0f);
+            water = std::max(water, it.waterGain * it.t * f * f);
+        }
+        audio::setWater(water);
+    }
+}
+
+bool Application::nearCar() const {
+    if (!m_car.bound() || m_driving || m_camera.mode() != Camera::Mode::FirstPerson || m_camera.noclip) return false;
+    return m_car.doorDistance(m_camera.position()) < 1.9f;
+}
+
+void Application::enterCar() {
+    if (!m_car.bound() || m_driving) return;
+    m_driving = true;
+    m_showHelp = false;
+    m_camera.setMode(Camera::Mode::Follow);
+    m_car.setLights(m_villa.phase() != DayPhase::Day);
+    audio::play(audio::Sfx::CarDoor);
+    audio::play(audio::Sfx::EngineStart, 0.8f);
+    toast("Driving: W/S throttle & brake/reverse, A/D steer, Space hand brake, C cockpit view, L lights, R gate remote, E get out");
+}
+
+void Application::exitCar() {
+    if (!m_driving) return;
+    if (!m_car.canExit()) { toast("Stop the car to get out"); return; }
+    m_driving = false;
+    glm::vec3 p = m_car.exitPoint();
+    float ground = m_scene.groundHeight(p.x, p.z, p.y + 0.5f);
+    glm::vec3 f = m_car.forward();
+    m_camera.noclip = false;
+    m_camera.setMode(Camera::Mode::FirstPerson);
+    m_camera.setFov(62.0f);
+    m_camera.setPose({p.x, ground + m_camera.eyeHeight, p.z}, glm::degrees(std::atan2(f.x, -f.z)) - 60.0f, -8.0f);
+    audio::setEngine(false, 800.0f, 0.0f);
+    audio::play(audio::Sfx::CarDoor);
+    toast("Parked. E near the driver's door to drive again");
+}
+
+void Application::remoteOpen() {
+    glm::vec3 p = m_driving ? m_car.position() : m_camera.position();
+    const char* best = nullptr;
+    float bestD = 40.0f;
+    for (const char* k : {"gate", "garage"}) {
+        Interactive* it = m_animator.find(k);
+        if (!it) continue;
+        glm::vec3 c = (it->pickBox.min + it->pickBox.max) * 0.5f;
+        float d = glm::length(glm::vec2(c.x - p.x, c.z - p.z));
+        if (m_driving && std::string(k) == "gate" && d < 45.0f) d = 0.0f;   // in the car the remote is the gate's
+        if (d < bestD) { bestD = d; best = k; }
+    }
+    if (!best) { toast("Remote: no gate or garage door in range"); return; }
+    audio::play(audio::Sfx::Beep);
+    toggleInteractive(best);
 }
 
 // Cinematic walkthrough: opens the doors on the path first (entrance, dining sliders,
 // balcony slider) so the camera never passes through closed glass.
 void Application::startTour() {
+    if (m_driving) { toast("Get out of the car first (E)"); return; }
     for (const char* k : {"entrance", "diningW", "diningE", "masterSlider", "masterDoor"}) m_animator.set(k, true);
     m_scene.probesDirty = true;
     m_camera.startCinematic(m_villa.tourPath(), 5.0f, true);
@@ -342,13 +476,34 @@ void Application::stopTour(const char* message) {
 void Application::onKey(unsigned char k) {
     RenderSettings& s = m_renderer->settings;
     auto onoff = [](bool b) { return b ? "on" : "off"; };
+    if (m_driving) {   // while driving these keys belong to the car
+        switch (k) {
+            case 'c': case 'v': m_car.toggleView(); toast(m_car.cockpit() ? "Driver's seat view" : "Chase camera"); return;
+            case 'l': m_car.setLights(!m_car.lightsOn()); toast(std::string("Headlights: ") + onoff(m_car.lightsOn())); return;
+            case 'r': remoteOpen(); return;
+            case 'b': case 'n': case '\t': case '1': case '2': case '3': case '4': case '5': case '6': return;
+            default: break;
+        }
+    }
     switch (k) {
         case 27:
             if (m_mouseCaptured) { m_mouseCaptured = false; glutSetCursor(GLUT_CURSOR_INHERIT); }
             else glutLeaveMainLoop();
             break;
         case 'h': m_showHelp = !m_showHelp; break;
-        case 'e': interact(); break;
+        case 'u': m_showPanel = !m_showPanel; m_panelSel = 0; break;
+        case '\r':
+            if (m_showPanel) {
+                std::vector<int> rows;
+                panelRows(rows);
+                if (!rows.empty()) toggleInteractive(m_animator.items()[rows[std::clamp(m_panelSel, 0, (int)rows.size() - 1)]].key);
+            }
+            break;
+        case 'e':
+            if (m_driving) exitCar();
+            else if (m_hover >= 0) interact();
+            else if (nearCar()) enterCar();
+            break;
         case '1': toggleInteractive("entrance"); break;
         case '2': toggleInteractive("diningW"); break;
         case '3': toggleInteractive("curtainL"); break;
@@ -356,7 +511,13 @@ void Application::onKey(unsigned char k) {
         case '5': toggleInteractive("masterSlider"); break;
         case '6': toggleInteractive("masterDoor"); break;
         case 't': toggleInteractive("tv"); break;
-        case 'l': m_scene.toggleGroup(m_villa.groupInterior); toast(std::string("Interior lights: ") + onoff(m_scene.groups[m_villa.groupInterior].on)); break;
+        case 'l': {   // all room circuits together (the panel and wall switches control rooms one by one)
+            bool on = false;
+            for (int g : m_villa.interiorGroups) on |= m_scene.groups[g].on;
+            m_villa.setInterior(m_scene, !on);
+            toast(std::string("All interior lights: ") + onoff(!on));
+            break;
+        }
         case 'o': m_scene.toggleGroup(m_villa.groupExterior); toast(std::string("Exterior lights: ") + onoff(m_scene.groups[m_villa.groupExterior].on)); break;
         case 'p': m_scene.toggleGroup(m_villa.groupPool); toast(std::string("Pool lights: ") + onoff(m_scene.groups[m_villa.groupPool].on)); break;
         case 'f': m_scene.toggleGroup(m_villa.groupFireplace); toast(std::string("Fireplace: ") + onoff(m_scene.groups[m_villa.groupFireplace].on)); break;
@@ -370,7 +531,11 @@ void Application::onKey(unsigned char k) {
             m_camera.setMode(m_camera.mode() == Camera::Mode::Orbit ? Camera::Mode::FirstPerson : Camera::Mode::Orbit);
             toast(std::string("Camera: ") + m_camera.modeName());
             break;
-        case 'n': m_camera.noclip = !m_camera.noclip; toast(std::string("Free fly (no collision): ") + onoff(m_camera.noclip)); break;
+        case 'n':
+            m_camera.noclip = !m_camera.noclip;
+            if (!m_camera.noclip) m_camera.setPose(m_camera.position(), m_camera.yawDeg(), m_camera.pitchDeg());   // land where we are
+            toast(std::string("Free fly (no collision): ") + onoff(m_camera.noclip));
+            break;
         case 'm':
             m_mouseCaptured = !m_mouseCaptured;
             glutSetCursor(m_mouseCaptured ? GLUT_CURSOR_NONE : GLUT_CURSOR_INHERIT);
@@ -410,6 +575,7 @@ void Application::onKey(unsigned char k) {
         case '=': case '+': s.exposureEV += 0.25f; toast("Exposure compensation " + std::to_string(s.exposureEV).substr(0, 5) + " EV"); break;
         case '-': s.exposureEV -= 0.25f; toast("Exposure compensation " + std::to_string(s.exposureEV).substr(0, 5) + " EV"); break;
         case 'r':
+            if (!m_developerMode) { remoteOpen(); break; }   // gate / garage remote
             toast(m_renderer->reloadShaders() ? "Shaders reloaded" : "Shader reload FAILED (see console)");
             m_scene.probesDirty = true;
             break;
@@ -422,6 +588,8 @@ void Application::onSpecial(int k) {
     auto onoff = [](bool b) { return b ? "on" : "off"; };
     switch (k) {
         case GLUT_KEY_F1: m_showHelp = !m_showHelp; break;
+        case GLUT_KEY_UP: if (m_showPanel) m_panelSel = std::max(0, m_panelSel - 1); break;
+        case GLUT_KEY_DOWN: if (m_showPanel) ++m_panelSel; break;
         case GLUT_KEY_F2: m_showStats = !m_showStats; break;
         case GLUT_KEY_F3: s.shadows = !s.shadows; m_scene.probesDirty = true; toast(std::string("Shadows: ") + onoff(s.shadows)); break;
         case GLUT_KEY_F4: s.ssao = !s.ssao; toast(std::string("SSAO: ") + onoff(s.ssao)); break;
@@ -464,13 +632,25 @@ void Application::update(float dt) {
         for (int k : {GLUT_KEY_LEFT, GLUT_KEY_RIGHT, GLUT_KEY_UP, GLUT_KEY_DOWN}) move |= m_in.specialDown[k];
         if (move || glm::dot(m_in.mouseDelta, m_in.mouseDelta) > 4.0f) stopTour("Cinematic tour stopped: manual control");
     }
-    m_camera.update(m_in, dt, m_scene);
+    Input camIn = m_in;
+    if (m_showPanel)   // arrows navigate the panel
+        for (int k : {GLUT_KEY_UP, GLUT_KEY_DOWN}) camIn.specialDown[k] = false;
+    if (!m_driving) m_camera.update(camIn, dt, m_scene);
     m_animator.update(dt, m_scene);
+    if (m_physics.ready()) {
+        m_physics.syncKinematic(m_animator, dt);
+        m_car.update(dt, m_in, m_driving, m_scene);
+        m_physics.step(dt);
+        if (m_driving) m_car.updateCamera(dt, m_in, m_camera, m_scene);
+    }
+    syncSwitches();
     m_villa.update(m_scene, dt);
     m_scene.update(dt);
 
-    // what interactive object is the camera looking at? (ray from the eye, 3.5 m reach)
-    m_hover = m_camera.mode() == Camera::Mode::FirstPerson ? m_animator.pick(m_camera.position(), m_camera.forward(), 3.5f) : -1;
+    // what interactive object is the camera looking at? (ray from the eye, 3.5 m reach,
+    // blocked by walls and closed doors in between)
+    m_hover = m_camera.mode() == Camera::Mode::FirstPerson && !m_driving
+                  ? m_animator.pick(m_camera.position(), m_camera.forward(), 3.5f, &m_scene.colliders) : -1;
     m_in.endFrame();
 }
 
@@ -518,6 +698,82 @@ void Application::frame() {
     }
 }
 
+// ---------------------------------------------------------------------------------
+// Smart Home panel (U): every controllable item, grouped by room. Arrows + Enter, or click.
+// ---------------------------------------------------------------------------------
+static const char* const kRoomOrder[] = {"Entrance hall", "Living room", "Kitchen", "Dining", "Garage", "Gallery & corridor",
+                                         "Master bedroom", "Master bath", "Bedroom 2", "Bath 2", "Rooftop", "Garden & pool",
+                                         "Estate"};
+
+void Application::panelRows(std::vector<int>& rows) const {
+    rows.clear();
+    auto& items = const_cast<Animator&>(m_animator).items();
+    for (const char* room : kRoomOrder)
+        for (size_t i = 0; i < items.size(); ++i) {
+            const Interactive& it = items[i];
+            if (it.room != room) continue;
+            bool dup = false;   // a pair is one row (both curtains)
+            if (!it.pair.empty())
+                for (int r : rows) dup |= items[r].pair == it.pair;
+            if (!dup) rows.push_back(static_cast<int>(i));
+        }
+}
+
+void Application::drawPanel(TextOverlay& o) {
+    std::vector<int> rows;
+    panelRows(rows);
+    m_panelHits.clear();
+    if (rows.empty()) return;
+    m_panelSel = std::clamp(m_panelSel, 0, static_cast<int>(rows.size()) - 1);
+    const float W = static_cast<float>(m_renderer->width()), Hh = static_cast<float>(m_renderer->height());
+    const float lh = o.lineHeight(), pad = lh * 0.5f, rowH = lh * 0.86f;
+    const glm::vec4 accent(0.95f, 0.78f, 0.45f, 1.0f), text(0.93f, 0.92f, 0.90f, 1.0f), dim(0.62f, 0.78f, 0.92f, 1.0f);
+    auto& items = m_animator.items();
+    // two columns when it does not fit the height
+    std::vector<std::pair<std::string, int>> lines;   // header (item -1) or item row
+    std::string room;
+    for (int r : rows) {
+        if (items[r].room != room) { room = items[r].room; lines.push_back({room, -1}); }
+        lines.push_back({"", r});
+    }
+    float nameW = 0;
+    for (int r : rows) nameW = std::max(nameW, o.measure(items[r].pair.empty() || items[r].lightGroup >= 0 ? items[r].name : items[r].name));
+    const float stateW = o.measure("Closing  "), colW = nameW + stateW + pad * 3;
+    const int perCol = std::max(8, static_cast<int>((Hh - lh * 4) / rowH));
+    const int cols = (static_cast<int>(lines.size()) + perCol - 1) / perCol;
+    const float w = cols * colW + pad * 2, h = std::min<float>(static_cast<float>(perCol), static_cast<float>(lines.size())) * rowH + lh * 2.2f;
+    const float x0 = W - w - pad * 2, y0 = pad * 2;
+    o.rect(x0, y0, w, h, glm::vec4(0.015f, 0.015f, 0.02f, 0.8f));
+    o.text(x0 + pad, y0 + pad * 0.6f, "SMART HOME      U closes   arrows + Enter or click", accent);
+    for (size_t i = 0; i < lines.size(); ++i) {
+        int col = static_cast<int>(i) / perCol, row = static_cast<int>(i) % perCol;
+        float x = x0 + pad + col * colW, y = y0 + lh * 1.6f + row * rowH;
+        if (lines[i].second < 0) { o.text(x, y, lines[i].first, dim); continue; }
+        const Interactive& it = items[lines[i].second];
+        bool sel = rows[m_panelSel] == lines[i].second;
+        if (sel) o.rect(x - pad * 0.4f, y - rowH * 0.08f, colW - pad * 0.6f, rowH, glm::vec4(0.95f, 0.78f, 0.45f, 0.18f));
+        o.text(x + pad * 0.6f, y, it.name, text);
+        const char* st = it.lightGroup >= 0 || it.verbOn != "Open" ? (it.open() ? "On" : "Off")
+                                                                  : it.moving() ? (it.open() ? "Opening" : "Closing") : (it.open() ? "Open" : "Closed");
+        bool on = it.open();
+        o.text(x + pad * 0.6f + nameW + pad, y, st, on ? accent : glm::vec4(0.6f, 0.6f, 0.6f, 1.0f));
+        m_panelHits.push_back({y, y + rowH, x, x + colW, lines[i].second});
+    }
+}
+
+bool Application::panelClick(int x, int y) {
+    for (const PanelHit& h : m_panelHits)
+        if (y >= h.y0 && y < h.y1 && x >= h.x0 && x < h.x1) {
+            toggleInteractive(m_animator.items()[h.item].key);
+            std::vector<int> rows;
+            panelRows(rows);
+            for (size_t i = 0; i < rows.size(); ++i)
+                if (rows[i] == h.item) m_panelSel = static_cast<int>(i);
+            return true;
+        }
+    return false;
+}
+
 void Application::drawOverlay() {
     TextOverlay& o = *m_overlay;
     const float W = static_cast<float>(m_renderer->width()), Hh = static_cast<float>(m_renderer->height());
@@ -543,12 +799,28 @@ void Application::drawOverlay() {
     // interaction prompt
     if (m_hover >= 0) {
         const Interactive& it = m_animator.items()[m_hover];
-        std::string verb = it.key == "tv" ? (it.open() ? "Switch off " : "Switch on ") : it.open() ? "Close " : "Open ";
-        std::string msg = "E / click   " + verb + it.name;
+        std::string msg = "[E]  " + (it.open() ? it.verbOff : it.verbOn) + " " + it.name;
         float w = o.measure(msg) + 2 * pad;
         o.rect((W - w) * 0.5f, Hh * 0.78f, w, lh + pad, panel);
         o.text((W - w) * 0.5f + pad, Hh * 0.78f + pad * 0.5f, msg, text);
     }
+
+    if (m_hover < 0 && nearCar()) {
+        std::string msg = "[E]  Get in  Mercedes-AMG GT 63";
+        float w = o.measure(msg) + 2 * pad;
+        o.rect((W - w) * 0.5f, Hh * 0.78f, w, lh + pad, panel);
+        o.text((W - w) * 0.5f + pad, Hh * 0.78f + pad * 0.5f, msg, text);
+    }
+    if (m_driving) {   // compact dashboard, bottom centre
+        char b[128];
+        int gear = m_car.gear();
+        std::snprintf(b, sizeof(b), "%3.0f km/h   %s   %4.0f rpm   %s", std::abs(m_car.speedKmh()),
+                      gear < 0 ? "R" : gear == 0 ? "N" : ("D" + std::to_string(gear)).c_str(), m_car.rpm(), m_car.lightsOn() ? "lights" : "");
+        float w = o.measure(b) + 2 * pad;
+        o.rect((W - w) * 0.5f, Hh - lh * 2.4f, w, lh + pad, panel);
+        o.text((W - w) * 0.5f + pad, Hh - lh * 2.4f + pad * 0.5f, b, text);
+    }
+    if (m_showPanel) drawPanel(o);
 
     // toast (fades out)
     double age = m_time - m_toastTime;
@@ -569,17 +841,19 @@ void Application::drawOverlay() {
                       {"Space / C", "fly up / down (free fly, orbit)"}}},
             {"LOOK", {{"Mouse drag", "look around (left or right button)"}, {"Arrow keys", "look around"},
                       {"M", "mouse-look without dragging (Esc frees)"}, {"Tab", "orbit camera (wheel zooms)"}}},
-            {"USE", {{"E or click", "door / slider / garage / curtains / TV ahead"}, {"1 2 3", "entrance / dining sliders / curtains"},
-                     {"4 5 6", "garage / balcony slider / bedroom door"}, {"T", "living-room TV on / off"}}},
-            {"VIEWS", {{"V", "next viewpoint (12 rooms and views)"}, {"B", "cinematic tour (move to take over)"}}}};
+            {"USE", {{"E or click", "what the prompt shows: doors, switches, TV, taps"}, {"U", "Smart Home panel (every room)"},
+                     {"E at the car", "get in / out of the Mercedes"}, {"R", "gate / garage remote"}}},
+            {"DRIVE", {{"W / S", "throttle / brake, reverse"}, {"A / D", "steer"}, {"Space", "hand brake"},
+                       {"C  L", "driver's seat view / headlights"}}},
+            {"VIEWS", {{"V", "next viewpoint"}, {"B", "cinematic tour (move to take over)"}}}};
         static const std::vector<Group> right = {
-            {"LIGHT & TIME", {{"K", "afternoon > sunset > blue hour > night"}, {"L / O", "interior / exterior lights"},
-                              {"P / F", "pool lights / fireplace"}, {"X  + -", "auto exposure / exposure EV"}}},
+            {"LIGHT & TIME", {{"K", "afternoon > sunset > blue hour > night"}, {"L / O", "all interior / exterior lights"},
+                              {"P / F / T", "pool lights / fireplace / TV"}, {"X  + -", "auto exposure / exposure EV"}}},
+            {"SHORTCUTS", {{"1 2 3", "entrance / dining sliders / curtains"}, {"4 5 6", "garage / balcony slider / bedroom door"}}},
             {"RENDERING", {{"Q", "quality preset"}, {"F2", "performance statistics"}, {"F3 F4", "shadows / SSAO"},
                            {"F5 F6", "image light / interior probes"}, {"F7 F8", "bloom / normal maps"},
-                           {"F9 F10", "tone mapper / MSAA"}, {"` then G", "developer debug views"}}},
-            {"APP", {{"H or F1", "show / hide this panel"}, {"F11", "fullscreen"}, {"F12", "screenshot"},
-                     {"R", "reload shaders"}, {"Esc", "quit"}}}};
+                           {"F9 F10", "tone mapper / MSAA"}, {"` then G / R", "debug views / reload shaders"}}},
+            {"APP", {{"H or F1", "show / hide this panel"}, {"F11", "fullscreen"}, {"F12", "screenshot"}, {"Esc", "quit"}}}};
         const float gap = lh * 0.8f, colGap = lh * 2.0f, groupGap = lh * 0.35f, rowH = lh * 0.92f;
         auto measureCol = [&](const std::vector<Group>& col, float& keyW, float& textW) {
             float hgt = -groupGap;
@@ -780,8 +1054,10 @@ void Application::buildKeyTest() {
     auto state = [this](const std::string& step) {
         auto on = [this](const char* k) { Interactive* it = m_animator.find(k); return it ? (it->open() ? "on" : "off") : "?"; };
         glm::vec3 p = m_camera.position();
-        LOG_INFO("keytest %-16s cam (%.2f, %.2f, %.2f) %s%s | tv %s garage %s curtains %s | quality %s | %s | help %d | hover %s | window %dx%d | toast \"%s\"",
-                 step.c_str(), p.x, p.y, p.z, m_camera.modeName(), m_camera.noclip ? " noclip" : "", on("tv"), on("garage"), on("curtainL"),
+        glm::vec3 cp = m_car.position();
+        LOG_INFO("keytest %-16s cam (%.2f, %.2f, %.2f) %s%s | car (%.2f, %.2f, %.2f) %.1f km/h gear %d %s | gate %s | tv %s garage %s curtains %s | quality %s | %s | help %d | hover %s | window %dx%d | toast \"%s\"",
+                 step.c_str(), p.x, p.y, p.z, m_camera.modeName(), m_camera.noclip ? " noclip" : "", cp.x, cp.y, cp.z, m_car.speedKmh(),
+                 m_car.gear(), m_driving ? "DRIVING" : "parked", on("gate"), on("tv"), on("garage"), on("curtainL"),
                  qualityName(m_renderer->settings.quality), dayPhaseName(m_villa.phase()), m_showHelp ? 1 : 0,
                  m_hover >= 0 ? m_animator.items()[m_hover].name.c_str() : "-", glutGet(GLUT_WINDOW_WIDTH), glutGet(GLUT_WINDOW_HEIGHT), m_toast.c_str());
     };
@@ -823,6 +1099,27 @@ void Application::buildKeyTest() {
     step("k20_f11_fullscreen", [=] { special(GLUT_KEY_F11); }, 60);
     step("k21_f11_windowed", [=] { special(GLUT_KEY_F11); }, 60);
     step("k22_f1_help", [=] { special(GLUT_KEY_F1); }, 10);
+    // Phase 5: doors on the first floor (walk through the master bedroom door with Jolt)
+    step("k30_master_door_closed", [=] { special(GLUT_KEY_F1); pose({2.0f, 3.6f + 1.65f, -0.8f}, 180.0f, -5.0f); }, 30);
+    step("k31_e_open", [=] { press('e'); }, 90);
+    step("k32_walk_in", [=] { down('w'); }, 90);
+    step("k33_inside", [=] { up('w'); }, 10);
+    step("k34_u_panel", [=] { press('u'); }, 20);
+    step("k35_panel_enter", [=] { press(13); }, 20);
+    step("k36_panel_close", [=] { press('u'); }, 10);
+    // the car: walk to the driver's door, get in, open the gate, drive out, brake, get out
+    step("k40_at_car", [=] { pose({11.35f, 1.65f, -11.0f}, 90.0f, -10.0f); }, 30);
+    step("k41_e_get_in", [=] { press('e'); }, 60);
+    step("k42_r_gate", [=] { press('r'); }, 440);   // the gate takes 7 s
+    step("k43_w_drive", [=] { down('w'); }, 120);
+    for (int i = 0; i < 3; ++i) step("k43_drive_" + std::to_string(i), nullptr, 60);
+    step("k44_space_brake", [=] { up('w'); down(' '); }, 150);
+    step("k45_stopped", [=] { up(' '); }, 30);
+    step("k46_c_cockpit", [=] { press('c'); }, 30);
+    step("k47_c_chase", [=] { press('c'); }, 10);
+    step("k48_d_steer_right", [=] { down('w'); down('d'); }, 120);
+    step("k49_release", [=] { up('w'); up('d'); down(' '); }, 200);
+    step("k50_e_get_out", [=] { up(' '); press('e'); }, 60);
     m_shots.push_back({"__done", [this] { writeValidationReport(); glutLeaveMainLoop(); }, 1});
 }
 
@@ -858,7 +1155,28 @@ void Application::writeValidationReport() {
 // ---------------------------------------------------------------------------------
 void Application::stepRecording() {
     m_recordTime += 1.0 / 30.0;
-    const double warmup = 1.5, length = 80.0;
+    if (m_opt.benchmarkDrive) {   // --record DIR --drive: driving demo at sunset (gate remote, then a lap and a half)
+        const double warmup = 1.5, length = 48.0;
+        if (m_recordFrame < 0 && m_recordTime >= warmup && m_car.bound()) {
+            std::filesystem::create_directories(m_opt.recordDir);
+            m_villa.setPhase(m_scene, DayPhase::Sunset, 0.0f);
+            m_renderer->resetExposure();
+            enterCar();
+            m_car.setLights(true);
+            m_animator.set("gate", true);   // the remote: the gate slides open while the car waits
+            m_recordFrame = 0;
+        }
+        const double t = m_recordTime - warmup;
+        if (m_recordFrame >= 0 && t > 4.0) stepAutopilot();
+        if (t >= length) {
+            LOG_INFO("recorded %d frames to %s", m_recordFrame, m_opt.recordDir.c_str());
+            glutLeaveMainLoop();
+        }
+        return;
+    }
+    // the tour runs 5 s per segment; the light turns to sunset as the camera leaves the house
+    // (the roof terrace is filmed against the setting sun) and to blue hour over the coast
+    const double warmup = 1.5, length = 5.0 * (static_cast<double>(m_villa.tourPath().size()) - 1.0);
     if (m_recordFrame < 0 && m_recordTime >= warmup) {
         std::filesystem::create_directories(m_opt.recordDir);
         startTour();
@@ -866,12 +1184,62 @@ void Application::stepRecording() {
     }
     const double t = m_recordTime - warmup;
     struct Cue { double at; DayPhase phase; float seconds; };
-    for (const Cue& c : {Cue{44.0, DayPhase::Sunset, 6.0f}, Cue{60.0, DayPhase::BlueHour, 6.0f}, Cue{70.0, DayPhase::Night, 5.0f}})
+    for (const Cue& c : {Cue{0.50 * length, DayPhase::Sunset, 6.0f}, Cue{0.88 * length, DayPhase::BlueHour, 6.0f}})
         if (t >= c.at && t - 1.0 / 30.0 < c.at) m_villa.setPhase(m_scene, c.phase, c.seconds);
     if (t >= length) {
         LOG_INFO("recorded %d frames to %s", m_recordFrame, m_opt.recordDir.c_str());
         glutLeaveMainLoop();
     }
+}
+
+// Pure-pursuit autopilot for the driving benchmark: down the driveway, right onto the loop
+// road (a rounded rectangle centred (0, 2), half-extents 31.5 x 48, corner radius 12 - the
+// road's centre line in VillaWorld.cpp), then lap it clockwise seen from above. Steering
+// = signed angle to a waypoint ~8 m ahead; throttle holds about 50 km/h.
+void Application::stepAutopilot() {
+    static std::vector<glm::vec2> path;
+    static int loopStart = 0;
+    if (path.empty()) {
+        for (float z = -14.0f; z > -40.0f; z -= 4.0f) path.push_back({13.0f, z});
+        loopStart = static_cast<int>(path.size());
+        const float hx = 31.5f, hz = 48.0f, r = 12.0f, cz = 2.0f;
+        // north edge east-bound from the driveway, then the corners clockwise
+        for (float x = 13.0f; x < hx - r; x += 4.0f) path.push_back({x, cz - hz});
+        glm::vec2 cNE{hx - r, cz - hz + r}, cSE{hx - r, cz + hz - r}, cSW{-hx + r, cz + hz - r}, cNW{-hx + r, cz - hz + r};
+        auto arc = [&](glm::vec2 c, float a0) {
+            for (int i = 0; i < 6; ++i) { float a = a0 + glm::radians(15.0f * i); path.push_back(c + r * glm::vec2(std::cos(a), std::sin(a))); }
+        };
+        arc(cNE, glm::radians(-90.0f));
+        for (float z = cNE.y; z < cSE.y; z += 4.0f) path.push_back({hx, z});
+        arc(cSE, 0.0f);
+        for (float x = cSE.x; x > cSW.x; x -= 4.0f) path.push_back({x, cz + hz});
+        arc(cSW, glm::radians(90.0f));
+        for (float z = cSW.y; z > cNW.y; z -= 4.0f) path.push_back({-hx, z});
+        arc(cNW, glm::radians(180.0f));
+        for (float x = cNW.x; x < 13.0f; x += 4.0f) path.push_back({x, cz - hz});
+    }
+    glm::vec3 p3 = m_car.position(), f3 = m_car.forward();
+    glm::vec2 p{p3.x, p3.z}, f = glm::normalize(glm::vec2(f3.x, f3.z));
+    auto next = [&](int i) { return i + 1 < static_cast<int>(path.size()) ? i + 1 : loopStart; };
+    for (int guard = 0; guard < 8 && glm::length(path[m_autoWaypoint] - p) < 8.0f; ++guard) m_autoWaypoint = next(m_autoWaypoint);
+    glm::vec2 d = glm::normalize(path[m_autoWaypoint] - p);
+    float ang = std::atan2(f.x * d.y - f.y * d.x, glm::dot(f, d));
+    float steer = std::clamp(ang * 2.0f, -1.0f, 1.0f);
+    // speed for the bend ahead: heading change to the waypoints ~12 and ~20 m on
+    float turn = std::abs(ang);
+    int w = m_autoWaypoint;
+    for (int k = 0; k < 5; ++k) {
+        w = next(w);
+        glm::vec2 dk = path[w] - p;
+        if (glm::length(dk) < 1.0f) continue;
+        dk = glm::normalize(dk);
+        turn = std::max(turn, std::abs(std::atan2(f.x * dk.y - f.y * dk.x, glm::dot(f, dk))));
+    }
+    float v = m_car.speed(), want = glm::mix(14.0f, 4.5f, std::clamp(turn / 1.2f, 0.0f, 1.0f));
+    float fwd = v < want ? 1.0f : v > want + 1.5f ? -1.0f : 0.0f;   // -1 while rolling forwards = brake
+    m_car.setAutopilot(true, fwd, steer);
+    static int frames = 0;
+    if (++frames % 240 == 0) LOG_INFO("autopilot: car (%.1f, %.1f, %.1f) %.0f km/h waypoint %d", p3.x, p3.y, p3.z, v * 3.6f, m_autoWaypoint);
 }
 
 // ---------------------------------------------------------------------------------
@@ -880,7 +1248,11 @@ void Application::stepRecording() {
 void Application::stepBenchmark(double dt) {
     const double warmup = 3.0;
     if (m_benchTime == 0.0) {
-        if (m_opt.benchmarkView >= 0 && m_opt.benchmarkView < static_cast<int>(m_scene.bookmarks.size())) {
+        if (m_opt.benchmarkDrive && m_car.bound()) {   // drive out of the gate and lap the loop road
+            m_animator.set("gate", true, true);
+            enterCar();
+            m_car.setLights(true);
+        } else if (m_opt.benchmarkView >= 0 && m_opt.benchmarkView < static_cast<int>(m_scene.bookmarks.size())) {
             const CameraBookmark& b = m_scene.bookmarks[static_cast<size_t>(m_opt.benchmarkView)];
             m_camera.noclip = true;           // fixed view: profile one composition
             m_camera.flyTo(b, 0.05f);
@@ -890,6 +1262,7 @@ void Application::stepBenchmark(double dt) {
         m_sys.sample();
     }
     m_benchTime += dt;
+    if (m_opt.benchmarkDrive && m_driving) stepAutopilot();
     if (m_benchTime > warmup) {
         m_benchFrames.add(dt);
         m_benchGpu.push_back(m_renderer->gpuProfiler().results());

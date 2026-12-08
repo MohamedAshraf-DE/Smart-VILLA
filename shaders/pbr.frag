@@ -120,6 +120,36 @@ vec3 waterNormal(vec2 p, float t, float px, out float lostSlope) {
     return normalize(vec3(-g.x, 1.0, -g.y));
 }
 
+// Open sea (Phase 5). Deep-water gravity waves: dispersion w^2 = g k, a spread of 8
+// directional components from swell (60 m) to wind chop (1.6 m) travelling towards the
+// shore (-z), plus drifting noise ripples. Waves shorter than ~2 pixels are filtered out
+// and their slope variance widens the sun glint instead (no shimmering at the horizon).
+vec3 seaNormal(vec2 p, float t, float px, out float lostSlope) {
+    const vec4 W[8] = vec4[](vec4(0.18, -1.0, 61.0, 0.018), vec4(-0.45, -0.89, 37.0, 0.022), vec4(0.65, -0.76, 23.0, 0.028),
+                             vec4(-0.15, -0.99, 14.5, 0.034), vec4(0.85, -0.53, 8.8, 0.040), vec4(-0.72, -0.69, 5.3, 0.045),
+                             vec4(0.35, -0.94, 3.1, 0.050), vec4(-0.92, -0.38, 1.7, 0.050));
+    vec2 g = vec2(0.0);
+    lostSlope = 0.0;
+    for (int i = 0; i < 8; ++i) {
+        vec2 d = normalize(W[i].xy);
+        float k = 6.2831853 / W[i].z;
+        float w = sqrt(9.81 * k);
+        float keep = 1.0 - smoothstep(0.12 * W[i].z, 0.45 * W[i].z, px);
+        float slope = W[i].w;   // k * amplitude
+        g += d * slope * cos(dot(d, p) * k - w * t + float(i) * 2.3) * keep;
+        lostSlope += slope * slope * 0.5 * (1.0 - keep);
+    }
+    float e = 0.05;
+    vec2 q = p * 1.3 + vec2(t * 0.25, -t * 0.4);
+    float keepN = 1.0 - smoothstep(0.08, 0.3, px);
+    float n0 = valueNoise(q), nx = valueNoise(q + vec2(e, 0)), nz = valueNoise(q + vec2(0, e));
+    g += vec2(nx - n0, nz - n0) / e * 0.05 * keepN;
+    vec2 q2 = p * 0.11 + vec2(-t * 0.03, t * 0.02);   // broad wind patches: rougher and smoother areas
+    g *= 0.7 + 0.6 * valueNoise(q2);
+    lostSlope += 0.0012 * (1.0 - keepN);
+    return normalize(vec3(-g.x, 1.0, -g.y));
+}
+
 void main() {
     vec2 uv = materialUV(fs.uv);
     vec4 albedoSample = texture(uAlbedoMap, uv);
@@ -157,16 +187,20 @@ void main() {
     float specOn = uFeatures2.y;
 
     // ---- water surface ------------------------------------------------------------
-    if (uChannels.w == SHADING_WATER) {
+    if (uChannels.w == SHADING_WATER || uChannels.w == SHADING_SEA) {
+        bool sea = uChannels.w == SHADING_SEA;
         float lostSlope;
-        vec3 N = waterNormal(P.xz, uCamPos.w, length(fwidth(P.xz)), lostSlope);
+        vec3 N = sea ? seaNormal(P.xz, uCamPos.w, length(fwidth(P.xz)), lostSlope)
+                     : waterNormal(P.xz, uCamPos.w, length(fwidth(P.xz)), lostSlope);
         if (dot(N, V) < 0.05) N = normalize(N + V * (0.05 - dot(N, V)));
         float NdotV = max(dot(N, V), 1e-3);
         float Fw = F_Schlick(NdotV, vec3(0.02)).r;   // water IOR 1.33 -> F0 = 0.02
         vec3 R = reflect(-V, N);
+        if (sea) R.y = abs(R.y);   // grazing rays reflect the sky, never the ground below the horizon
         vec3 irr, pre;
-        sampleIndirect(P, R, R, 0.02, irr, pre);
-        vec4 ssr = traceSSR(P, R, 0.02);
+        float reflRough = sea ? clamp(sqrt(lostSlope) * 0.8, 0.02, 0.35) : 0.02;
+        sampleIndirect(P, R, R, reflRough, irr, pre);
+        vec4 ssr = (!sea || viewDist < 160.0) ? traceSSR(P, R, reflRough) : vec4(0.0);
         vec3 refl = mix(pre, ssr.rgb, ssr.a);
         vec3 upIrr, dummy;
         sampleIndirect(P, vec3(0.0, 1.0, 0.0), vec3(0.0, 1.0, 0.0), 1.0, upIrr, dummy);
@@ -175,7 +209,7 @@ void main() {
             vec3 L = uSunDir.xyz;
             vec3 H = normalize(V + L);
             float NdotL = max(dot(N, L), 0.0);
-            float aw = sqrt(0.012 * 0.012 + 2.0 * lostSlope);   // filtered ripples widen the glint
+            float aw = sqrt((sea ? 0.03 * 0.03 : 0.012 * 0.012) + 2.0 * lostSlope);   // filtered ripples widen the glint
             sunSpec = D_GGX(max(dot(N, H), 0.0), aw) * V_SmithGGXCorrelated(NdotV, NdotL, aw) * Fw * uSunColor.rgb * NdotL *
                       sunShadow(P, vec3(0, 1, 0));
             upIrr += uSunColor.rgb * max(L.y, 0.0) / PI * 0.5;
@@ -186,12 +220,18 @@ void main() {
         if (!capture) {
             vec2 suv = gl_FragCoord.xy * uScreen.zw;
             float surfDepth = linearizeDepth(gl_FragCoord.z);
-            vec2 ruv = clamp(suv + N.xz * 0.11 / max(surfDepth * 0.25, 1.0), vec2(0.001), vec2(0.999));
+            vec2 ruv = clamp(suv + N.xz * (sea ? 0.04 : 0.11) / max(surfDepth * 0.25, 1.0), vec2(0.001), vec2(0.999));
             float behind = linearizeDepth(textureLod(uSceneDepth, ruv, 0.0).r);
             if (behind < surfDepth) { ruv = suv; behind = linearizeDepth(textureLod(uSceneDepth, ruv, 0.0).r); }
             float thickness = clamp((behind - surfDepth) * mix(0.45, 1.0, NdotV), 0.0, 30.0);
             vec3 T = exp(-uWaterAbsorb.rgb * thickness);
             refr = textureLod(uSceneColor, ruv, 0.0).rgb * T + (uWaterScatter.rgb * upIrr + uWaterGlow.rgb) * (1.0 - T);
+            if (sea) {   // surf: broken white water where the sea runs onto the beach
+                float wash = 1.0 - smoothstep(0.0, 1.4, thickness);
+                float n = valueNoise(P.xz * 0.6 + vec2(0.0, uCamPos.w * 0.35)) * 0.6 + valueNoise(P.xz * 2.1 - uCamPos.w * 0.2) * 0.4;
+                float foam = wash * smoothstep(0.35, 0.75, n + wash * 0.4) * (0.6 + 0.4 * sin(uCamPos.w * 0.9 + P.x * 0.05));
+                refr = mix(refr, upIrr * 0.75, clamp(foam, 0.0, 1.0));
+            }
         } else {
             refr = uWaterScatter.rgb * upIrr + uWaterGlow.rgb;
         }
@@ -211,6 +251,32 @@ void main() {
     float roughness = uPBR.y * pickChannel(texture(uRoughnessMap, uv), uChannels.x);
     float matAO     = mix(1.0, pickChannel(texture(uOcclusionMap, uv), uChannels.z), uPBR.w);
 
+    // ---- landscape (Phase 5): the lawn texture away from the garden turns into dry
+    // Mediterranean meadow, rock on steep ground and sand / wet sand at the shoreline.
+    // Weights come from the slope of the geometric normal and the height above the sea.
+    float rockW = 0.0;
+    if (uChannels.w == SHADING_TERRAIN) {
+        vec3 Pw = fs.worldPos;
+        float slope = 1.0 - normalize(fs.normal).y;
+        float n1 = valueNoise(Pw.xz * 0.045), n2 = valueNoise(Pw.xz * 0.7 + 3.1), n3 = valueNoise(Pw.xz * 0.013 + 9.0);
+        float away = smoothstep(42.0, 90.0, length(Pw.xz));
+        float dry = away * (0.25 + 0.45 * n1);
+        albedo = mix(albedo, albedo * vec3(1.12, 1.02, 0.72) * 0.92, dry);                  // sun-dried meadow
+        float macchia = away * smoothstep(0.45, 0.7, n3) * 0.75;                             // dark evergreen scrub
+        albedo = mix(albedo, vec3(0.075, 0.10, 0.045) * (0.8 + 0.4 * n2), macchia);
+        albedo *= mix(1.0, 0.82 + 0.36 * n3, smoothstep(60.0, 200.0, length(Pw.xz)));
+        vec3 rock = mix(vec3(0.33, 0.30, 0.26), vec3(0.55, 0.52, 0.47), n2) * (0.75 + 0.35 * n1);
+        rockW = smoothstep(0.22, 0.4, slope + (n1 - 0.5) * 0.18);
+        float hs = Pw.y - uWater.x;
+        vec3 sand = vec3(0.64, 0.57, 0.44) * (0.88 + 0.24 * n2);
+        float sandW = 1.0 - smoothstep(1.0, 3.0, hs + (n1 - 0.5) * 1.4);
+        float wet = 1.0 - smoothstep(-0.2, 0.6, hs);
+        albedo = mix(albedo, rock, rockW);
+        albedo = mix(albedo, sand * mix(1.0, 0.55, wet), sandW * (1.0 - rockW * 0.7));
+        roughness = mix(roughness, 0.8, rockW);
+        roughness = mix(roughness, mix(0.95, 0.3, wet), sandW);
+    }
+
     // ---- normal: geometric -> tangent frame -> normal map ----------------------------
     vec3 Ng = normalize(fs.normal);
     // double-sided: back faces use the flipped normal - except ground-bent grass (uFade.z),
@@ -222,7 +288,7 @@ void main() {
         vec3 B = cross(Ng, T) * fs.tangent.w;
         vec2 nxy = texture(uNormalMap, uv * uUV2.zw).rg * 2.0 - 1.0;
         float c = cos(uUV2.x), s = sin(uUV2.x);
-        nxy = vec2(c * nxy.x + s * nxy.y, -s * nxy.x + c * nxy.y) * uPBR.z;   // undo the UV rotation
+        nxy = vec2(c * nxy.x + s * nxy.y, -s * nxy.x + c * nxy.y) * uPBR.z * (1.0 - rockW);   // undo the UV rotation (grass relief fades out on rock and sand)
         vec3 nts = vec3(nxy, sqrt(max(1.0 - dot(nxy, nxy), 0.0)));
         N = normalize(T * nts.x + B * nts.y + Ng * nts.z);
     }

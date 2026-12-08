@@ -13,7 +13,8 @@ if not frames: sys.exit("no frames in " + src)
 
 scene = bpy.context.scene
 probe = bpy.data.images.load(os.path.join(src, frames[0]))
-scene.render.resolution_x, scene.render.resolution_y = probe.size
+# H.264 needs even dimensions (a 1080p window can give a 1055-pixel client area)
+scene.render.resolution_x, scene.render.resolution_y = probe.size[0] // 2 * 2, probe.size[1] // 2 * 2
 scene.render.resolution_percentage = 100
 scene.render.fps = fps
 scene.frame_start, scene.frame_end = 1, len(frames)

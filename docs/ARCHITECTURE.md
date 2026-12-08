@@ -17,8 +17,10 @@
 
 | Module | Files | Responsibility |
 |---|---|---|
-| Application / input | `core/Application`, `core/Input.h`, `main.cpp` | FreeGLUT window, context (4.5 core, debug flag in Debug builds), callbacks, main loop, key bindings, UI overlay, `--capture` and `--benchmark` modes |
-| Support | `core/Log`, `core/Paths`, `core/Timer.h` | console + file log with an error counter, project-root discovery, high-resolution timer |
+| Application / input | `core/Application`, `core/Input.h`, `main.cpp` | FreeGLUT window, context (4.5 core, debug flag in Debug builds), callbacks, main loop, key bindings (virtual-key codes, layout independent), UI overlay, prompts and Smart Home panel, `--capture`, `--look`, `--keytest`, `--record` and `--benchmark [--drive]` modes |
+| Support | `core/Log`, `core/Paths`, `core/Timer.h`, `core/Progress.h` | console + file log with an error counter, project-root discovery, high-resolution timer; start-up progress reports that drive the loading screen (Phase 5) |
+| Physics (Phase 5) | `physics/PhysicsWorld` | Jolt Physics behind a pimpl, in GLM types: static compound of collider boxes, terrain height fields, kinematic door / gate bodies, `CharacterVirtual` walker, `VehicleConstraint` car |
+| Audio (Phase 5) | `audio/Audio` | WinMM `waveOut` mixer: door, drawer and switch sounds, looping water and engine sound with distance gain |
 | GL utilities | `render/GL` | GLEW include order, KHR_debug callback, `glGetError` checks |
 | Shaders | `render/Shader`, `shaders/` | loads GLSL, resolves `#include`, injects `#define`s, maps error lines back to files, hot reload (R), uniform-location cache |
 | Meshes / primitives | `render/Mesh`, `render/Primitives` | VAO + VBO + EBO per mesh (indexed triangles, 48-byte vertex: position, normal, uv, tangent+handedness), AABBs; `MeshBuilder` creates quads, boxes with world-metre UVs, cylinders, spheres, discs, pleated curtains |
@@ -32,6 +34,7 @@
 | Diagnostics | `diag/Profiler` | GPU timer queries per pass (no stalls: 4-frame ring), frame-time percentiles, RAM / CPU / VRAM |
 | Renderer | `render/Renderer` | frame pipeline below |
 | Showcase (Phase 3) | `showcase/ArchKit`, `showcase/VillaScene`, `VillaArchitecture`, `VillaInterior`, `VillaSite`, `VillaInternal.h` | `ArchKit`: architectural primitives built on `MeshBuilder` (walls with openings, tiled floors on a paving grid, glazing with mullions, glass balustrades, straight stairs), collision and walkable surfaces. The villa builders: structure, interior millwork + furniture + lighting, site (terrain, terrace, pool, garden, driveway, garage). `VillaScene`: materials, day phases, probes, viewpoints, tour, layout export |
+| Showcase (Phase 5) | `showcase/VillaWorld`, `VillaInteractive`, `Car` | `VillaWorld`: FastNoise2 landscape rings, coast and sea, loop road, boundary and gates, roof terrace. `VillaInteractive`: hinged doors and cabinet fronts, drawers, water streams, switches. `Car`: binds the imported car's wheel and calliper nodes to the Jolt vehicle, cameras, lamps, enter / exit, autopilot input |
 | Showcase (Phase 2) | `showcase/LivingRoomScene` | the Phase 2 living room; still compiled as a reference, not loaded |
 | UI | `render/TextOverlay` | stb_truetype font atlas + one batched draw call. FreeGLUT's bitmap fonts need the legacy pipeline, so they can't be used |
 
@@ -119,6 +122,10 @@ through the doorway.
 | Interior light probes | Without them every surface sees the sky, which turns the ceiling green from the lawn (see screenshot `c03`). Re-captured automatically when lights, doors or curtains change. |
 | Procedural architecture | Required by the brief. It also gives exact metric UVs, so textures keep real-world scale on every wall. |
 | GLB/glTF via Assimp | glTF is the standard PBR interchange format and maps 1:1 onto our metallic-roughness material |
-| vcpkg auto-link disabled | Only freeglut, glew, assimp, opengl32 and psapi are linked. No other library in the shared vcpkg tree (e.g. GLFW) can slip in. |
+| vcpkg auto-link disabled | Only freeglut, glew, assimp, Jolt, meshoptimizer, FastNoise2 (vendored), winmm, opengl32 and psapi are linked. No other library in the shared vcpkg tree (e.g. GLFW) can slip in. |
 | `NvOptimusEnablement` export | On hybrid-GPU laptops Windows would otherwise run the program on the integrated GPU |
 | Generated `.vcxproj` | `tools/gen_vcxproj.py` keeps the project in sync with the source tree. The result is a normal VS project. |
+| Jolt for all collision (Phase 5) | Phase 4's camera-vs-box collision could not stop the player at a moving door. With doors as kinematic bodies and the player as a `CharacterVirtual`, a closing door pushes and a closed one blocks, and the same world drives the car. The animation stays the source of truth; physics follows it. |
+| Static/dynamic shadow cache (Phase 5) | A driving car changes the shadow caster set every frame. Static casters are rendered once into a second depth array, copied each frame (`glCopyImageSubData`), and only dynamic casters are drawn on top (GRAPHICS_MATH section 23). |
+| Loading screen in the main thread (Phase 5) | GL objects must be created on the context's thread, so the build stays single-threaded and reports progress instead. Each report redraws the screen and pumps window messages at most every 50 ms, which keeps Windows from flagging the window "Not Responding". |
+| FastNoise2 via its C API (Phase 5) | The C++ API needs FastSIMD's headers; the C API needs only `include/`, so the vendored tree stays small. |

@@ -11,13 +11,15 @@
 #include "scene/Scene.h"
 
 #include <glm/glm.hpp>
+#include <functional>
 #include <vector>
 
 namespace sv {
 
 class Camera {
 public:
-    enum class Mode { FirstPerson, Orbit, Cinematic };
+    // Follow: the pose is set from outside every frame (driving cameras).
+    enum class Mode { FirstPerson, Orbit, Cinematic, Follow };
 
     void update(const Input& in, float dt, const Scene& scene);
 
@@ -38,14 +40,23 @@ public:
     bool  noclip = false;
     float eyeHeight = 1.62f;
     float radius = 0.22f;
-    float nearPlane = 0.05f, farPlane = 600.0f;
+    float nearPlane = 0.05f, farPlane = 9000.0f;   // Phase 5: the sea runs to the horizon
+    void setFov(float deg) { m_fov = deg; }
+    float yawDeg() const { return m_yaw; }
+    float pitchDeg() const { return m_pitch; }
+
+    // Phase 5: physics walker (Jolt CharacterVirtual). When set, first-person movement asks
+    // it to move the capsule with the desired horizontal velocity and returns the feet
+    // position; 'placeWalker' re-seats the capsule after a teleport (bookmark, tour end).
+    std::function<glm::vec3(const glm::vec3& velocity, float dt)> walker;
+    std::function<void(const glm::vec3& feet)> placeWalker;
 
 private:
     void updateFirstPerson(const Input& in, float dt, const Scene& scene);
     void updateOrbit(const Input& in, float dt);
     void updateTransition(float dt);
     void updateCinematic(float dt);
-    bool collides(const glm::vec3& p, float feetY, const std::vector<Collider>& colliders) const;
+    bool collides(const glm::vec3& p, float feetY, const std::vector<Collider>& colliders, const glm::vec3* from = nullptr) const;
 
     Mode  m_mode = Mode::FirstPerson;
     glm::vec3 m_position{0.0f, 1.62f, 0.0f};

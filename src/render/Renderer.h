@@ -101,12 +101,13 @@ public:
     void render(Scene& scene, const Camera& camera, float dt, float time);
     void beginOverlay();                      // binds the LDR target for UI drawing
     void present();                           // blit to window, end GPU profiling of the frame
+    void blitToWindow();   // LDR target -> window (loading screen: no frame profiling)
     bool saveScreenshot(const std::string& path);
     bool reloadShaders();
     void resetExposure() { m_resetAdaptation = true; }
     float adaptedLuminance();                 // reads back the adapted luminance (small sync)
     float currentExposure();                  // exposure the tone mapper is applying right now
-    void invalidateShadows() { m_sunShadowHash = m_spotShadowHash = 0; }
+    void invalidateShadows() { m_sunShadowHash[0] = m_sunShadowHash[1] = 0; m_sunDynHash[0] = m_sunDynHash[1] = 1; m_spotTileHash.clear(); }
     // Light probes: full synchronous multi-bounce capture (start-up / scene change).
     void requestFullProbeCapture() { m_probesNeedFull = true; }
 
@@ -127,6 +128,7 @@ private:
         glm::mat4 model;
         AABB bounds;
         float distance;
+        bool dynamic;
     };
     struct Batch {
         const Mesh* mesh;
@@ -164,7 +166,12 @@ private:
     void computeExposure(const Scene& scene, float dt);
     void computeBloom();
     void toneMap(const Scene& scene);
-    unsigned long long casterHash(bool includeSun, const Scene& scene) const;
+    // hash of the shadow casters whose bounds touch 'region' (meshes + transforms): a cached
+    // shadow map (sun cascade or spot tile) is re-rendered only when its own hash changes, so a
+    // moving car re-renders the cascades / spot tiles it is in, not every shadow in the villa
+    // dynamic: 0 = static casters only, 1 = dynamic casters only (the driven car)
+    unsigned long long casterHash(const AABB& region, int dynamic = 0) const;
+    int m_casterFilter = 0;   // collect(ShadowCasters): 0 all, 1 static only, 2 dynamic only
 
     int m_width = 0, m_height = 0;
     TextureCache m_textures;
@@ -196,7 +203,8 @@ private:
     int m_spotAtlasSize = 4096, m_spotTile = 1024;
     std::vector<int> m_spotLights;          // scene light index per tile
     std::vector<glm::mat4> m_spotMatrices;
-    unsigned long long m_sunShadowHash = 0, m_spotShadowHash = 0;
+    unsigned long long m_sunShadowHash[2] = {0, 0}, m_sunDynHash[2] = {0, 0};
+    std::vector<unsigned long long> m_spotTileHash;
 
     // targets
     GLuint m_msaaFBO = 0, m_msaaColor = 0, m_msaaDepth = 0;

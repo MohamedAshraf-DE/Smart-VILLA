@@ -55,15 +55,15 @@
       <AdditionalOptions>/utf-8 /external:W0 %(AdditionalOptions)</AdditionalOptions>
       <ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel>
       <TreatAngleIncludeAsExternal>true</TreatAngleIncludeAsExternal>
-      <PreprocessorDefinitions>_DEBUG;NOMINMAX;WIN32_LEAN_AND_MEAN;_CRT_SECURE_NO_WARNINGS;GLM_FORCE_SILENT_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <AdditionalIncludeDirectories>$(SolutionDir)src;$(VcpkgRoot)installed\x64-windows\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>_DEBUG;JPH_DEBUG;FASTNOISE_STATIC_LIB;NOMINMAX;WIN32_LEAN_AND_MEAN;_CRT_SECURE_NO_WARNINGS;GLM_FORCE_SILENT_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(SolutionDir)src;$(SolutionDir)third_party\FastNoise2\include;$(VcpkgRoot)installed\x64-windows\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <RuntimeLibrary>MultiThreadedDebugDLL</RuntimeLibrary>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalLibraryDirectories>$(VcpkgRoot)installed\x64-windows\debug\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>freeglutd.lib;glew32d.lib;assimp-vc145-mtd.lib;opengl32.lib;psapi.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalLibraryDirectories>$(VcpkgRoot)installed\x64-windows\debug\lib;$(SolutionDir)third_party\FastNoise2\lib\Debug;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>freeglutd.lib;glew32d.lib;assimp-vc145-mtd.lib;Joltd.lib;meshoptimizer.lib;FastNoiseD.lib;winmm.lib;opengl32.lib;psapi.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
@@ -76,8 +76,8 @@
       <AdditionalOptions>/utf-8 /external:W0 %(AdditionalOptions)</AdditionalOptions>
       <ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel>
       <TreatAngleIncludeAsExternal>true</TreatAngleIncludeAsExternal>
-      <PreprocessorDefinitions>NDEBUG;NOMINMAX;WIN32_LEAN_AND_MEAN;_CRT_SECURE_NO_WARNINGS;GLM_FORCE_SILENT_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <AdditionalIncludeDirectories>$(SolutionDir)src;$(VcpkgRoot)installed\x64-windows\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>NDEBUG;FASTNOISE_STATIC_LIB;NOMINMAX;WIN32_LEAN_AND_MEAN;_CRT_SECURE_NO_WARNINGS;GLM_FORCE_SILENT_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(SolutionDir)src;$(SolutionDir)third_party\FastNoise2\include;$(VcpkgRoot)installed\x64-windows\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <RuntimeLibrary>MultiThreadedDLL</RuntimeLibrary>
       <Optimization>MaxSpeed</Optimization>
       <FunctionLevelLinking>true</FunctionLevelLinking>
@@ -87,8 +87,8 @@
     <Link>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalLibraryDirectories>$(VcpkgRoot)installed\x64-windows\lib;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
-      <AdditionalDependencies>freeglut.lib;glew32.lib;assimp-vc145-mt.lib;opengl32.lib;psapi.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalLibraryDirectories>$(VcpkgRoot)installed\x64-windows\lib;$(SolutionDir)third_party\FastNoise2\lib\Release;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
+      <AdditionalDependencies>freeglut.lib;glew32.lib;assimp-vc145-mt.lib;Jolt.lib;meshoptimizer.lib;FastNoise.lib;winmm.lib;opengl32.lib;psapi.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
       <OptimizeReferences>true</OptimizeReferences>
     </Link>
@@ -96,11 +96,13 @@
   <ItemGroup>
     <ClCompile Include="..\src\anim\Animator.cpp" />
     <ClCompile Include="..\src\assets\ModelLoader.cpp" />
+    <ClCompile Include="..\src\audio\Audio.cpp" />
     <ClCompile Include="..\src\core\Application.cpp" />
     <ClCompile Include="..\src\core\Log.cpp" />
     <ClCompile Include="..\src\core\Paths.cpp" />
     <ClCompile Include="..\src\diag\Profiler.cpp" />
     <ClCompile Include="..\src\main.cpp" />
+    <ClCompile Include="..\src\physics\PhysicsWorld.cpp" />
     <ClCompile Include="..\src\render\Environment.cpp" />
     <ClCompile Include="..\src\render\GL.cpp" />
     <ClCompile Include="..\src\render\IBL.cpp" />
@@ -117,21 +119,27 @@
     <ClCompile Include="..\src\scene\Scene.cpp" />
     <ClCompile Include="..\src\scene\SceneNode.cpp" />
     <ClCompile Include="..\src\showcase\ArchKit.cpp" />
+    <ClCompile Include="..\src\showcase\Car.cpp" />
     <ClCompile Include="..\src\showcase\LivingRoomScene.cpp" />
     <ClCompile Include="..\src\showcase\VillaArchitecture.cpp" />
+    <ClCompile Include="..\src\showcase\VillaInteractive.cpp" />
     <ClCompile Include="..\src\showcase\VillaInterior.cpp" />
     <ClCompile Include="..\src\showcase\VillaScene.cpp" />
     <ClCompile Include="..\src\showcase\VillaSite.cpp" />
+    <ClCompile Include="..\src\showcase\VillaWorld.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\src\anim\Animator.h" />
     <ClInclude Include="..\src\assets\ModelLoader.h" />
+    <ClInclude Include="..\src\audio\Audio.h" />
     <ClInclude Include="..\src\core\Application.h" />
     <ClInclude Include="..\src\core\Input.h" />
     <ClInclude Include="..\src\core\Log.h" />
     <ClInclude Include="..\src\core\Paths.h" />
+    <ClInclude Include="..\src\core\Progress.h" />
     <ClInclude Include="..\src\core\Timer.h" />
     <ClInclude Include="..\src\diag\Profiler.h" />
+    <ClInclude Include="..\src\physics\PhysicsWorld.h" />
     <ClInclude Include="..\src\render\Environment.h" />
     <ClInclude Include="..\src\render\GL.h" />
     <ClInclude Include="..\src\render\GpuTypes.h" />
@@ -149,6 +157,7 @@
     <ClInclude Include="..\src\scene\Scene.h" />
     <ClInclude Include="..\src\scene\SceneNode.h" />
     <ClInclude Include="..\src\showcase\ArchKit.h" />
+    <ClInclude Include="..\src\showcase\Car.h" />
     <ClInclude Include="..\src\showcase\LivingRoomScene.h" />
     <ClInclude Include="..\src\showcase\VillaInternal.h" />
     <ClInclude Include="..\src\showcase\VillaScene.h" />
@@ -187,6 +196,8 @@
     <None Include="..\docs\ASSETS.md" />
     <None Include="..\docs\GRAPHICS_MATH.md" />
     <None Include="..\docs\PHASE2_REPORT.md" />
+    <None Include="..\docs\PHASE3_REPORT.md" />
+    <None Include="..\docs\PHASE4_REPORT.md" />
     <None Include="..\README.md" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

@@ -13,10 +13,12 @@
 #include "core/Input.h"
 #include "core/Timer.h"
 #include "diag/Profiler.h"
+#include "physics/PhysicsWorld.h"
 #include "render/Renderer.h"
 #include "render/TextOverlay.h"
 #include "scene/Camera.h"
 #include "scene/Scene.h"
+#include "showcase/Car.h"
 #include "showcase/VillaScene.h"
 
 #include <functional>
@@ -36,6 +38,7 @@ struct AppOptions {
     std::string benchmarkLabel = "default";
     std::string captureOnly;
     int benchmarkView = -1;
+    bool benchmarkDrive = false;   // --drive: benchmark while the car laps the loop road (autopilot)
     std::string recordDir;
     bool keytest = false;             // --keytest: scripted key presses through the GLUT callbacks
     std::vector<std::string> looks;   // --look "ex,ey,ez;tx,ty,tz;fov;phase;name" (repeatable): quick shots
@@ -64,6 +67,7 @@ private:
 
     bool initGL();
     bool initScene();
+    void drawLoading(float fraction, const std::string& stage);
     void frame();
     void update(float dt);
     void drawOverlay();
@@ -75,6 +79,15 @@ private:
     void interact();
     void toggleInteractive(const std::string& key);
     void startTour();
+    // Phase 5: driving, Smart Home panel, context actions
+    void enterCar();
+    void exitCar();
+    void remoteOpen();                 // gate / garage remote (R while driving or near them)
+    void drawPanel(TextOverlay& o);
+    void panelRows(std::vector<int>& rows) const;
+    bool panelClick(int x, int y);
+    void syncSwitches();
+    bool nearCar() const;
     void stopTour(const char* message);
     void releaseAllInput();        // focus lost: nothing may stay held
     void stepRecording();
@@ -109,6 +122,14 @@ private:
     Camera m_camera;
     VillaScene m_villa;
     int m_bookmark = 0;
+    PhysicsWorld m_physics;
+    CarController m_car;
+    bool m_driving = false;
+    bool m_audio = false;
+    bool m_showPanel = false;
+    int m_panelSel = 0;
+    struct PanelHit { float y0, y1, x0, x1; int item; };
+    std::vector<PanelHit> m_panelHits;
 
     // UI state
     bool m_showHelp = false, m_showStats = false, m_mouseCaptured = false;
@@ -143,6 +164,8 @@ private:
 
     // benchmark
     double m_benchTime = 0.0;
+    int m_autoWaypoint = 0;
+    void stepAutopilot();
     FrameStats m_benchFrames;
     std::vector<std::vector<GpuProfiler::Result>> m_benchGpu;
     std::vector<SystemSnapshot> m_benchSys;

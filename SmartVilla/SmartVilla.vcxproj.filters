@@ -7,8 +7,10 @@
     <Filter Include="src"><UniqueIdentifier>{715d11cc-d6de-598c-8c7c-9b4e16c57e20}</UniqueIdentifier></Filter>
     <Filter Include="src\anim"><UniqueIdentifier>{4c4359fd-d281-5afe-a065-02151b885652}</UniqueIdentifier></Filter>
     <Filter Include="src\assets"><UniqueIdentifier>{9f9c4981-b393-5e41-ad15-d9e14028c3c5}</UniqueIdentifier></Filter>
+    <Filter Include="src\audio"><UniqueIdentifier>{b9dd78cd-d25b-5a04-9e2b-fb70c5256a97}</UniqueIdentifier></Filter>
     <Filter Include="src\core"><UniqueIdentifier>{f18505ff-3be8-5b05-9ab8-ed66a255cbda}</UniqueIdentifier></Filter>
     <Filter Include="src\diag"><UniqueIdentifier>{193a5224-2e8f-5421-91ee-920310702ed7}</UniqueIdentifier></Filter>
+    <Filter Include="src\physics"><UniqueIdentifier>{dda27f0d-3d50-576f-ab22-601730bff80e}</UniqueIdentifier></Filter>
     <Filter Include="src\render"><UniqueIdentifier>{483443ff-5c95-5df4-80fd-872d7c473e35}</UniqueIdentifier></Filter>
     <Filter Include="src\scene"><UniqueIdentifier>{0c0ecc5e-927f-5fff-8d10-e20b95d4af98}</UniqueIdentifier></Filter>
     <Filter Include="src\showcase"><UniqueIdentifier>{5560a384-d7a5-5935-8cbe-6c627ff89252}</UniqueIdentifier></Filter>
@@ -16,11 +18,13 @@
   <ItemGroup>
     <ClCompile Include="..\src\anim\Animator.cpp"><Filter>src\anim</Filter></ClCompile>
     <ClCompile Include="..\src\assets\ModelLoader.cpp"><Filter>src\assets</Filter></ClCompile>
+    <ClCompile Include="..\src\audio\Audio.cpp"><Filter>src\audio</Filter></ClCompile>
     <ClCompile Include="..\src\core\Application.cpp"><Filter>src\core</Filter></ClCompile>
     <ClCompile Include="..\src\core\Log.cpp"><Filter>src\core</Filter></ClCompile>
     <ClCompile Include="..\src\core\Paths.cpp"><Filter>src\core</Filter></ClCompile>
     <ClCompile Include="..\src\diag\Profiler.cpp"><Filter>src\diag</Filter></ClCompile>
     <ClCompile Include="..\src\main.cpp"><Filter>src</Filter></ClCompile>
+    <ClCompile Include="..\src\physics\PhysicsWorld.cpp"><Filter>src\physics</Filter></ClCompile>
     <ClCompile Include="..\src\render\Environment.cpp"><Filter>src\render</Filter></ClCompile>
     <ClCompile Include="..\src\render\GL.cpp"><Filter>src\render</Filter></ClCompile>
     <ClCompile Include="..\src\render\IBL.cpp"><Filter>src\render</Filter></ClCompile>
@@ -37,21 +41,27 @@
     <ClCompile Include="..\src\scene\Scene.cpp"><Filter>src\scene</Filter></ClCompile>
     <ClCompile Include="..\src\scene\SceneNode.cpp"><Filter>src\scene</Filter></ClCompile>
     <ClCompile Include="..\src\showcase\ArchKit.cpp"><Filter>src\showcase</Filter></ClCompile>
+    <ClCompile Include="..\src\showcase\Car.cpp"><Filter>src\showcase</Filter></ClCompile>
     <ClCompile Include="..\src\showcase\LivingRoomScene.cpp"><Filter>src\showcase</Filter></ClCompile>
     <ClCompile Include="..\src\showcase\VillaArchitecture.cpp"><Filter>src\showcase</Filter></ClCompile>
+    <ClCompile Include="..\src\showcase\VillaInteractive.cpp"><Filter>src\showcase</Filter></ClCompile>
     <ClCompile Include="..\src\showcase\VillaInterior.cpp"><Filter>src\showcase</Filter></ClCompile>
     <ClCompile Include="..\src\showcase\VillaScene.cpp"><Filter>src\showcase</Filter></ClCompile>
     <ClCompile Include="..\src\showcase\VillaSite.cpp"><Filter>src\showcase</Filter></ClCompile>
+    <ClCompile Include="..\src\showcase\VillaWorld.cpp"><Filter>src\showcase</Filter></ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\src\anim\Animator.h"><Filter>src\anim</Filter></ClInclude>
     <ClInclude Include="..\src\assets\ModelLoader.h"><Filter>src\assets</Filter></ClInclude>
+    <ClInclude Include="..\src\audio\Audio.h"><Filter>src\audio</Filter></ClInclude>
     <ClInclude Include="..\src\core\Application.h"><Filter>src\core</Filter></ClInclude>
     <ClInclude Include="..\src\core\Input.h"><Filter>src\core</Filter></ClInclude>
     <ClInclude Include="..\src\core\Log.h"><Filter>src\core</Filter></ClInclude>
     <ClInclude Include="..\src\core\Paths.h"><Filter>src\core</Filter></ClInclude>
+    <ClInclude Include="..\src\core\Progress.h"><Filter>src\core</Filter></ClInclude>
     <ClInclude Include="..\src\core\Timer.h"><Filter>src\core</Filter></ClInclude>
     <ClInclude Include="..\src\diag\Profiler.h"><Filter>src\diag</Filter></ClInclude>
+    <ClInclude Include="..\src\physics\PhysicsWorld.h"><Filter>src\physics</Filter></ClInclude>
     <ClInclude Include="..\src\render\Environment.h"><Filter>src\render</Filter></ClInclude>
     <ClInclude Include="..\src\render\GL.h"><Filter>src\render</Filter></ClInclude>
     <ClInclude Include="..\src\render\GpuTypes.h"><Filter>src\render</Filter></ClInclude>
@@ -69,6 +79,7 @@
     <ClInclude Include="..\src\scene\Scene.h"><Filter>src\scene</Filter></ClInclude>
     <ClInclude Include="..\src\scene\SceneNode.h"><Filter>src\scene</Filter></ClInclude>
     <ClInclude Include="..\src\showcase\ArchKit.h"><Filter>src\showcase</Filter></ClInclude>
+    <ClInclude Include="..\src\showcase\Car.h"><Filter>src\showcase</Filter></ClInclude>
     <ClInclude Include="..\src\showcase\LivingRoomScene.h"><Filter>src\showcase</Filter></ClInclude>
     <ClInclude Include="..\src\showcase\VillaInternal.h"><Filter>src\showcase</Filter></ClInclude>
     <ClInclude Include="..\src\showcase\VillaScene.h"><Filter>src\showcase</Filter></ClInclude>
@@ -107,6 +118,8 @@
     <None Include="..\docs\ASSETS.md"><Filter>docs</Filter></None>
     <None Include="..\docs\GRAPHICS_MATH.md"><Filter>docs</Filter></None>
     <None Include="..\docs\PHASE2_REPORT.md"><Filter>docs</Filter></None>
+    <None Include="..\docs\PHASE3_REPORT.md"><Filter>docs</Filter></None>
+    <None Include="..\docs\PHASE4_REPORT.md"><Filter>docs</Filter></None>
     <None Include="..\README.md"></None>
   </ItemGroup>
 </Project>
