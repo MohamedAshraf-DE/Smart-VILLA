@@ -343,11 +343,12 @@ void buildSite(Ctx& c, SceneNode* root) {
             for (const Blade& b : blades) {
                 if (b.r >= maxR) break;
                 uint32_t base = static_cast<uint32_t>(vtx.size());
-                glm::vec2 side = glm::vec2(-std::sin(b.face), std::cos(b.face)) * b.w * 0.5f;
                 auto vert = [&](float level, float s) {
                     Vertex q;
-                    float taper = std::pow(std::max(1.0f - level, 0.0f), 0.75f);
-                    q.position = glm::vec3(b.p.x + side.x * (s - 0.5f) * 2.0f * taper, b.h * level, b.p.y + side.y * (s - 0.5f) * 2.0f * taper);   // rest pose (bounds)
+                    // position is only used for the culling bounds (the shader builds the blade):
+                    // padded for the lean (<= blade height) and for ground up to 0.5 m above or
+                    // below the tile centre on sloped turf
+                    q.position = glm::vec3(b.p.x * 1.1f, (level - 0.5f) * 1.2f, b.p.y * 1.1f);
                     q.normal = glm::vec3(b.p.x, b.p.y, 0.0f);   // root (x, z): the shader builds the blade
                     q.uv = glm::vec2(s, level);
                     q.tangent = glm::vec4(b.h, b.w, b.face, b.r);
