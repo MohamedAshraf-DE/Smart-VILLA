@@ -5,6 +5,7 @@
 #include "scene/Light.h"
 #include "scene/SceneNode.h"
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -37,17 +38,41 @@ struct LightGroup {
     float fadeSpeed = 4.0f;   // 1/s
 };
 
-struct EnvironmentSettings {
+// One HDRI sky used by the time-of-day cycle. All skies are loaded and pre-convolved at
+// start-up so switching time of day is a smooth cross-fade instead of a reload.
+struct SkySetup {
+    std::string name;
     std::string hdriPath;
-    float yawDeg = 0.0f;          // rotates the HDRI (and therefore the extracted sun) around Y
-    float skyIntensity = 1.0f;    // multiplier on sky radiance (ambient + background)
+    float intensity = 1.0f;       // multiplier on this HDRI (sky light + background)
+    float sunScale = 1.0f;        // multiplier on the sun extracted from it
+    // If set, the HDRI is rotated at load so its sun lies in this horizontal direction (x,z)
+    // - lets us aim the sunlight through the glazing deliberately.
+    bool alignSun = true;
+    glm::vec2 sunTargetXZ{0.6f, 0.8f};
+    float yawDeg = 0.0f;          // used when alignSun is false (computed when it is true)
+};
+
+// Final colour grade, applied in linear light before the tone curve.
+struct ColorGrade {
+    glm::vec3 whiteBalance{1.0f}; // per-channel gain (warm evenings, cool blue hour)
+    float contrast = 1.0f;        // around middle grey, in log space
+    float saturation = 1.0f;
+};
+
+struct EnvironmentSettings {
+    std::vector<SkySetup> skies;
+    int   skyA = 0, skyB = 0;     // cross-fade between two skies
+    float skyBlend = 0.0f;        // 0 = A, 1 = B
+    float skyIntensity = 1.0f;    // global multiplier on sky radiance
     glm::vec3 skyTint{1.0f};
     float sunIntensityScale = 1.0f;
     float fogDensity = 0.0f;      // exterior aerial perspective
-    // If set, yawDeg is computed at load so the HDRI's sun ends up in this horizontal
-    // direction (x,z) - lets us aim the sunlight through the windows deliberately.
-    bool alignSun = true;
-    glm::vec2 sunTargetXZ{0.6f, 0.8f};
+    float emissiveScale = 1.0f;   // lamp shades, LED strips, screens
+    // Auto exposure: limits of the metered log2 luminance + bias in stops. The limits
+    // are what keeps a night scene looking like night (the camera may not brighten it
+    // to middle grey) and a sunny facade from being pulled down to grey.
+    float exposureMinLog2 = -5.0f, exposureMaxLog2 = 5.0f, exposureBias = 0.0f;
+    ColorGrade grade;
 };
 
 class Scene {
@@ -60,7 +85,18 @@ public:
     std::vector<Collider> colliders;
     std::vector<CameraBookmark> bookmarks;
     EnvironmentSettings environment;
-    AABB shadowBounds;             // region that receives sun shadows
+    AABB shadowBounds;             // fine sun-shadow cascade: house + terrace
+    AABB siteBounds;               // coarse cascade: whole site (garden, trees, boundary)
+    bool sunOverride = false;      // true: the application sets scene.sun itself
+
+    // First-person walking on several levels: the TOP face of each box is a walkable
+    // surface (floor slabs, stair treads, terraces, steps). Outside them the ground is
+    // terrainHeight(x, z). groundHeight() returns the highest surface under (x, z) that
+    // can be stepped onto from 'feetY' (at most maxStep above the feet).
+    std::vector<AABB> walkSurfaces;
+    std::vector<AABB> staticBoxes;   // every procedural box (export / layout validation only)
+    std::function<float(float, float)> terrainHeight;
+    float groundHeight(float x, float z, float feetY, float maxStep = 0.45f) const;
 
     int  addGroup(const std::string& name, bool on);
     int  findGroup(const std::string& name) const;

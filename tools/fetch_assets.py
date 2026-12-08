@@ -24,7 +24,15 @@ UA = {"User-Agent": "SmartVillaAssetFetcher/1.0"}
 # surfaces with world-space tiling; 4k HDRI so the background seen through the
 # windows is not blurry (4096 px / 360 deg = 11 px per degree).
 # ---------------------------------------------------------------------------
-PH_HDRIS = [("meadow_2", "4k")]
+PH_HDRIS = [
+    ("meadow_2", "4k"),                          # Phase 2 living-room prototype
+    # Phase 3 time-of-day cycle: one location (Qwantani, South Africa), "puresky"
+    # versions (ground removed -> no photographed horizon behind the modelled garden)
+    ("qwantani_afternoon_puresky", "4k"),        # day
+    ("qwantani_sunset_puresky", "4k"),           # sunset
+    ("qwantani_dusk_2_puresky", "4k"),           # blue hour
+    ("qwantani_night_puresky", "4k"),            # night
+]
 PH_TEXTURES = [
     # id, resolution, maps wanted (Poly Haven map keys)
     ("laminate_floor_02", "2k", ["Diffuse", "nor_gl", "Rough", "AO"]),
@@ -32,6 +40,22 @@ PH_TEXTURES = [
     ("plaster_grey_04", "2k", ["Diffuse", "nor_gl", "Rough"]),
     ("walnut_veneer", "2k", ["Diffuse", "nor_gl", "Rough"]),
     ("leafy_grass", "2k", ["Diffuse", "nor_gl", "Rough", "AO"]),
+    # Phase 3 villa
+    ("oak_veneer_01", "2k", ["Diffuse", "nor_gl", "Rough"]),        # slat walls, coffer, stair, millwork
+    ("herringbone_parquet", "2k", ["Diffuse", "nor_gl", "Rough"]),  # bedroom floors
+    ("japanese_cedar_planks", "2k", ["Diffuse", "nor_gl", "Rough"]),  # exterior timber cladding
+    ("white_plaster_02", "2k", ["Diffuse", "nor_gl", "Rough"]),     # exterior render
+    ("marble_01", "2k", ["Diffuse", "nor_gl", "Rough"]),            # fireplace, island, vanity tops
+    ("marble_tiles", "2k", ["Diffuse", "nor_gl", "Rough"]),         # bathroom floors
+    ("long_white_tiles", "2k", ["Diffuse", "nor_gl", "Rough"]),     # shower walls
+    ("marble_mosaic_tiles", "2k", ["Diffuse", "nor_gl", "Rough"]),  # pool shell (tinted)
+    ("clean_pebbles", "2k", ["Diffuse", "nor_gl", "Rough"]),        # planting-bed mulch
+    ("brushed_concrete", "2k", ["Diffuse", "nor_gl", "Rough"]),     # driveway, garage
+    ("wool_boucle", "2k", ["Diffuse", "nor_gl", "Rough"]),          # sofas
+    ("rough_linen", "2k", ["Diffuse", "nor_gl", "Rough"]),          # beds, cushions
+    ("velour_velvet", "2k", ["Diffuse", "nor_gl", "Rough"]),        # accent chairs, headboards
+    ("leather_white", "2k", ["Diffuse", "nor_gl", "Rough"]),        # dining chairs, stools
+    ("poly_wool_herringbone", "2k", ["Diffuse", "nor_gl", "Rough"]),  # rugs
 ]
 PH_MODELS = [
     ("mid_century_lounge_chair", "2k"),
@@ -43,6 +67,15 @@ PH_MODELS = [
     ("ceramic_vase_01", "1k"),
     ("modern_ceiling_lamp_01", "1k"),
     ("jacaranda_tree", "2k"),
+    # Phase 3 villa: landscape + decor (modern / neutral pieces only)
+    ("island_tree_01", "2k"),          # olive-like specimen trees
+    ("island_tree_02", "2k"),
+    ("tree_small_02", "2k"),
+    ("potted_plant_04", "2k"),         # aloe in a white bowl (terrace)
+    ("ceramic_vase_03", "2k"),         # tall white planter (topiary)
+    ("boulder_01", "2k"),
+    ("standing_picture_frame_02", "1k"),
+    ("wooden_bowl_01", "1k"),
 ]
 # Extra single maps needed by the Blender preparation step (e.g. leaf alpha that the
 # JPEG-based glTF package cannot carry in its base-colour image).
@@ -56,7 +89,23 @@ ACG_TEXTURES = [
 ]
 KHRONOS_MODELS = [
     {
-        "id": "GlamVelvetSofa",
+        "id": "CarConcept",
+        "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/CarConcept/glTF-Binary/CarConcept.glb",
+        "page": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept",
+        "author": "(c) 2024 Darmstadt Graphics Group GmbH, Eric Chadwick; based on a CC0 model by Unity Fan",
+        "license": "CC-BY-4.0",
+        "license_url": "https://creativecommons.org/licenses/by/4.0/legalcode",
+    },
+    {
+        "id": "GlassVaseFlowers",
+        "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/GlassVaseFlowers/glTF-Binary/GlassVaseFlowers.glb",
+        "page": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/GlassVaseFlowers",
+        "author": "Eric Chadwick; owner Wayfair, LLC",
+        "license": "CC-BY-4.0",
+        "license_url": "https://creativecommons.org/licenses/by/4.0/legalcode",
+    },
+    {
+        "id": "GlamVelvetSofa", "modifications": "material colour override at load time (Phase 2: warm greige velvet instead of the navy sheen variant)",
         "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/GlamVelvetSofa/glTF-Binary/GlamVelvetSofa.glb",
         "page": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/GlamVelvetSofa",
         "author": "Eric Chadwick; owner Wayfair, LLC (2021)",
@@ -183,9 +232,24 @@ def main(root):
         manifest.append(dict(id=k["id"], name=k["id"], type="model", source="Khronos glTF-Sample-Assets",
                              url=k["page"], author=k["author"], license=k["license"],
                              license_url=k["license_url"], files=[rel],
-                             modifications="material colour override at load time (default variant)"))
+                             modifications=k.get("modifications", "none (placed, rotated and scaled at load time only)")))
 
-    with open(os.path.join(assets, "asset_manifest.json"), "w", encoding="utf-8") as f:
+    path = os.path.join(assets, "asset_manifest.json")
+    old = []
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            old = json.load(f)
+    old_by_id = {e["id"]: e for e in old}
+    for e in manifest:   # downloaded entries: keep a previously documented modification note
+        prev = old_by_id.get(e["id"])
+        if prev and prev.get("modifications") and not prev["modifications"].startswith("none"):
+            e["modifications"] = prev["modifications"]
+        for k in ("derived_files", "notes"):
+            if prev and k in prev:
+                e[k] = prev[k]
+    ids = {e["id"] for e in manifest}
+    manifest += [e for e in old if e["id"] not in ids]   # authored / derived assets
+    with open(path, "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
     print("wrote asset_manifest.json with", len(manifest), "entries")
 

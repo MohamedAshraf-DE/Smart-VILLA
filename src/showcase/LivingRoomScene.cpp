@@ -549,15 +549,21 @@ bool LivingRoomScene::build(Scene& scene, Animator& animator, TextureCache& text
     }
 
     // ---------------------------------------------------------------- lighting setup ----
-    scene.environment.hdriPath = paths::asset("hdri/meadow_2_4k.hdr");
-    scene.environment.alignSun = true;
-    scene.environment.sunTargetXZ = {0.62f, 0.78f};   // sun from the south-east, through the glazing
+    {
+        SkySetup sky;
+        sky.name = "meadow";
+        sky.hdriPath = paths::asset("hdri/meadow_2_4k.hdr");
+        sky.alignSun = true;
+        sky.sunTargetXZ = {0.62f, 0.78f};   // sun from the south-east, through the glazing
+        scene.environment.skies = {sky};
+    }
     scene.environment.fogDensity = 0.0012f;
     scene.sun.angularRadius = 0.0075f;                 // a little wider than the real sun (forward scattering)
 
     scene.probes.push_back({"living room", {0.4f, 1.45f, -0.3f}, AABB{{-RX, -0.02f, -RZ}, {RX, H, 3.62f}}});
     scene.probes.push_back({"hallway", {-3.4f, 1.45f, -4.7f}, AABB{{-RX, -0.02f, -5.8f}, {-2.3f, H, -RZ}}});
     scene.shadowBounds = AABB{{-13.5f, -0.4f, -6.2f}, {9.5f, 11.5f, 19.5f}};
+    scene.siteBounds = AABB{{-30.0f, -0.5f, -20.0f}, {30.0f, 14.0f, 30.0f}};
 
     // ---------------------------------------------------------------- camera bookmarks ----
     scene.bookmarks = {

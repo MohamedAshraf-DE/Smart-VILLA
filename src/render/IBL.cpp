@@ -1,5 +1,6 @@
 #include "render/IBL.h"
 
+#include <algorithm>
 #include <cmath>
 #include <vector>
 
@@ -95,11 +96,11 @@ size_t IBL::countNonFinite(GLuint texture, int level) {
     return bad;
 }
 
-void IBL::renderCube(Shader& s, GLuint targetCube, int size, int mip) {
+void IBL::renderCube(Shader& s, GLuint targetCube, int size, int mip, int layerBase) {
     glm::mat4 proj = faceProjection(0.1f, 10.0f);
     glViewport(0, 0, size, size);
     for (int face = 0; face < 6; ++face) {
-        glNamedFramebufferTextureLayer(m_fbo, GL_COLOR_ATTACHMENT0, targetCube, mip, face);
+        glNamedFramebufferTextureLayer(m_fbo, GL_COLOR_ATTACHMENT0, targetCube, mip, layerBase + face);
         s.set("uCubeViewProj", proj * faceView(face, glm::vec3(0.0f)));
         m_cube->draw();
     }
@@ -146,6 +147,50 @@ void IBL::convolve(GLuint sourceCube, int sourceSize, EnvMaps& out, int irradian
         m_prefilter.set("uRoughness", static_cast<float>(mip) / static_cast<float>(out.prefilterMips - 1));
         renderCube(m_prefilter, out.prefiltered, s, mip);
     }
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+GLuint createCubeMapArray(int size, int mips, int cubes, GLenum internalFormat) {
+    GLuint tex;
+    glCreateTextures(GL_TEXTURE_CUBE_MAP_ARRAY, 1, &tex);
+    glTextureStorage3D(tex, mips, internalFormat, size, size, cubes * 6);
+    glTextureParameteri(tex, GL_TEXTURE_MIN_FILTER, mips > 1 ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR);
+    glTextureParameteri(tex, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTextureParameteri(tex, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTextureParameteri(tex, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTextureParameteri(tex, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
+    return tex;
+}
+
+// Probe update: convolve a freshly captured cube into one layer of the probe arrays.
+// blend < 1 mixes the new result with the previous one (hardware blending with a
+// constant alpha), so lighting changes (time of day, lamps switched) fade smoothly
+// over a few updates instead of popping, and repeated updates converge to the
+// multi-bounce solution (each capture sees the previous bounce in the probes).
+void IBL::convolveIntoArray(GLuint sourceCube, int sourceSize, GLuint irrArray, int irrSize, GLuint preArray,
+                            int preSize, int preMips, int probe, float blend) {
+    glBindFramebuffer(GL_FRAMEBUFFER, m_fbo);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    if (blend < 0.999f) {
+        glEnable(GL_BLEND);
+        glBlendColor(0.0f, 0.0f, 0.0f, blend);
+        glBlendFunc(GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA);
+    } else {
+        glDisable(GL_BLEND);
+    }
+    glBindTextureUnit(0, sourceCube);
+    m_irradiance.use();
+    m_irradiance.set("uSourceSize", static_cast<float>(sourceSize));
+    renderCube(m_irradiance, irrArray, irrSize, 0, probe * 6);
+    m_prefilter.use();
+    m_prefilter.set("uSourceSize", static_cast<float>(sourceSize));
+    for (int mip = 0; mip < preMips; ++mip) {
+        int sz = std::max(1, preSize >> mip);
+        m_prefilter.set("uRoughness", static_cast<float>(mip) / static_cast<float>(preMips - 1));
+        renderCube(m_prefilter, preArray, sz, mip, probe * 6);
+    }
+    glDisable(GL_BLEND);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 

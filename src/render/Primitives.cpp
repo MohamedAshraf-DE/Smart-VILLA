@@ -53,6 +53,19 @@ void MeshBuilder::addBox(const glm::vec3& a, const glm::vec3& b, unsigned faces)
                               vec2(a.x, a.z), vec2(b.x, a.z), vec2(b.x, b.z), vec2(a.x, b.z));
 }
 
+void MeshBuilder::offsetUVsSince(size_t firstVertex, const glm::vec2& offset, bool rotate90) {
+    for (size_t i = firstVertex; i < m_vertices.size(); ++i) {
+        Vertex& v = m_vertices[i];
+        if (rotate90) {   // uv' = (v, -u); the tangent frame rotates with it
+            v.uv = glm::vec2(v.uv.y, -v.uv.x);
+            glm::vec3 t = glm::vec3(v.tangent);
+            glm::vec3 b = glm::cross(v.normal, t) * v.tangent.w;
+            v.tangent = glm::vec4(-b, v.tangent.w);
+        }
+        v.uv += offset;
+    }
+}
+
 void MeshBuilder::addBoxTransformed(const glm::mat4& m, const glm::vec3& mn, const glm::vec3& mx, unsigned faces) {
     MeshBuilder tmp;
     tmp.addBox(mn, mx, faces);

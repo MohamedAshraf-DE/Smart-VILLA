@@ -34,6 +34,7 @@ public:
 
     void upload(const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices);
     void draw() const;
+    void drawInstanced(int instances) const;   // one call, N copies (transforms from the instance buffer)
 
     const AABB& bounds() const { return m_bounds; }
     GLsizei indexCount() const { return m_indexCount; }

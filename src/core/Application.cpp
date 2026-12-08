@@ -7,6 +7,7 @@
 #include <chrono>
 #include <cstdio>
 #include <ctime>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <sstream>
@@ -31,16 +32,105 @@ static unsigned char normaliseKey(unsigned char k) {
     if (k >= 'A' && k <= 'Z') k = static_cast<unsigned char>(k + 32);
     return k;
 }
+// ---------------------------------------------------------------------------------
+// Keyboard-layout independence (Win32)
+//
+// FreeGLUT reports a key press as the CHARACTER the active keyboard layout types
+// (WM_CHAR, cast to char) and the release as ToAscii() of the key. With a non-Latin
+// layout both are wrong: on Arabic (101) the W key types U+0635, which the cast
+// truncates to 0x35 = '5' (so W toggled the balcony slider and never walked), and the
+// release then reports a different character, leaving '5' stuck "down".
+//
+// The fix subclasses the FreeGLUT window procedure and corrects the messages before
+// FreeGLUT sees them, so the GLUT keyboard callbacks below stay the single input path:
+//   * letters and digits are dispatched as the Latin character of their virtual-key
+//     code (Windows keeps VK 'A'-'Z' / '0'-'9' at the key label on Latin layouts and at
+//     the US position on other layouts, exactly like Ctrl+S shortcuts); the layout's
+//     own WM_CHAR for that key is dropped;
+//   * any other non-ASCII character is mapped by virtual key or dropped, never truncated;
+//   * each release clears exactly the character its press reported (m_vkKey);
+//   * losing focus releases every key and button (no endless walking after Alt+Tab).
+// ---------------------------------------------------------------------------------
+struct Win32Keyboard {
+    static inline WNDPROC glutProc = nullptr;
+    static inline WPARAM msgVk = 0;          // virtual key of the message being dispatched
+    static inline bool dropChar = false;     // WM_CHAR of a key already dispatched by VK
+
+    static unsigned char latin(WPARAM vk) {
+        if (vk >= 'A' && vk <= 'Z') return static_cast<unsigned char>(vk + 32);
+        if (vk >= '0' && vk <= '9') return static_cast<unsigned char>(vk);
+        switch (vk) {
+            case VK_OEM_3: return '`';
+            case VK_OEM_PLUS: return '=';
+            case VK_OEM_MINUS: return '-';
+            default: return 0;
+        }
+    }
+    static LRESULT CALLBACK proc(HWND h, UINT msg, WPARAM w, LPARAM l) {
+        switch (msg) {
+            case WM_KEYDOWN: case WM_SYSKEYDOWN:
+                msgVk = w;
+                if (static bool first = true; first) {
+                    first = false;
+                    LOG_INFO("keyboard: first key press with layout %04x",
+                             static_cast<unsigned>(reinterpret_cast<uintptr_t>(GetKeyboardLayout(0)) & 0xFFFF));
+                }
+                dropChar = (w >= 'A' && w <= 'Z') || (w >= '0' && w <= '9');
+                if (dropChar) CallWindowProcW(glutProc, h, WM_CHAR, latin(w), l);   // FreeGLUT -> sKeyDown
+                break;
+            case WM_CHAR: case WM_SYSCHAR:
+                if (dropChar) {
+                    static bool logged = false;
+                    if (!logged && w >= 0x80) { logged = true; LOG_INFO("keyboard: layout typed U+%04X, read as '%c'", static_cast<unsigned>(w), static_cast<char>(latin(msgVk))); }
+                    return 0;
+                }
+                if (w >= 0x80) {
+                    unsigned char c = latin(msgVk);
+                    static bool logged = false;
+                    if (!logged) { logged = true; LOG_INFO("keyboard: layout typed U+%04X, read as '%c'", static_cast<unsigned>(w), c ? c : '?'); }
+                    if (!c) return 0;
+                    w = c;
+                }
+                break;
+            case WM_KEYUP: case WM_SYSKEYUP:
+                msgVk = w;
+                break;
+            case WM_KILLFOCUS:
+                if (g_app) g_app->releaseAllInput();
+                break;
+            default: break;
+        }
+        return CallWindowProcW(glutProc, h, msg, w, l);
+    }
+    static void install() {
+        HWND hwnd = WindowFromDC(wglGetCurrentDC());   // the FreeGLUT window owning the GL context
+        if (!hwnd) { LOG_WARN("keyboard: window handle not found, layout translation disabled"); return; }
+        glutProc = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&proc)));
+        HKL layout = GetKeyboardLayout(0);
+        LOG_INFO("keyboard: layout %04x, keys read by virtual-key code (layout independent)",
+                 static_cast<unsigned>(reinterpret_cast<uintptr_t>(layout) & 0xFFFF));
+    }
+};
+
 void Application::sKeyDown(unsigned char k, int, int) {
     if (!g_app) return;
     k = normaliseKey(k);
+    if (Win32Keyboard::msgVk < 256) g_app->m_vkKey[Win32Keyboard::msgVk] = k;
     bool wasDown = g_app->m_in.keyDown[k];
     g_app->m_in.keyDown[k] = true;
     if (!wasDown) g_app->onKey(k);
 }
 void Application::sKeyUp(unsigned char k, int, int) {
     if (!g_app) return;
-    g_app->m_in.keyDown[normaliseKey(k)] = false;
+    k = normaliseKey(k);
+    WPARAM vk = Win32Keyboard::msgVk;
+    if (vk < 256 && g_app->m_vkKey[vk]) { k = g_app->m_vkKey[vk]; g_app->m_vkKey[vk] = 0; }
+    g_app->m_in.keyDown[k] = false;
+}
+void Application::releaseAllInput() {
+    m_in = Input{};
+    std::fill(std::begin(m_vkKey), std::end(m_vkKey), static_cast<unsigned char>(0));
+    if (m_mouseCaptured) { m_mouseCaptured = false; glutSetCursor(GLUT_CURSOR_INHERIT); }
 }
 void Application::sSpecialDown(int k, int, int) {
     if (!g_app || k < 0 || k >= 512) return;
@@ -58,7 +148,10 @@ void Application::sMouse(int button, int state, int x, int y) {
     if (b >= 0) g_app->m_in.mouseDown[b] = state == GLUT_DOWN;
     if (button == 3 && state == GLUT_DOWN) g_app->m_in.wheel += 1.0f;   // wheel on some GLUT builds
     if (button == 4 && state == GLUT_DOWN) g_app->m_in.wheel -= 1.0f;
-    if (b == 0 && state == GLUT_DOWN && g_app->m_camera.mode() == Camera::Mode::FirstPerson && g_app->m_hover >= 0)
+    // Left button: drag to look, click (no drag) to use the door/slider under the crosshair.
+    if (b == 0 && state == GLUT_DOWN) { g_app->m_pressX = x; g_app->m_pressY = y; g_app->m_leftDragged = false; }
+    if (b == 0 && state == GLUT_UP && !g_app->m_leftDragged && g_app->m_camera.mode() == Camera::Mode::FirstPerson &&
+        g_app->m_hover >= 0)
         g_app->interact();
     g_app->m_lastMouseX = x; g_app->m_lastMouseY = y; g_app->m_haveMouse = true;
 }
@@ -85,10 +178,11 @@ int Application::run(int argc, char** argv) {
     glutInitWindowSize(m_opt.width, m_opt.height);
     int sw = glutGet(GLUT_SCREEN_WIDTH), sh = glutGet(GLUT_SCREEN_HEIGHT);
     glutInitWindowPosition(std::max(0, (sw - m_opt.width) / 2), std::max(0, (sh - m_opt.height) / 2 - 20));
-    glutCreateWindow("Smart Villa - OpenGL living room prototype");
+    glutCreateWindow("Smart Villa - OpenGL");
     if (m_opt.fullscreen) glutFullScreen();
 
     if (!initGL()) return 1;
+    Win32Keyboard::install();
     m_winW = glutGet(GLUT_WINDOW_WIDTH);
     m_winH = glutGet(GLUT_WINDOW_HEIGHT);
 
@@ -109,11 +203,14 @@ int Application::run(int argc, char** argv) {
     m_renderer = std::make_unique<Renderer>();
     if (!m_renderer->init(m_winW, m_winH)) { LOG_ERROR("renderer init failed"); return 1; }
     m_overlay = std::make_unique<TextOverlay>();
-    if (!m_overlay->init(std::max(16.0f, m_winH / 52.0f))) LOG_WARN("overlay unavailable");
+    if (!m_overlay->init(std::max(17.0f, m_winH / 46.0f))) LOG_WARN("overlay unavailable");
     if (!initScene()) return 1;
 
+    if (m_opt.quality >= 0) applyQualityPreset(m_renderer->settings, static_cast<QualityPreset>(std::clamp(m_opt.quality, 0, 3)));
     setVSync(m_opt.benchmarkSeconds > 0.0 ? false : m_opt.vsync);
     if (m_opt.capture) buildCaptureScript();
+    // Interactive sessions open with the controls panel (H / F1 hides it); automated runs never show it.
+    m_showHelp = !m_opt.capture && m_opt.benchmarkSeconds <= 0.0 && m_opt.recordDir.empty();
     m_startupSeconds = startup.elapsed();
     LOG_INFO("startup (window + GL + assets + IBL) took %.2f s", m_startupSeconds);
     m_clock.tick();
@@ -146,9 +243,9 @@ bool Application::initGL() {
 }
 
 bool Application::initScene() {
-    if (!m_room.build(m_scene, m_animator, m_renderer->textures())) return false;
+    if (!m_villa.build(m_scene, m_animator, m_renderer->textures())) return false;
+    m_villa.setPhase(m_scene, DayPhase::Day, 0.0f);
     if (!m_renderer->loadEnvironment(m_scene)) return false;
-    m_room.applyTimeOfDay(m_scene, m_timeOfDay);
     for (LightGroup& g : m_scene.groups) g.level = g.on ? 1.0f : 0.0f;
     const CameraBookmark& b = m_scene.bookmarks[0];
     m_camera.setPose(b.position, b.yawDeg, b.pitchDeg);
@@ -186,10 +283,10 @@ void Application::onMouseMove(int x, int y) {
         glutWarpPointer(cx, cy);
         return;
     }
-    if (m_haveMouse && (m_in.mouseDown[0] || m_in.mouseDown[2])) {
-        bool look = m_camera.mode() == Camera::Mode::Orbit || m_in.mouseDown[2];
-        if (look) m_in.mouseDelta += glm::vec2(x - m_lastMouseX, y - m_lastMouseY);
-    }
+    // Any held button looks around (first person) or orbits/pans (orbit mode).
+    if (m_in.mouseDown[0] && std::abs(x - m_pressX) + std::abs(y - m_pressY) > 4) m_leftDragged = true;
+    if (m_haveMouse && (m_in.mouseDown[0] || m_in.mouseDown[2]))
+        m_in.mouseDelta += glm::vec2(x - m_lastMouseX, y - m_lastMouseY);
     m_lastMouseX = x; m_lastMouseY = y; m_haveMouse = true;
     m_in.mousePos = glm::vec2(x, y);
 }
@@ -202,16 +299,43 @@ void Application::toast(const std::string& msg) {
 
 void Application::interact() {
     if (m_hover < 0) return;
-    Interactive& it = m_animator.items()[m_hover];
-    if (it.key == "curtainL" || it.key == "curtainR") {
-        bool open = !it.open();
-        m_animator.set("curtainL", open);
-        m_animator.set("curtainR", open);
-        toast(open ? "Curtains: opening" : "Curtains: closing");
-        return;
-    }
-    m_animator.toggle(it.key);
-    toast(it.name + (it.open() ? ": opening" : ": closing"));
+    toggleInteractive(m_animator.items()[m_hover].key);
+}
+
+// Paired elements move together (both curtains, both dining sliders).
+void Application::toggleInteractive(const std::string& key) {
+    auto pair = [&](const char* a, const char* b, const char* label) {
+        Interactive* it = m_animator.find(a);
+        if (!it) return;
+        bool open = !it->open();
+        m_animator.set(a, open);
+        m_animator.set(b, open);
+        toast(std::string(label) + (open ? ": opening" : ": closing"));
+    };
+    if (key == "curtainL" || key == "curtainR") { pair("curtainL", "curtainR", "Bedroom curtains"); return; }
+    if (key == "diningW" || key == "diningE") { pair("diningW", "diningE", "Dining sliding doors"); return; }
+    Interactive* it = m_animator.find(key);
+    if (!it) return;
+    m_animator.toggle(key);
+    toast(it->name + (it->open() ? ": opening" : ": closing"));
+}
+
+// Cinematic walkthrough: opens the doors on the path first (entrance, dining sliders,
+// balcony slider) so the camera never passes through closed glass.
+void Application::startTour() {
+    for (const char* k : {"entrance", "diningW", "diningE", "masterSlider", "masterDoor"}) m_animator.set(k, true);
+    m_scene.probesDirty = true;
+    m_camera.startCinematic(m_villa.tourPath(), 5.0f, true);
+}
+
+// Leaves the tour where the camera is: walking on the floor below, or free fly if the
+// camera is high above it (aerial part of the tour), so the view never drops.
+void Application::stopTour(const char* message) {
+    glm::vec3 p = m_camera.position();
+    float ground = m_scene.groundHeight(p.x, p.z, p.y - m_camera.eyeHeight);
+    m_camera.noclip = p.y - ground > 2.6f;
+    m_camera.setMode(Camera::Mode::FirstPerson);
+    toast(message);
 }
 
 void Application::onKey(unsigned char k) {
@@ -224,21 +348,22 @@ void Application::onKey(unsigned char k) {
             break;
         case 'h': m_showHelp = !m_showHelp; break;
         case 'e': interact(); break;
-        case '1': m_animator.toggle("door"); toast("Hallway door"); break;
-        case '2': m_animator.toggle("slider"); toast("Sliding glass door"); break;
-        case '3': {
-            bool open = !m_animator.find("curtainL")->open();
-            m_animator.set("curtainL", open); m_animator.set("curtainR", open);
-            toast(open ? "Curtains: opening" : "Curtains: closing");
+        case '1': toggleInteractive("entrance"); break;
+        case '2': toggleInteractive("diningW"); break;
+        case '3': toggleInteractive("curtainL"); break;
+        case '4': toggleInteractive("garage"); break;
+        case '5': toggleInteractive("masterSlider"); break;
+        case '6': toggleInteractive("masterDoor"); break;
+        case 'l': m_scene.toggleGroup(m_villa.groupInterior); toast(std::string("Interior lights: ") + onoff(m_scene.groups[m_villa.groupInterior].on)); break;
+        case 'o': m_scene.toggleGroup(m_villa.groupExterior); toast(std::string("Exterior lights: ") + onoff(m_scene.groups[m_villa.groupExterior].on)); break;
+        case 'p': m_scene.toggleGroup(m_villa.groupPool); toast(std::string("Pool lights: ") + onoff(m_scene.groups[m_villa.groupPool].on)); break;
+        case 'f': m_scene.toggleGroup(m_villa.groupFireplace); toast(std::string("Fireplace: ") + onoff(m_scene.groups[m_villa.groupFireplace].on)); break;
+        case 'k': {
+            DayPhase next = static_cast<DayPhase>((static_cast<int>(m_villa.phase()) + 1) % static_cast<int>(DayPhase::Count));
+            m_villa.setPhase(m_scene, next, 4.0f);
+            toast(std::string("Time of day: ") + dayPhaseName(next));
             break;
         }
-        case 'l': m_scene.toggleGroup(m_room.groupInterior); toast(std::string("Interior lights: ") + onoff(m_scene.groups[m_room.groupInterior].on)); break;
-        case 'f': m_scene.toggleGroup(m_room.groupFireplace); toast(std::string("Fireplace: ") + onoff(m_scene.groups[m_room.groupFireplace].on)); break;
-        case 'k':
-            m_timeOfDay = static_cast<TimeOfDay>((static_cast<int>(m_timeOfDay) + 1) % static_cast<int>(TimeOfDay::Count));
-            m_room.applyTimeOfDay(m_scene, m_timeOfDay);
-            toast(std::string("Time of day: ") + timeOfDayName(m_timeOfDay));
-            break;
         case '\t':
             m_camera.setMode(m_camera.mode() == Camera::Mode::Orbit ? Camera::Mode::FirstPerson : Camera::Mode::Orbit);
             toast(std::string("Camera: ") + m_camera.modeName());
@@ -249,19 +374,36 @@ void Application::onKey(unsigned char k) {
             glutSetCursor(m_mouseCaptured ? GLUT_CURSOR_NONE : GLUT_CURSOR_INHERIT);
             if (m_mouseCaptured) glutWarpPointer(m_winW / 2, m_winH / 2);
             break;
-        case 'v':
+        case 'v': {
             m_bookmark = (m_bookmark + 1) % static_cast<int>(m_scene.bookmarks.size());
-            m_camera.flyTo(m_scene.bookmarks[m_bookmark]);
-            toast("View: " + m_scene.bookmarks[m_bookmark].name);
+            const CameraBookmark& b = m_scene.bookmarks[m_bookmark];
+            // high viewpoints (aerial) switch to free fly, so walking does not drop the camera
+            float ground = m_scene.groundHeight(b.position.x, b.position.z, b.position.y - m_camera.eyeHeight);
+            m_camera.noclip = b.position.y - ground > 2.6f;
+            m_camera.flyTo(b);
+            toast("View: " + b.name);
             break;
+        }
         case 'b':
-            if (m_camera.cinematicActive()) { m_camera.setMode(Camera::Mode::FirstPerson); toast("Cinematic tour: off"); }
-            else { m_camera.startCinematic(m_scene.bookmarks, 7.0f, true); toast("Cinematic tour: on (B to stop)"); }
+            if (m_camera.cinematicActive()) stopTour("Cinematic tour: off");
+            else { startTour(); toast("Cinematic walkthrough: on (B, WASD or mouse to take over)"); }
+            break;
+        case '`':   // developer mode: debug visualisations (never active by accident)
+            m_developerMode = !m_developerMode;
+            if (!m_developerMode) s.debugView = DebugView::None;
+            toast(std::string("Developer mode: ") + onoff(m_developerMode));
             break;
         case 'g':
+            if (!m_developerMode) { toast("Debug views need developer mode (` key)"); break; }
             s.debugView = static_cast<DebugView>((static_cast<int>(s.debugView) + 1) % static_cast<int>(DebugView::Count));
             toast(std::string("Debug view: ") + debugViewName(s.debugView));
             break;
+        case 'q': {
+            QualityPreset q = static_cast<QualityPreset>((static_cast<int>(s.quality) + 1) % 4);
+            applyQualityPreset(s, q);
+            toast(std::string("Quality: ") + qualityName(q));
+            break;
+        }
         case 'x': s.autoExposure = !s.autoExposure; if (!s.autoExposure) s.manualExposure = m_renderer->currentExposure(); toast(std::string("Auto exposure: ") + onoff(s.autoExposure)); break;
         case '=': case '+': s.exposureEV += 0.25f; toast("Exposure compensation " + std::to_string(s.exposureEV).substr(0, 5) + " EV"); break;
         case '-': s.exposureEV -= 0.25f; toast("Exposure compensation " + std::to_string(s.exposureEV).substr(0, 5) + " EV"); break;
@@ -297,6 +439,8 @@ void Application::onSpecial(int k) {
             std::strftime(name, sizeof(name), "shot_%Y%m%d_%H%M%S.png", std::localtime(&t));
             m_renderer->saveScreenshot(paths::output("screenshots") + name);
             toast(std::string("Screenshot saved: screenshots/") + name);
+            glm::vec3 p = m_camera.position(), f = m_camera.forward();
+            LOG_INFO("camera %s at (%.2f, %.2f, %.2f) looking (%.2f, %.2f, %.2f)", m_camera.modeName(), p.x, p.y, p.z, f.x, f.y, f.z);
             break;
         }
         default: break;
@@ -311,8 +455,16 @@ void Application::update(float dt) {
     m_in.ctrl = m_in.specialDown[GLUT_KEY_CTRL_L] || m_in.specialDown[GLUT_KEY_CTRL_R];
     m_in.alt = m_in.specialDown[GLUT_KEY_ALT_L] || m_in.specialDown[GLUT_KEY_ALT_R];
 
-    m_camera.update(m_in, dt, m_scene.colliders);
+    // Manual input always wins: moving or looking during the cinematic tour hands control back.
+    if (m_camera.cinematicActive() && m_opt.recordDir.empty() && m_opt.benchmarkSeconds <= 0.0 && !m_opt.capture) {
+        bool move = false;
+        for (char c : {'w', 'a', 's', 'd', ' ', 'c'}) move |= m_in.key(c);
+        for (int k : {GLUT_KEY_LEFT, GLUT_KEY_RIGHT, GLUT_KEY_UP, GLUT_KEY_DOWN}) move |= m_in.specialDown[k];
+        if (move || glm::dot(m_in.mouseDelta, m_in.mouseDelta) > 4.0f) stopTour("Cinematic tour stopped: manual control");
+    }
+    m_camera.update(m_in, dt, m_scene);
     m_animator.update(dt, m_scene);
+    m_villa.update(m_scene, dt);
     m_scene.update(dt);
 
     // what interactive object is the camera looking at? (ray from the eye, 3.5 m reach)
@@ -325,12 +477,19 @@ void Application::frame() {
     double dt = m_clock.tick();
     dt = std::min(dt, 0.1);   // avoid huge steps after a stall (window drag, breakpoint)
     if (m_opt.capture || m_opt.benchmarkSeconds > 0.0) dt = m_opt.capture ? 1.0 / 60.0 : dt;
+    if (!m_opt.recordDir.empty()) dt = 1.0 / 30.0;   // offline video: fixed 30 fps time step
     m_time += dt;
+    if (!m_opt.recordDir.empty()) stepRecording();
 
     if (m_opt.benchmarkSeconds > 0.0) stepBenchmark(dt);
     update(static_cast<float>(dt));
 
     m_renderer->render(m_scene, m_camera, static_cast<float>(dt), static_cast<float>(m_time));
+    if (m_recordFrame >= 0) {
+        char name[32];
+        std::snprintf(name, sizeof(name), "f%05d.jpg", m_recordFrame++);
+        m_renderer->saveScreenshot(m_opt.recordDir + "/" + name);
+    }
     {
         GpuScope s(m_renderer->gpuProfiler(), "Overlay");
         m_renderer->beginOverlay();
@@ -366,7 +525,15 @@ void Application::drawOverlay() {
     o.begin(static_cast<int>(W), static_cast<int>(Hh));
 
     // minimal hint, bottom-left
-    if (!m_showHelp) o.text(pad, Hh - lh - pad, "H  controls", dim);
+    if (!m_showHelp) o.text(pad, Hh - lh - pad, std::string("H  controls      ") + m_camera.modeName(), dim);
+
+    // A debug visualisation is never mistaken for the final image: it is always labelled.
+    if (m_renderer->settings.debugView != DebugView::None) {
+        std::string msg = std::string("DEBUG VIEW: ") + debugViewName(m_renderer->settings.debugView) + "   (G next, ` exit developer mode)";
+        float w = o.measure(msg) + 2 * pad;
+        o.rect(pad, pad, w, lh + pad, glm::vec4(0.55f, 0.08f, 0.04f, 0.85f));
+        o.text(pad * 2, pad * 1.5f, msg, glm::vec4(1.0f, 0.92f, 0.85f, 1.0f));
+    }
 
     // crosshair while mouse-look is captured
     if (m_mouseCaptured) o.rect(W * 0.5f - 2, Hh * 0.5f - 2, 4, 4, glm::vec4(1, 1, 1, 0.6f));
@@ -391,29 +558,59 @@ void Application::drawOverlay() {
     }
 
     if (m_showHelp) {
-        static const char* lines[][2] = {
-            {"W A S D", "walk   (Shift run, Ctrl slow)"}, {"Right mouse drag", "look around"},
-            {"M", "capture mouse for mouse-look"}, {"Tab", "first person / orbit camera"},
-            {"N", "free fly (Space up, C down)"}, {"V / B", "next viewpoint / cinematic tour"},
-            {"E or click", "use door, sliding door, curtains"}, {"1  2  3", "door / sliding glass / curtains"},
-            {"L / F", "interior lights / fireplace"}, {"K", "time of day: day, blue hour, night"},
-            {"F2", "performance statistics"}, {"F3 F4 F5", "shadows / SSAO / image-based light"},
-            {"F6 F7 F8", "interior probes / bloom / normal maps"}, {"F9 F10", "tone mapper / MSAA"},
-            {"G", "debug views"}, {"X  + -", "auto exposure / exposure compensation"},
-            {"R  F12", "reload shaders / screenshot"}, {"F11  Esc", "fullscreen / quit"}};
-        const int n = sizeof(lines) / sizeof(lines[0]);
-        float colW = 0;
-        for (auto& l : lines) colW = std::max(colW, o.measure(l[0]));
-        float w = colW + lh * 1.2f + o.measure("e or click  use door, sliding door, curtains") + 2 * pad;
-        float h = (n + 1.6f) * lh + 2 * pad;
-        float x = pad * 2, y = Hh - h - pad * 2;
-        o.rect(x, y, w, h, panel);
-        o.text(x + pad, y + pad, "Smart Villa  -  living room prototype", accent);
-        for (int i = 0; i < n; ++i) {
-            float ly = y + pad + (i + 1.4f) * lh;
-            o.text(x + pad, ly, lines[i][0], accent);
-            o.text(x + pad + colW + lh * 1.2f, ly, lines[i][1], text);
-        }
+        // Controls panel: two columns of grouped bindings. Keys are listed by their Latin
+        // label; they work on any keyboard layout (see Win32Keyboard).
+        struct Row { const char* key; const char* what; };
+        struct Group { const char* title; std::vector<Row> rows; };
+        static const std::vector<Group> left = {
+            {"MOVE", {{"W A S D", "walk"}, {"Shift / Ctrl", "run / slow"}, {"N", "free fly on/off (no collision)"},
+                      {"Space / C", "fly up / down (free fly, orbit)"}}},
+            {"LOOK", {{"Mouse drag", "look around (left or right button)"}, {"Arrow keys", "look around"},
+                      {"M", "mouse-look without dragging (Esc frees)"}, {"Tab", "orbit camera (wheel zooms)"}}},
+            {"USE", {{"E or click", "door / slider / garage / curtains ahead"}, {"1 2 3", "entrance / dining sliders / curtains"},
+                     {"4 5 6", "garage / balcony slider / bedroom door"}}},
+            {"VIEWS", {{"V", "next viewpoint (12 rooms and views)"}, {"B", "cinematic tour (move to take over)"}}}};
+        static const std::vector<Group> right = {
+            {"LIGHT & TIME", {{"K", "afternoon > sunset > blue hour > night"}, {"L / O", "interior / exterior lights"},
+                              {"P / F", "pool lights / fireplace"}, {"X  + -", "auto exposure / exposure EV"}}},
+            {"RENDERING", {{"Q", "quality preset"}, {"F2", "performance statistics"}, {"F3 F4", "shadows / SSAO"},
+                           {"F5 F6", "image light / interior probes"}, {"F7 F8", "bloom / normal maps"},
+                           {"F9 F10", "tone mapper / MSAA"}, {"` then G", "developer debug views"}}},
+            {"APP", {{"H or F1", "show / hide this panel"}, {"F11", "fullscreen"}, {"F12", "screenshot"},
+                     {"R", "reload shaders"}, {"Esc", "quit"}}}};
+        const float gap = lh * 0.8f, colGap = lh * 2.0f, groupGap = lh * 0.35f, rowH = lh * 0.92f;
+        auto measureCol = [&](const std::vector<Group>& col, float& keyW, float& textW) {
+            float hgt = -groupGap;
+            for (const Group& g : col) {
+                hgt += (g.rows.size() + 1) * rowH + groupGap;
+                for (const Row& r : g.rows) { keyW = std::max(keyW, o.measure(r.key)); textW = std::max(textW, o.measure(r.what)); }
+            }
+            return hgt;
+        };
+        float k1 = 0, t1 = 0, k2 = 0, t2 = 0;
+        const float h1 = measureCol(left, k1, t1), h2 = measureCol(right, k2, t2);
+        const float col1W = k1 + gap + t1, col2W = k2 + gap + t2;
+        const float w = std::max(col1W + colGap + col2W, o.measure("SMART VILLA  CONTROLS        camera: First person        H hides")) + 2 * pad;
+        const float h = lh * 1.5f + std::max(h1, h2) + pad * 1.6f;
+        const float x = pad * 2, y = std::max(pad, Hh - h - pad * 2);
+        o.rect(x, y, w, h, glm::vec4(0.015f, 0.015f, 0.02f, 0.78f));
+        std::string title = std::string("SMART VILLA  CONTROLS        camera: ") + m_camera.modeName() + "        H hides";
+        o.text(x + pad, y + pad, title, accent);
+        auto drawCol = [&](const std::vector<Group>& col, float cx, float keyW) {
+            float cy = y + pad + lh * 1.5f;
+            for (const Group& g : col) {
+                o.text(cx, cy, g.title, glm::vec4(0.62f, 0.78f, 0.92f, 1.0f));
+                cy += rowH;
+                for (const Row& r : g.rows) {
+                    o.text(cx, cy, r.key, accent);
+                    o.text(cx + keyW + gap, cy, r.what, text);
+                    cy += rowH;
+                }
+                cy += groupGap;
+            }
+        };
+        drawCol(left, x + pad, k1);
+        drawCol(right, x + pad + col1W + colGap, k2);
     }
 
     if (m_showStats) {
@@ -422,15 +619,17 @@ void Application::drawOverlay() {
         std::vector<std::string> L;
         char b[256];
         snprintf(b, sizeof(b), "%.0f FPS   %.2f ms   (V-Sync %s)", m_shownFps, m_shownMs, m_opt.vsync ? "on" : "off"); L.push_back(b);
-        snprintf(b, sizeof(b), "GPU %.2f ms   %d draws   %.2f M tris   %d culled", m_renderer->gpuProfiler().totalMs(),
-                 st.drawCalls, st.triangles / 1e6, st.culled); L.push_back(b);
+        snprintf(b, sizeof(b), "GPU %.2f ms   %d draws (%d objects)   %.2f M tris   %d culled", m_renderer->gpuProfiler().totalMs(),
+                 st.drawCalls, st.instances, st.triangles / 1e6, st.culled); L.push_back(b);
+        snprintf(b, sizeof(b), "%d lights   %d shadow renders   probe faces %d   quality %s", st.lights, st.shadowRenders,
+                 st.probeFacesThisFrame, qualityName(s.quality)); L.push_back(b);
         for (auto& r : m_renderer->gpuProfiler().results()) {
             snprintf(b, sizeof(b), "   %-16s %6.2f ms", r.name.c_str(), r.ms);
             L.push_back(b);
         }
         snprintf(b, sizeof(b), "RAM %.0f MB   CPU %.0f %%   VRAM %.0f / %.0f MB", m_sysSnap.processRamMB, m_sysSnap.processCpuPercent,
                  m_sysSnap.vramUsedMB, m_sysSnap.vramTotalMB); L.push_back(b);
-        snprintf(b, sizeof(b), "%dx%d   %s   %s", m_renderer->width(), m_renderer->height(), m_camera.modeName(), timeOfDayName(m_timeOfDay)); L.push_back(b);
+        snprintf(b, sizeof(b), "%dx%d   %s   %s", m_renderer->width(), m_renderer->height(), m_camera.modeName(), dayPhaseName(m_villa.phase())); L.push_back(b);
         glm::vec3 p = m_camera.position();
         snprintf(b, sizeof(b), "camera (%.2f, %.2f, %.2f)   probe capture %.1f ms", p.x, p.y, p.z, st.probeCaptureMs); L.push_back(b);
         snprintf(b, sizeof(b), "tone map %s   exposure %+.2f EV %s   view %s", toneMapperName(s.toneMapper), s.exposureEV,
@@ -454,13 +653,14 @@ void Application::resetDefaults() {
     fresh.manualExposure = m_renderer->settings.manualExposure;
     m_renderer->settings = fresh;
     m_captureOverlay = m_showHelp = m_showStats = false;
-    m_animator.set("door", false, true);
-    m_animator.set("slider", false, true);
+    for (Interactive& it : m_animator.items()) m_animator.set(it.key, false, true);
     m_animator.set("curtainL", true, true);
     m_animator.set("curtainR", true, true);
 }
 
 void Application::buildCaptureScript() {
+    m_captureDir = paths::output("screenshots") + "phase3/";
+    std::filesystem::create_directories(m_captureDir);
     auto view = [this](int i) {
         const CameraBookmark& b = m_scene.bookmarks[i];
         m_camera.setMode(Camera::Mode::FirstPerson);
@@ -468,10 +668,10 @@ void Application::buildCaptureScript() {
         m_camera.setPose(b.position, b.yawDeg, b.pitchDeg);
         m_camera.flyTo(b, 0.001f);
     };
-    auto tod = [this](TimeOfDay t) {
-        m_timeOfDay = t;
-        m_room.applyTimeOfDay(m_scene, t);
+    auto tod = [this](DayPhase p) {
+        m_villa.setPhase(m_scene, p, 0.0f);
         for (LightGroup& g : m_scene.groups) g.level = g.on ? 1.0f : 0.0f;
+        m_renderer->requestFullProbeCapture();
     };
     auto lockExposure = [this]() {   // comparisons use the exposure of the reference frame
         m_renderer->settings.autoExposure = false;
@@ -481,49 +681,55 @@ void Application::buildCaptureScript() {
         m_shots.push_back({f, std::move(setup), frames});
     };
     auto RS = [this]() -> RenderSettings& { return m_renderer->settings; };
+    auto shot = [=](const std::string& file, DayPhase p, int v, std::function<void()> extra = {}) {
+        add(file, [=] { resetDefaults(); tod(p); view(v); if (extra) extra(); m_scene.probesDirty = true; m_renderer->resetExposure(); }, 40);
+    };
+    auto slug = [](std::string n) {
+        for (char& ch : n) ch = (ch == ' ' || ch == '&' || ch == ':') ? '_' : static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        std::string o;
+        for (char ch : n) if (!(ch == '_' && !o.empty() && o.back() == '_')) o += ch;
+        return o;
+    };
 
-    // --- final-quality views
-    add("01_hero_day", [=] { resetDefaults(); tod(TimeOfDay::Day); view(0); m_renderer->resetExposure(); }, 30);
-    add("__lock_hero", [=] { m_lockedExposure = m_renderer->currentExposure(); }, 1);
-    add("02_fireplace_day", [=] { resetDefaults(); view(1); m_renderer->resetExposure(); }, 30);
-    add("03_garden_view_day", [=] { resetDefaults(); view(2); m_renderer->resetExposure(); }, 30);
-    add("04_slat_wall_day", [=] { resetDefaults(); view(3); m_renderer->resetExposure(); }, 30);
-    add("05_terrace_exterior_day", [=] { resetDefaults(); view(4); m_renderer->resetExposure(); }, 30);
-    add("06_door_and_slider_open", [=] { resetDefaults(); view(5); m_animator.set("door", true, true); m_animator.set("slider", true, true); m_scene.probesDirty = true; m_renderer->resetExposure(); }, 30);
-    add("07_curtains_closed", [=] { resetDefaults(); view(2); m_animator.set("curtainL", false, true); m_animator.set("curtainR", false, true); m_scene.probesDirty = true; m_renderer->resetExposure(); }, 30);
-    add("08_hero_blue_hour", [=] { resetDefaults(); tod(TimeOfDay::Evening); view(0); m_renderer->resetExposure(); }, 30);
-    add("09_fireplace_blue_hour", [=] { resetDefaults(); view(1); m_renderer->resetExposure(); }, 30);
-    add("10_terrace_blue_hour", [=] { resetDefaults(); view(4); m_renderer->resetExposure(); }, 30);
-    add("12_ui_help_and_stats", [=] { resetDefaults(); tod(TimeOfDay::Day); view(3); m_renderer->resetExposure();
-                                      m_captureOverlay = m_showHelp = m_showStats = true; }, 40);
-    add("11_hero_night", [=] { resetDefaults(); tod(TimeOfDay::Night); view(0); m_renderer->resetExposure(); }, 30);
+    // --- every viewpoint in the afternoon, then the key views at sunset / blue hour / night
+    for (int i = 0; i < static_cast<int>(m_scene.bookmarks.size()); ++i) {
+        char b[16];
+        snprintf(b, sizeof(b), "day_%02d_", i);
+        shot(b + slug(m_scene.bookmarks[i].name), DayPhase::Day, i);
+    }
+    add("__lock_living", [=] { resetDefaults(); tod(DayPhase::Day); view(2); m_renderer->resetExposure(); }, 40);
+    add("__lock_living2", [=] { m_lockedExposure = m_renderer->currentExposure(); }, 1);
+    for (int i : {0, 1, 2, 9, 11}) shot("sunset_" + slug(m_scene.bookmarks[i].name), DayPhase::Sunset, i);
+    for (int i : {0, 2, 6, 10}) shot("bluehour_" + slug(m_scene.bookmarks[i].name), DayPhase::BlueHour, i);
+    for (int i : {0, 1, 2, 3, 5, 7, 10, 11}) shot("night_" + slug(m_scene.bookmarks[i].name), DayPhase::Night, i);
+    shot("int_doors_open", DayPhase::Day, 6, [=] { for (const char* k : {"diningW", "diningE", "entrance"}) m_animator.set(k, true, true); });
+    shot("int_garage_open_night", DayPhase::Night, 10, [=] { m_animator.set("garage", true, true); m_animator.set("entrance", true, true); });
+    shot("int_curtains_closed", DayPhase::Sunset, 7, [=] { m_animator.set("curtainL", false, true); m_animator.set("curtainR", false, true); });
+    add("ui_help_and_stats", [=] { resetDefaults(); tod(DayPhase::Day); view(2); m_renderer->resetExposure();
+                                    m_captureOverlay = m_showHelp = m_showStats = true; }, 40);
 
-    // --- feature comparisons: same view, same (locked) exposure, one feature removed
-    add("c00_reference", [=] { resetDefaults(); tod(TimeOfDay::Day); view(0); lockExposure(); }, 20);
-    add("c01_no_shadows", [=] { resetDefaults(); view(0); lockExposure(); RS().shadows = false; m_scene.probesDirty = true; }, 20);
-    add("c02_no_ibl_flat_ambient", [=] { resetDefaults(); view(0); lockExposure(); RS().shadows = true; RS().ibl = false; m_scene.probesDirty = true; }, 20);
-    add("c03_no_interior_probes", [=] { resetDefaults(); view(0); lockExposure(); RS().probes = false; }, 20);
-    add("c04_no_ssao", [=] { resetDefaults(); view(0); lockExposure(); RS().ssao = false; }, 20);
-    add("c05_no_normal_maps", [=] { resetDefaults(); view(0); lockExposure(); RS().normalMaps = false; }, 20);
-    add("c06_no_bloom", [=] { resetDefaults(); view(0); lockExposure(); RS().bloom = false; }, 20);
-    add("c07_no_msaa", [=] { resetDefaults(); view(0); lockExposure(); RS().msaa = false; }, 20);
-    add("c08_tonemap_none", [=] { resetDefaults(); view(0); lockExposure(); RS().toneMapper = ToneMapper::None; }, 20);
-    add("c09_tonemap_aces", [=] { resetDefaults(); view(0); lockExposure(); RS().toneMapper = ToneMapper::ACES; }, 20);
-    add("c10_no_specular", [=] { resetDefaults(); view(0); lockExposure(); RS().specular = false; }, 20);
-    add("c11_all_off_baseline", [=] {
-        resetDefaults(); view(0); lockExposure();
-        RS().shadows = RS().ssao = RS().ibl = RS().normalMaps = RS().bloom = RS().msaa = false;
-        RS().toneMapper = ToneMapper::None;
-        m_scene.probesDirty = true;
-    }, 20);
-    // --- debug views (validation of intermediate buffers)
-    add("d01_base_colour", [=] { resetDefaults(); view(0); m_scene.probesDirty = true; RS().debugView = DebugView::Albedo; }, 16);
-    add("d02_normals", [=] { resetDefaults(); view(0); RS().debugView = DebugView::Normals; }, 8);
-    add("d03_roughness", [=] { resetDefaults(); view(0); RS().debugView = DebugView::Roughness; }, 8);
-    add("d04_ambient_occlusion", [=] { resetDefaults(); view(0); RS().debugView = DebugView::AmbientOcclusion; }, 8);
-    add("d05_sun_shadow", [=] { resetDefaults(); view(0); RS().debugView = DebugView::ShadowFactor; }, 8);
-    add("d06_direct_only", [=] { resetDefaults(); view(0); lockExposure(); RS().debugView = DebugView::DirectOnly; }, 8);
-    add("d07_indirect_only", [=] { resetDefaults(); view(0); RS().debugView = DebugView::IndirectOnly; }, 8);
+    // --- feature comparisons: living room, same (locked) exposure, one feature removed
+    add("c00_reference", [=] { resetDefaults(); tod(DayPhase::Day); view(2); lockExposure(); }, 40);
+    add("c01_no_shadows", [=] { resetDefaults(); view(2); lockExposure(); RS().shadows = false; m_scene.probesDirty = true; }, 30);
+    add("c02_no_ibl", [=] { resetDefaults(); view(2); lockExposure(); RS().ibl = false; m_scene.probesDirty = true; }, 30);
+    add("c03_no_probes", [=] { resetDefaults(); view(2); lockExposure(); RS().probes = false; }, 20);
+    add("c04_no_ssao", [=] { resetDefaults(); view(2); lockExposure(); RS().ssao = false; }, 20);
+    add("c05_no_ssr", [=] { resetDefaults(); view(2); lockExposure(); RS().ssr = false; }, 20);
+    add("c06_no_contact_shadows", [=] { resetDefaults(); view(2); lockExposure(); RS().contactShadows = false; }, 20);
+    add("c07_no_bloom", [=] { resetDefaults(); view(2); lockExposure(); RS().bloom = false; }, 20);
+    add("c08_tonemap_none", [=] { resetDefaults(); view(2); lockExposure(); RS().toneMapper = ToneMapper::None; }, 20);
+    // --- debug views (labelled in the file name; never mistaken for final frames)
+    add("debug_base_colour", [=] { resetDefaults(); view(2); RS().debugView = DebugView::Albedo; }, 12);
+    add("debug_normals", [=] { resetDefaults(); view(2); RS().debugView = DebugView::Normals; }, 8);
+    add("debug_roughness", [=] { resetDefaults(); view(2); RS().debugView = DebugView::Roughness; }, 8);
+    add("debug_ambient_occlusion", [=] { resetDefaults(); view(2); RS().debugView = DebugView::AmbientOcclusion; }, 8);
+    add("debug_light_complexity_night", [=] { resetDefaults(); tod(DayPhase::Night); view(0); RS().debugView = DebugView::LightComplexity; }, 20);
+    if (!m_opt.captureOnly.empty()) {
+        std::vector<Shot> keep;
+        for (Shot& sh : m_shots)
+            if (sh.file.find(m_opt.captureOnly) != std::string::npos || sh.file.rfind("__", 0) == 0) keep.push_back(std::move(sh));
+        m_shots = std::move(keep);
+    }
     add("__done", [=] { writeValidationReport(); glutLeaveMainLoop(); }, 1);
 }
 
@@ -532,7 +738,11 @@ void Application::stepCapture() {
     Shot& s = m_shots[m_shotIndex];
     if (m_shotFrame == 0 && s.setup) s.setup();
     if (++m_shotFrame >= s.frames) {
-        if (s.file.rfind("__", 0) != 0) m_renderer->saveScreenshot(paths::output("screenshots") + s.file + ".png");
+        if (s.file.rfind("__", 0) != 0) {
+            m_renderer->saveScreenshot(m_captureDir + s.file + ".png");
+            LOG_INFO("shot %-40s exposure %.4f  adapted log2 luminance %.2f", s.file.c_str(), m_renderer->currentExposure(),
+                     std::log2(std::max(1e-6f, m_renderer->adaptedLuminance())));
+        }
         m_shotIndex++;
         m_shotFrame = 0;
     }
@@ -548,12 +758,42 @@ void Application::writeValidationReport() {
 }
 
 // ---------------------------------------------------------------------------------
+// Offline walkthrough recording (--record DIR): the cinematic tour at a fixed 30 fps step,
+// every frame saved as JPEG (encoded to MP4 by tools/blender/encode_video.py). The light
+// moves from day to night while the camera leaves the house, showing the smooth phase
+// transitions. 1.5 s of warm-up first (exposure and probes settle), then 16 segments x 5 s.
+// ---------------------------------------------------------------------------------
+void Application::stepRecording() {
+    m_recordTime += 1.0 / 30.0;
+    const double warmup = 1.5, length = 80.0;
+    if (m_recordFrame < 0 && m_recordTime >= warmup) {
+        std::filesystem::create_directories(m_opt.recordDir);
+        startTour();
+        m_recordFrame = 0;
+    }
+    const double t = m_recordTime - warmup;
+    struct Cue { double at; DayPhase phase; float seconds; };
+    for (const Cue& c : {Cue{44.0, DayPhase::Sunset, 6.0f}, Cue{60.0, DayPhase::BlueHour, 6.0f}, Cue{70.0, DayPhase::Night, 5.0f}})
+        if (t >= c.at && t - 1.0 / 30.0 < c.at) m_villa.setPhase(m_scene, c.phase, c.seconds);
+    if (t >= length) {
+        LOG_INFO("recorded %d frames to %s", m_recordFrame, m_opt.recordDir.c_str());
+        glutLeaveMainLoop();
+    }
+}
+
+// ---------------------------------------------------------------------------------
 // Benchmark: cinematic path, V-Sync off, statistics written as JSON + CSV
 // ---------------------------------------------------------------------------------
 void Application::stepBenchmark(double dt) {
     const double warmup = 3.0;
     if (m_benchTime == 0.0) {
-        m_camera.startCinematic(m_scene.bookmarks, 6.0f, true);
+        if (m_opt.benchmarkView >= 0 && m_opt.benchmarkView < static_cast<int>(m_scene.bookmarks.size())) {
+            const CameraBookmark& b = m_scene.bookmarks[static_cast<size_t>(m_opt.benchmarkView)];
+            m_camera.noclip = true;           // fixed view: profile one composition
+            m_camera.flyTo(b, 0.05f);
+        } else {
+            startTour();
+        }
         m_sys.sample();
     }
     m_benchTime += dt;
@@ -594,6 +834,7 @@ void Application::writeBenchmark() {
     j << "{\n";
     j << "  \"resolution\": [" << m_renderer->width() << ", " << m_renderer->height() << "],\n";
     j << "  \"label\": \"" << m_opt.benchmarkLabel << "\",\n";
+    j << "  \"quality\": \"" << qualityName(m_renderer->settings.quality) << "\",\n";
     j << "  \"vsync\": false,\n";
     j << "  \"gpu\": \"" << reinterpret_cast<const char*>(glGetString(GL_RENDERER)) << "\",\n";
     j << "  \"seconds\": " << m_opt.benchmarkSeconds << ",\n";

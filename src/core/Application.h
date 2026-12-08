@@ -17,7 +17,7 @@
 #include "render/TextOverlay.h"
 #include "scene/Camera.h"
 #include "scene/Scene.h"
-#include "showcase/LivingRoomScene.h"
+#include "showcase/VillaScene.h"
 
 #include <functional>
 #include <memory>
@@ -34,6 +34,10 @@ struct AppOptions {
     bool capture = false;
     double benchmarkSeconds = 0.0;
     std::string benchmarkLabel = "default";
+    std::string captureOnly;
+    int benchmarkView = -1;
+    std::string recordDir;
+    int quality = -1;                 // --quality low|medium|high|ultra (default High)            // --record DIR: offline walkthrough frames (JPEG, 30 fps)           // --view N: benchmark a fixed viewpoint instead of the tour          // --only <text>: capture just the shots whose name contains it
 };
 
 class Application {
@@ -54,6 +58,7 @@ private:
     static void sMotion(int x, int y);
     static void sWheel(int wheel, int dir, int x, int y);
     static void sClose();
+    friend struct Win32Keyboard;   // keyboard-layout independent key messages (Application.cpp)
 
     bool initGL();
     bool initScene();
@@ -66,6 +71,11 @@ private:
     void toast(const std::string& msg);
     void setVSync(bool on);
     void interact();
+    void toggleInteractive(const std::string& key);
+    void startTour();
+    void stopTour(const char* message);
+    void releaseAllInput();        // focus lost: nothing may stay held
+    void stepRecording();
     void shutdown();
 
     // capture / benchmark
@@ -94,15 +104,18 @@ private:
     Scene m_scene;
     Animator m_animator;
     Camera m_camera;
-    LivingRoomScene m_room;
-    TimeOfDay m_timeOfDay = TimeOfDay::Day;
+    VillaScene m_villa;
     int m_bookmark = 0;
 
     // UI state
     bool m_showHelp = false, m_showStats = false, m_mouseCaptured = false;
+    bool m_developerMode = false;
     std::string m_toast;
     double m_toastTime = -10.0;
     int m_lastMouseX = 0, m_lastMouseY = 0;
+    int m_pressX = 0, m_pressY = 0;   // where the left button went down (click vs drag)
+    bool m_leftDragged = false;
+    unsigned char m_vkKey[256] = {};  // character each held virtual key was reported as
     bool m_haveMouse = false;
     int m_hover = -1;
     int m_winW = 0, m_winH = 0;
@@ -121,6 +134,9 @@ private:
     int m_shotFrame = 0;
     float m_lockedExposure = 1.0f;
     bool m_captureOverlay = false;   // show the UI in this capture shot
+    std::string m_captureDir;
+    int m_recordFrame = -1;
+    double m_recordTime = 0.0;
 
     // benchmark
     double m_benchTime = 0.0;

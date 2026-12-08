@@ -87,6 +87,22 @@ MaterialPtr convertMaterial(LoadContext& ctx, const aiMaterial* m) {
     if (m->Get(AI_MATKEY_EMISSIVE_INTENSITY, emi) == AI_SUCCESS) mat->emissiveIntensity = emi;
     mat->emissiveMap = fetchTexture(ctx, m, aiTextureType_EMISSIVE, TexUsage::Color);
 
+    // glTF extensions: clear coat (car paint), sheen (fabric), transmission (glass)
+    float cc = 0.0f, ccr = 0.0f;
+    if (m->Get(AI_MATKEY_CLEARCOAT_FACTOR, cc) == AI_SUCCESS) mat->clearcoat = cc;
+    if (m->Get(AI_MATKEY_CLEARCOAT_ROUGHNESS_FACTOR, ccr) == AI_SUCCESS) mat->clearcoatRoughness = ccr;
+    aiColor3D sheen(0, 0, 0);
+    float sheenR = 0.0f;
+    if (m->Get(AI_MATKEY_SHEEN_COLOR_FACTOR, sheen) == AI_SUCCESS) mat->sheenColor = glm::vec3(sheen.r, sheen.g, sheen.b);
+    if (m->Get(AI_MATKEY_SHEEN_ROUGHNESS_FACTOR, sheenR) == AI_SUCCESS) mat->sheenRoughness = std::max(sheenR, 0.05f);
+    if (glm::length(mat->sheenColor) < 1e-4f) mat->sheenRoughness = 0.0f;
+    float transmission = 0.0f;
+    if (m->Get(AI_MATKEY_TRANSMISSION_FACTOR, transmission) == AI_SUCCESS && transmission > 0.0f) {
+        mat->alphaMode = AlphaMode::Glass;
+        mat->transmission = transmission;
+        mat->castShadow = false;
+    }
+
     aiString alphaMode;
     if (m->Get(AI_MATKEY_GLTF_ALPHAMODE, alphaMode) == AI_SUCCESS) {
         std::string a = alphaMode.C_Str();

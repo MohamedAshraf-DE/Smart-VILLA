@@ -19,7 +19,7 @@
 namespace sv {
 
 enum class AlphaMode { Opaque = 0, Mask = 1, Glass = 2, Additive = 3 };
-enum class ShadingModel { Standard = 0, Foliage = 1, Flame = 2, Screen = 3 };
+enum class ShadingModel { Standard = 0, Foliage = 1, Flame = 2, Screen = 3, Water = 4 };
 
 struct Material {
     std::string name;
@@ -50,6 +50,23 @@ struct Material {
     ShadingModel shading = ShadingModel::Standard;
     float        transmission = 0.0f;      // glass: fraction of light passing through
     bool         castShadow = true;
+    bool         alphaToCoverage = true;   // Mask materials: MSAA coverage from alpha (smooth leaf edges)
+
+    // Extra lobes (glTF KHR_materials_clearcoat / KHR_materials_sheen)
+    float     clearcoat = 0.0f;            // clear lacquer layer strength (car paint, piano lacquer)
+    float     clearcoatRoughness = 0.03f;
+    glm::vec3 sheenColor{0.0f};            // velvet / fabric rim sheen
+    float     sheenRoughness = 0.0f;       // 0 = no sheen
+
+    // Vegetation wind (vertex animation): x sway at the top (m), y leaf flutter (m),
+    // z plant height (m), w phase variation
+    glm::vec4 wind{0.0f};
+    // Pool: water surface height for underwater caustics on this material (y, m)
+    float     waterLevel = -1e9f;
+    float     caustics = 0.0f;
+    // Water surface (ShadingModel::Water): absorption per metre and scattering colour
+    glm::vec3 waterAbsorption{0.45f, 0.11f, 0.075f};
+    glm::vec3 waterScatter{0.02f, 0.11f, 0.13f};
 };
 
 using MaterialPtr = std::shared_ptr<Material>;

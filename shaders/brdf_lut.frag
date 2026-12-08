@@ -27,7 +27,7 @@ void main() {
         if (NdotL > 0.0) {
             // pdf = D * NdotH / (4 VdotH)  ->  weight = V * 4 * NdotL * VdotH / NdotH
             float Gv = V_SmithGGXCorrelated(NdotV, NdotL, a) * 4.0 * NdotL * VdotH / max(NdotH, 1e-4);
-            float Fc = pow(1.0 - VdotH, 5.0);
+            float Fc = pow(max(1.0 - VdotH, 0.0), 5.0);
             A += (1.0 - Fc) * Gv;
             B += Fc * Gv;
         }

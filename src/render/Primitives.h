@@ -43,6 +43,10 @@ public:
                            float foldDepth, float foldWidth, int segmentsPerFold);
 
     void transformAll(const glm::mat4& m);   // applies m to everything added so far
+    // Shift / rotate the UVs of the vertices added since 'firstVertex' (per-tile texture variation:
+    // every stone tile shows a different part of the scan, like real cut slabs).
+    void offsetUVsSince(size_t firstVertex, const glm::vec2& offset, bool rotate90 = false);
+    size_t vertexCount() const { return m_vertices.size(); }
     void append(const MeshBuilder& other);
     bool empty() const { return m_indices.empty(); }
 

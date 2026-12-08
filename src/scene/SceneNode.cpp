@@ -42,6 +42,8 @@ std::unique_ptr<SceneNode> SceneNode::clone() const {
     auto n = std::make_unique<SceneNode>(m_name);
     n->transform = transform;
     n->visible = visible;
+    n->lodMin = lodMin;
+    n->lodMax = lodMax;
     n->m_draws = m_draws;
     for (auto& c : m_children) n->addChild(c->clone());
     return n;

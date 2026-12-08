@@ -85,8 +85,29 @@ bool Shader::load(const std::string& name, const std::string& vsFile, const std:
     return reload();
 }
 
+bool Shader::loadCompute(const std::string& name, const std::string& csFile, const std::string& defines) {
+    m_name = name; m_vs.clear(); m_fs = csFile; m_defines = defines;
+    return reload();
+}
+
 bool Shader::reload() {
     std::string err;
+    if (m_vs.empty()) {   // compute program
+        GLuint cs = compile(GL_COMPUTE_SHADER, m_fs, err);
+        if (!cs) { LOG_ERROR("compute shader '%s' (%s) failed:\n%s", m_name.c_str(), m_fs.c_str(), err.c_str()); return false; }
+        GLuint prog = glCreateProgram();
+        glAttachShader(prog, cs);
+        glLinkProgram(prog);
+        glDeleteShader(cs);
+        GLint ok = 0;
+        glGetProgramiv(prog, GL_LINK_STATUS, &ok);
+        if (!ok) { LOG_ERROR("link of compute shader '%s' failed", m_name.c_str()); glDeleteProgram(prog); return false; }
+        if (m_program) glDeleteProgram(m_program);
+        m_program = prog;
+        m_locations.clear();
+        m_fastLocations.clear();
+        return true;
+    }
     GLuint vs = compile(GL_VERTEX_SHADER, m_vs, err);
     if (!vs) { LOG_ERROR("vertex shader '%s' (%s) failed:\n%s", m_name.c_str(), m_vs.c_str(), err.c_str()); return false; }
     GLuint fs = compile(GL_FRAGMENT_SHADER, m_fs, err);
@@ -115,13 +136,22 @@ bool Shader::reload() {
     if (m_program) glDeleteProgram(m_program);
     m_program = prog;
     m_locations.clear();
+    m_fastLocations.clear();
     return true;
 }
 
 GLint Shader::loc(const char* uniform) {
+    auto f = m_fastLocations.find(uniform);
+    if (f != m_fastLocations.end()) return f->second;
+    GLint fast = glGetUniformLocation(m_program, uniform);
+    m_fastLocations.emplace(uniform, fast);
+    return fast;
+}
+
+GLint Shader::locByName(const std::string& uniform) {
     auto it = m_locations.find(uniform);
     if (it != m_locations.end()) return it->second;
-    GLint l = glGetUniformLocation(m_program, uniform);
+    GLint l = glGetUniformLocation(m_program, uniform.c_str());
     m_locations.emplace(uniform, l);
     return l;
 }

@@ -1,8 +1,16 @@
-// Forward PBR shading: sun (shadow-mapped, PCSS soft shadows) + local point/spot lights
-// + image-based ambient light from the sky and from captured interior light probes.
+// Forward PBR shading (Cook-Torrance GGX, see common/brdf.glsl):
+//   direct  : sun (2 PCSS cascades + contact shadows) + clustered local lights
+//             (cached spot shadow maps, optional contact shadows)
+//   indirect: sky IBL (two time-of-day skies cross-faded) blended with per-room light
+//             probes; screen-space reflections replace the probe reflection where the
+//             reflected ray hits something visible on screen
+//   special : glass (thin, tinted transmission), water (waves, refraction, absorption,
+//             Fresnel reflection), pool caustics, fabric sheen, clear-coat car paint,
+//             foliage translucency, procedural fireplace flame
 #include "common/frame.glsl"
 #include "common/brdf.glsl"
 #include "common/material.glsl"
+#include "common/lighting.glsl"
 
 in VS_OUT {
     vec3 worldPos;
@@ -11,98 +19,81 @@ in VS_OUT {
     vec2 uv;
 } fs;
 
-layout(binding = 6)  uniform sampler2DShadow uShadowMap;     // hardware depth comparison (PCF)
-layout(binding = 7)  uniform sampler2D       uShadowDepth;   // same texture, raw depth (blocker search)
-layout(binding = 8)  uniform sampler2D       uSSAO;
-layout(binding = 9)  uniform sampler2D       uBrdfLUT;
-layout(binding = 10) uniform samplerCube     uSkyIrradiance;
-layout(binding = 11) uniform samplerCube     uSkyPrefilter;
-layout(binding = 12) uniform samplerCube     uProbe0Irradiance;
-layout(binding = 13) uniform samplerCube     uProbe0Prefilter;
-layout(binding = 14) uniform samplerCube     uProbe1Irradiance;
-layout(binding = 15) uniform samplerCube     uProbe1Prefilter;
-
-layout(location = 0) out vec4 outColor;
+// Dual-source blending (transparent pass, glBlendFunc(ONE, SRC1_COLOR)):
+//   final = outColor + background * outTransmit
+layout(location = 0, index = 0) out vec4 outColor;
+layout(location = 0, index = 1) out vec4 outTransmit;
 
 // ---------------------------------------------------------------------------------
-// Sun shadow: Percentage-Closer Soft Shadows (Fernando 2005).
-//  1. blocker search: average depth of occluders around the receiver
-//  2. penumbra width = (d_receiver - d_blocker) * 2 tan(sun angular radius)
-//     -> shadows are sharp where an object touches the floor and soft far from it
-//  3. PCF: average of hardware depth comparisons over a disc of that width
-// Samples use a Poisson disc rotated per pixel (interleaved gradient noise) to trade
-// banding for fine noise.
+// Local light (point or spot): windowed inverse-square falloff (Karis 2013).
 // ---------------------------------------------------------------------------------
-const vec2 POISSON[16] = vec2[](
-    vec2(-0.94201624, -0.39906216), vec2(0.94558609, -0.76890725), vec2(-0.09418410, -0.92938870),
-    vec2(0.34495938, 0.29387760), vec2(-0.91588581, 0.45771432), vec2(-0.81544232, -0.87912464),
-    vec2(-0.38277543, 0.27676845), vec2(0.97484398, 0.75648379), vec2(0.44323325, -0.97511554),
-    vec2(0.53742981, -0.47373420), vec2(-0.26496911, -0.41893023), vec2(0.79197514, 0.19090188),
-    vec2(-0.24188840, 0.99706507), vec2(-0.81409955, 0.91437590), vec2(0.19984126, 0.78641367),
-    vec2(0.14383161, -0.14100790));
+vec3 shadeLocal(uint i, vec3 P, vec3 N, vec3 Ng, vec3 V, vec3 albedo, float metallic, float a, vec3 F0,
+                float specOn, SurfaceExtra ex, float viewDist, bool foliage) {
+    LocalLight l = uLights[i];
+    vec3 Lv = l.posRange.xyz - P;
+    float d2 = dot(Lv, Lv);
+    float range = l.posRange.w;
+    if (d2 > range * range) return vec3(0.0);
+    float dist = sqrt(d2);
+    vec3 L = Lv / dist;
+    float win = clamp(1.0 - (d2 * d2) / (range * range * range * range), 0.0, 1.0);
+    float atten = win * win / max(d2, 0.01);
+    if (l.dirCosOuter.w > -1.5)
+        atten *= smoothstep(l.dirCosOuter.w, l.params.x, dot(-L, l.dirCosOuter.xyz));
+    if (atten <= 0.0) return vec3(0.0);
+    float vis = 1.0;
+    if (l.params.y > -0.5) vis = spotShadow(int(l.params.y + 0.5), P, Ng, L, dist);
+    if (vis > 0.0 && l.params.z > 0.5 && viewDist < 10.0) vis *= contactShadow(P, Ng, L, min(0.3, dist * 0.5));
+    if (vis <= 0.0) return vec3(0.0);
+    // a physical emitter has a size: widen the lobe so tiny highlights do not alias
+    float aL = clamp(a + l.color.w / (2.0 * dist), a, 1.0);
+    vec3 rad = l.color.rgb * atten * vis;
+    vec3 c = evaluateLightEx(N, V, L, rad, albedo, metallic, aL, F0, specOn, ex);
+    if (foliage) c += albedo * rad * max(dot(-N, L), 0.0) * 0.35 / PI;
+    return c;
+}
 
-float interleavedGradientNoise(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+// Animated caustics on surfaces below the pool's water level: two layers of ridged
+// noise (thin bright lines where light is focused by the waves).
+float caustics(vec2 p, float t) {
+    float c1 = 1.0 - abs(valueNoise(p * 2.3 + vec2(t * 0.35, t * 0.21)) * 2.0 - 1.0);
+    float c2 = 1.0 - abs(valueNoise(p * 2.9 - vec2(t * 0.27, -t * 0.31) + 13.0) * 2.0 - 1.0);
+    return pow(c1, 7.0) + pow(c2, 7.0);
+}
 
-float sunShadow(vec3 P, vec3 Ngeo) {
-    if (uFeatures.x < 0.5) return 1.0;
-    float texel = uShadowParams.x;
-    float NdotL = clamp(dot(Ngeo, uSunDir.xyz), 0.0, 1.0);
-    // normal-offset bias: move the lookup point off the surface, more at grazing angles
-    vec3 offsetP = P + Ngeo * texel * uShadowParams.w * (1.5 - NdotL);
-    vec4 lp = uSunViewProj * vec4(offsetP, 1.0);
-    vec3 sc = lp.xyz / lp.w * 0.5 + 0.5;
-    if (any(lessThan(sc, vec3(0.0))) || any(greaterThan(sc, vec3(1.0)))) return 1.0;
-    float zr = sc.z - 0.0002;
-
-    float ang = interleavedGradientNoise(gl_FragCoord.xy) * 6.2831853;
-    mat2 rot = mat2(cos(ang), sin(ang), -sin(ang), cos(ang));
-    vec2 texelUV = 1.0 / vec2(textureSize(uShadowDepth, 0));
-
-    // 1. blocker search (radius in metres -> texels)
-    float searchTexels = clamp(0.05 / texel, 2.0, 24.0);
-    float blockerSum = 0.0, blockers = 0.0;
-    for (int i = 0; i < 16; ++i) {
-        float d = texture(uShadowDepth, sc.xy + rot * POISSON[i] * searchTexels * texelUV).r;
-        if (d < zr) { blockerSum += d; blockers += 1.0; }
+// Water surface: sum of directional sine waves + fine ripples, analytic gradient.
+vec3 waterNormal(vec2 p, float t) {
+    const vec4 W[4] = vec4[](vec4(0.85, 0.53, 1.10, 0.012), vec4(-0.42, 0.91, 1.73, 0.008),
+                             vec4(0.21, -0.98, 2.61, 0.005), vec4(-0.93, -0.36, 3.90, 0.003));
+    vec2 g = vec2(0.0);
+    for (int i = 0; i < 4; ++i) {
+        vec2 d = W[i].xy;
+        float k = W[i].z * 2.0;
+        float w = sqrt(9.81 * k);            // deep-water dispersion relation
+        g += d * k * W[i].w * cos(dot(d, p) * k - w * t * 0.5);
     }
-    if (blockers < 0.5) return 1.0;
-    float blocker = blockerSum / blockers;
-
-    // 2. penumbra estimate (metres -> texels)
-    float distance = (zr - blocker) * uShadowParams.y;
-    float penumbraTexels = clamp(distance * 2.0 * uShadowParams.z / texel, 1.0, 28.0);
-
-    // 3. filtered comparison
-    float lit = 0.0;
-    for (int i = 0; i < 16; ++i)
-        lit += texture(uShadowMap, vec3(sc.xy + rot * POISSON[i] * penumbraTexels * texelUV, zr));
-    return lit / 16.0;
-}
-
-// ---------------------------------------------------------------------------------
-// Light probes: weight of each interior probe (1 inside its box, fading out over 10 cm)
-// and box-projected reflections (parallax-corrected cube map, Lagarde 2012) so that
-// reflections of the room line up with the actual walls instead of being "at infinity".
-// ---------------------------------------------------------------------------------
-float probeWeight(int i, vec3 P) {
-    vec3 d = max(uProbeMin[i].xyz - P, P - uProbeMax[i].xyz);
-    float outside = max(d.x, max(d.y, d.z));
-    return (1.0 - smoothstep(0.0, 0.1, outside)) * uProbeMin[i].w;
-}
-
-vec3 boxProject(int i, vec3 P, vec3 R) {
-    vec3 rbmax = (uProbeMax[i].xyz - P) / R;
-    vec3 rbmin = (uProbeMin[i].xyz - P) / R;
-    vec3 far = max(rbmax, rbmin);
-    float dist = min(min(far.x, far.y), far.z);
-    return P + R * dist - uProbeCenter[i].xyz;
+    float e = 0.04;
+    vec2 q = p * 3.1 + vec2(t * 0.11, t * 0.07);
+    float n0 = valueNoise(q), nx = valueNoise(q + vec2(e, 0)), nz = valueNoise(q + vec2(0, e));
+    g += vec2(nx - n0, nz - n0) / e * 0.010;
+    return normalize(vec3(-g.x, 1.0, -g.y));
 }
 
 void main() {
     vec2 uv = materialUV(fs.uv);
     vec4 albedoSample = texture(uAlbedoMap, uv);
     vec4 base = albedoSample * uBaseColor;
-    if (uModes.x == 1 && base.a < uAlphaCutoff) discard;
+    outTransmit = vec4(0.0);
+
+    // alpha test (leaves). With MSAA, alpha-to-coverage instead: the alpha becomes the
+    // fraction of covered samples, sharpened to one pixel of transition (smooth, no
+    // shimmering edges when the leaves move).
+    if (uModes.x == 1) {
+        if (uModes.z == 1) {
+            base.a = clamp((base.a - uAlphaCutoff) / max(fwidth(base.a), 1e-4) + 0.5, 0.0, 1.0);
+            if (base.a <= 0.0) discard;
+        } else if (base.a < uAlphaCutoff) discard;
+    }
 
     // ---- procedural flame (fireplace) ------------------------------------------
     if (uChannels.w == SHADING_FLAME) {
@@ -113,12 +104,64 @@ void main() {
         float shape = smoothstep(height, height * 0.35, p.y) * smoothstep(0.0, 0.06, p.x) * smoothstep(1.0, 0.94, p.x);
         vec3 col = mix(vec3(1.0, 0.25, 0.04), vec3(1.0, 0.75, 0.35), smoothstep(0.5, 0.0, p.y)) * shape;
         col += vec3(0.25, 0.35, 1.0) * smoothstep(0.08, 0.0, p.y) * 0.6 * smoothstep(0.0, 0.1, p.x) * smoothstep(1.0, 0.9, p.x);
-        outColor = vec4(col * uEmissive, 0.0);   // alpha 0 -> purely additive with premultiplied blending
+        outColor = vec4(col * uEmissive, 0.0);
+        outTransmit = vec4(1.0);   // purely additive
+        return;
+    }
+
+    vec3 P = fs.worldPos;
+    vec3 V = normalize(uCamPos.xyz - P);
+    float viewDist = length(uCamPos.xyz - P);
+    bool capture = uFeatures2.w > 0.5;
+    float specOn = uFeatures2.y;
+
+    // ---- water surface ------------------------------------------------------------
+    if (uChannels.w == SHADING_WATER) {
+        vec3 N = waterNormal(P.xz, uCamPos.w);
+        if (dot(N, V) < 0.05) N = normalize(N + V * (0.05 - dot(N, V)));
+        float NdotV = max(dot(N, V), 1e-3);
+        float Fw = F_Schlick(NdotV, vec3(0.02)).r;   // water IOR 1.33 -> F0 = 0.02
+        vec3 R = reflect(-V, N);
+        vec3 irr, pre;
+        sampleIndirect(P, R, R, 0.02, irr, pre);
+        vec4 ssr = traceSSR(P, R, 0.02);
+        vec3 refl = mix(pre, ssr.rgb, ssr.a);
+        vec3 upIrr, dummy;
+        sampleIndirect(P, vec3(0.0, 1.0, 0.0), vec3(0.0, 1.0, 0.0), 1.0, upIrr, dummy);
+        vec3 sunSpec = vec3(0.0);
+        if (uSunDir.w > 0.5) {
+            vec3 L = uSunDir.xyz;
+            vec3 H = normalize(V + L);
+            float NdotL = max(dot(N, L), 0.0);
+            float aw = 0.012;
+            sunSpec = D_GGX(max(dot(N, H), 0.0), aw) * V_SmithGGXCorrelated(NdotV, NdotL, aw) * Fw * uSunColor.rgb * NdotL *
+                      sunShadow(P, vec3(0, 1, 0));
+            upIrr += uSunColor.rgb * max(L.y, 0.0) / PI * 0.5;
+        }
+        // refraction: look up the opaque image behind the surface, displaced by the waves,
+        // and attenuate it with the path length through the water (Beer-Lambert)
+        vec3 refr;
+        if (!capture) {
+            vec2 suv = gl_FragCoord.xy * uScreen.zw;
+            float surfDepth = linearizeDepth(gl_FragCoord.z);
+            vec2 ruv = clamp(suv + N.xz * 0.045 / max(surfDepth * 0.25, 1.0), vec2(0.001), vec2(0.999));
+            float behind = linearizeDepth(textureLod(uSceneDepth, ruv, 0.0).r);
+            if (behind < surfDepth) { ruv = suv; behind = linearizeDepth(textureLod(uSceneDepth, ruv, 0.0).r); }
+            float thickness = clamp((behind - surfDepth) * mix(0.45, 1.0, NdotV), 0.0, 30.0);
+            vec3 T = exp(-uWaterAbsorb.rgb * thickness);
+            refr = textureLod(uSceneColor, ruv, 0.0).rgb * T + uWaterScatter.rgb * upIrr * (1.0 - T);
+        } else {
+            refr = uWaterScatter.rgb * upIrr;
+        }
+        vec3 col = refr * (1.0 - Fw) + refl * Fw * specOn + sunSpec * specOn;
+        if (uFeatures2.z > 0.0) col = mix(col, uFogColor.rgb, 1.0 - exp(-uFeatures2.z * max(viewDist - uFogColor.w, 0.0)));
+        outColor = vec4(col, 1.0);
+        outTransmit = vec4(0.0);   // opaque: the background is already in 'refr'
         return;
     }
 
     vec3 albedo = base.rgb;
-    if (uUV2.y > 0.0) {
+    if (uUV2.y > 0.0) {   // macro variation hides texture tiling on large surfaces
         float m = valueNoise(fs.worldPos.xz * 0.45) * 0.65 + valueNoise(fs.worldPos.xz * 1.7 + 7.0) * 0.35;
         albedo *= mix(1.0, 0.82 + 0.36 * m, uUV2.y);
     }
@@ -139,9 +182,6 @@ void main() {
         vec3 nts = vec3(nxy, sqrt(max(1.0 - dot(nxy, nxy), 0.0)));
         N = normalize(T * nts.x + B * nts.y + Ng * nts.z);
     }
-
-    vec3 P = fs.worldPos;
-    vec3 V = normalize(uCamPos.xyz - P);
     float NdotV = max(dot(N, V), 1e-4);
 
     // Geometric specular anti-aliasing (Kaplanyan 2016): widen the lobe where the normal
@@ -153,7 +193,12 @@ void main() {
     a = sqrt(clamp(a * a + min(2.0 * variance, 0.18), 0.0, 1.0));
 
     vec3 F0 = mix(vec3(0.04), albedo, metallic);   // 4% reflectance for dielectrics
-    float specOn = uFeatures2.y;
+    SurfaceExtra ex;
+    ex.clearcoat = uClearcoat.x;
+    ex.clearcoatA = max(uClearcoat.y * uClearcoat.y, 0.002);
+    ex.sheenColor = uSheen.rgb;
+    ex.sheenRoughness = uSheen.w;
+    bool foliage = uChannels.w == SHADING_FOLIAGE;
 
     // ---- direct light ------------------------------------------------------------
     vec3 direct = vec3(0.0);
@@ -161,85 +206,101 @@ void main() {
     if (uSunDir.w > 0.5) {
         vec3 L = uSunDir.xyz;
         shadow = sunShadow(P, Ng);
-        direct += evaluateLight(N, V, L, uSunColor.rgb * shadow, albedo, metallic, a, F0, specOn);
-        if (uChannels.w == SHADING_FOLIAGE)   // thin leaves transmit light (back-lit glow)
-            direct += albedo * uSunColor.rgb * shadow * max(dot(-N, L), 0.0) * 0.45 / PI;
+        if (shadow > 0.0 && viewDist < 25.0) shadow *= contactShadow(P, Ng, L, 0.25);
+        vec3 sunRad = uSunColor.rgb * shadow;
+        if (uWater.y > 0.0 && P.y < uWater.x) {   // underwater: caustics, light absorbed on the way down
+            float depthW = uWater.x - P.y;
+            float c = caustics(P.xz + L.xz * depthW / max(L.y, 0.2), uCamPos.w);
+            sunRad *= (0.55 + c * uWater.y * 1.6) * exp(-vec3(0.35, 0.08, 0.05) * depthW * 2.0);
+        }
+        direct += evaluateLightEx(N, V, L, sunRad, albedo, metallic, a, F0, specOn, ex);
+        if (foliage)   // thin leaves transmit light (back-lit glow)
+            direct += albedo * sunRad * max(dot(-N, L), 0.0) * 0.45 / PI;
     }
-    for (int i = 0; i < uLightCount.x; ++i) {
-        vec3 Lv = uLightPos[i].xyz - P;
-        float d2 = dot(Lv, Lv);
-        float range = uLightPos[i].w;
-        if (d2 > range * range) continue;
-        vec3 L = Lv * inversesqrt(d2);
-        // inverse-square falloff windowed to reach exactly 0 at 'range' (Karis 2013)
-        float win = clamp(1.0 - (d2 * d2) / (range * range * range * range), 0.0, 1.0);
-        float atten = win * win / max(d2, 0.01);
-        if (uLightSpot[i].w > -1.5)
-            atten *= smoothstep(uLightSpot[i].w, uLightSpot2[i].x, dot(-L, uLightSpot[i].xyz));
-        if (atten <= 0.0) continue;
-        direct += evaluateLight(N, V, L, uLightColor[i].rgb * atten, albedo, metallic, a, F0, specOn);
+    int lightsHere = 0;
+    if (capture) {
+        for (int i = 0; i < uLightCount.x; ++i)
+            direct += shadeLocal(uint(i), P, N, Ng, V, albedo, metallic, a, F0, specOn, ex, viewDist, foliage);
+        lightsHere = uLightCount.x;
+    } else {
+        float viewZ = -(uView * vec4(P, 1.0)).z;
+        uint cl = clusterIndex(viewZ);
+        uint count = min(uClusterCount[cl], uint(CLUSTER_MAX_LIGHTS));
+        lightsHere = int(count);
+        for (uint k = 0u; k < count; ++k)
+            direct += shadeLocal(uClusterLight[cl * uint(CLUSTER_MAX_LIGHTS) + k], P, N, Ng, V, albedo, metallic, a, F0,
+                                 specOn, ex, viewDist, foliage);
     }
 
     // ---- indirect light (image-based lighting) -----------------------------------
     float ssao = 1.0;
-    if (uFeatures.y > 0.5 && uFeatures2.w < 0.5) ssao = texture(uSSAO, gl_FragCoord.xy * uScreen.zw).r;
+    if (uFeatures.y > 0.5 && !capture) ssao = texture(uSSAO, gl_FragCoord.xy * uScreen.zw).r;
     float ao = matAO * ssao;
 
     vec3 ambient;
     vec3 diffuseIBL = vec3(0.0), specularIBL = vec3(0.0);
     vec3 F = F_SchlickRoughness(NdotV, F0, roughness);
     vec3 kd = (vec3(1.0) - F) * (1.0 - metallic);
+    vec3 R = reflect(-V, N);
     if (uFeatures.w > 0.5) {
-        vec3 R = reflect(-V, N);
-        float w0 = probeWeight(0, P), w1 = probeWeight(1, P);
-        float wSky = clamp(1.0 - w0 - w1, 0.0, 1.0);
-        vec3 irr = texture(uSkyIrradiance, N).rgb * uExtra.x * wSky;
-        float lodSky = roughness * uSkyRot.w;
-        vec3 pre = textureLod(uSkyPrefilter, R, lodSky).rgb * uExtra.x * wSky;
-        if (w0 > 0.0) {
-            irr += texture(uProbe0Irradiance, N).rgb * uProbeMax[0].w * w0;
-            vec3 Rp = normalize(mix(boxProject(0, P, R), R, roughness * roughness));
-            pre += textureLod(uProbe0Prefilter, Rp, roughness * uProbeCenter[0].w).rgb * uProbeMax[0].w * w0;
-        }
-        if (w1 > 0.0) {
-            irr += texture(uProbe1Irradiance, N).rgb * uProbeMax[1].w * w1;
-            vec3 Rp = normalize(mix(boxProject(1, P, R), R, roughness * roughness));
-            pre += textureLod(uProbe1Prefilter, Rp, roughness * uProbeCenter[1].w).rgb * uProbeMax[1].w * w1;
+        vec3 irr, pre;
+        sampleIndirect(P, N, R, roughness, irr, pre);
+        if (specOn > 0.5 && uModes.x != 2) {
+            vec4 ssr = traceSSR(P, R, roughness);
+            pre = mix(pre, ssr.rgb, ssr.a);
         }
         // split-sum approximation (Karis 2013): prefiltered radiance * (F0 * A + B)
         vec2 brdf = texture(uBrdfLUT, vec2(NdotV, roughness)).rg;
         diffuseIBL = kd * albedo * irr;
         specularIBL = pre * (F * brdf.x + brdf.y) * specOn;
         ambient = diffuseIBL * multiBounceAO(ao, albedo) + specularIBL * specularOcclusion(NdotV, ao, roughness);
+        if (foliage) ambient += albedo * irr * 0.25 * ao;
+        if (ex.sheenRoughness > 0.0) ambient += ex.sheenColor * irr * (0.08 + 0.25 * pow(max(1.0 - NdotV, 0.0), 4.0)) * ao;
+        if (ex.clearcoat > 0.0) {
+            vec3 irrC, preC;
+            sampleIndirect(P, Ng, reflect(-V, Ng), uClearcoat.y, irrC, preC);
+            if (specOn > 0.5) {
+                vec4 ssrC = traceSSR(P, reflect(-V, Ng), uClearcoat.y);
+                preC = mix(preC, ssrC.rgb, ssrC.a);
+            }
+            float Fc = F_Schlick(max(dot(Ng, V), 1e-4), vec3(0.04)).r * ex.clearcoat;
+            ambient = ambient * (1.0 - Fc) + preC * Fc * specOn * specularOcclusion(NdotV, ao, uClearcoat.y);
+            specularIBL += preC * Fc;
+        }
     } else {
-        ambient = kd * albedo * uSkyTint.w * ao;   // flat ambient (comparison mode)
+        ambient = kd * albedo * uSkyMix.z * ao;   // flat ambient (comparison mode)
     }
 
-    vec3 emissive = uEmissive * texture(uEmissiveMap, uv).rgb * uExtra.y;
+    vec3 emissive = uEmissive * texture(uEmissiveMap, uv).rgb * uSkyMix.w;
     vec3 color = direct + ambient + emissive;
 
-    // ---- glass: premultiplied alpha -> reflection added, background attenuated ---
-    float alpha = 1.0;
+    // ---- glass: thin dielectric, reflection added + tinted transmission ------------
     if (uModes.x == 2) {
-        float Fg = F.r;
-        color = specularIBL + emissive;   // glass has no diffuse term: light is reflected or transmitted
+        float Fg = F_Schlick(NdotV, vec3(0.04)).r;
+        color = specularIBL + emissive;
         if (uSunDir.w > 0.5) {   // sun glint on glass
             vec3 H = normalize(V + uSunDir.xyz);
             float NdotL = max(dot(N, uSunDir.xyz), 0.0);
             color += D_GGX(max(dot(N, H), 0.0), a) * V_SmithGGXCorrelated(NdotV, NdotL, a) *
                      F_Schlick(max(dot(V, H), 0.0), F0) * uSunColor.rgb * NdotL * shadow;
         }
-        alpha = 1.0 - (1.0 - Fg) * uTransmission;
+        vec3 T = base.rgb * uTransmission * (1.0 - Fg);
+        vec3 absorbed = (vec3(1.0) - T - vec3(Fg)) * (1.0 - uTransmission);   // frosted / opaque part
+        color += max(absorbed, 0.0) * (direct + diffuseIBL) * 0.5;
+        outTransmit = vec4(T, 1.0);
+    } else if (uModes.x == 3) {
+        outTransmit = vec4(1.0);   // additive
     }
 
     // ---- exterior aerial perspective ----------------------------------------------
-    float dist = length(uCamPos.xyz - P);
     if (uFeatures2.z > 0.0) {
-        float fog = 1.0 - exp(-uFeatures2.z * max(dist - uFogColor.w, 0.0));
-        color = mix(color, uFogColor.rgb * alpha, fog);
+        float fog = 1.0 - exp(-uFeatures2.z * max(viewDist - uFogColor.w, 0.0));
+        vec3 fogLight = uFogColor.rgb;
+        if (uModes.x >= 2) fogLight *= 1.0 - dot(outTransmit.rgb, vec3(1.0 / 3.0));
+        color = mix(color, fogLight, fog);
     }
 
-    // ---- debug views (bypass tone mapping, see Renderer::DebugView) -----------------
+    // ---- debug views (developer mode only; bypass tone mapping) ---------------------
     int dbg = int(uFeatures2.x + 0.5);
     if (dbg == 1) color = albedo;
     else if (dbg == 2) color = N * 0.5 + 0.5;
@@ -249,6 +310,12 @@ void main() {
     else if (dbg == 6) color = direct;
     else if (dbg == 7) color = ambient;
     else if (dbg == 8) color = vec3(shadow);
+    else if (dbg == 9) color = specularIBL;
+    else if (dbg == 10) {
+        float t = clamp(float(lightsHere) / 24.0, 0.0, 1.0);
+        color = mix(vec3(0.05, 0.1, 0.4), mix(vec3(0.1, 0.8, 0.2), vec3(1.0, 0.15, 0.05), smoothstep(0.4, 1.0, t)), smoothstep(0.0, 0.4, t));
+        color *= 0.6 + 0.4 * albedo;
+    }
 
-    outColor = vec4(color, alpha);
+    outColor = vec4(color, base.a);
 }

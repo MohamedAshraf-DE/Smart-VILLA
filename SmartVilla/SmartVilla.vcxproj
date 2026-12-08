@@ -116,7 +116,12 @@
     <ClCompile Include="..\src\scene\Light.cpp" />
     <ClCompile Include="..\src\scene\Scene.cpp" />
     <ClCompile Include="..\src\scene\SceneNode.cpp" />
+    <ClCompile Include="..\src\showcase\ArchKit.cpp" />
     <ClCompile Include="..\src\showcase\LivingRoomScene.cpp" />
+    <ClCompile Include="..\src\showcase\VillaArchitecture.cpp" />
+    <ClCompile Include="..\src\showcase\VillaInterior.cpp" />
+    <ClCompile Include="..\src\showcase\VillaScene.cpp" />
+    <ClCompile Include="..\src\showcase\VillaSite.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\src\anim\Animator.h" />
@@ -129,6 +134,7 @@
     <ClInclude Include="..\src\diag\Profiler.h" />
     <ClInclude Include="..\src\render\Environment.h" />
     <ClInclude Include="..\src\render\GL.h" />
+    <ClInclude Include="..\src\render\GpuTypes.h" />
     <ClInclude Include="..\src\render\IBL.h" />
     <ClInclude Include="..\src\render\Material.h" />
     <ClInclude Include="..\src\render\Mesh.h" />
@@ -142,22 +148,28 @@
     <ClInclude Include="..\src\scene\Light.h" />
     <ClInclude Include="..\src\scene\Scene.h" />
     <ClInclude Include="..\src\scene\SceneNode.h" />
+    <ClInclude Include="..\src\showcase\ArchKit.h" />
     <ClInclude Include="..\src\showcase\LivingRoomScene.h" />
+    <ClInclude Include="..\src\showcase\VillaInternal.h" />
+    <ClInclude Include="..\src\showcase\VillaScene.h" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="..\shaders\adapt.frag" />
     <None Include="..\shaders\bloom_down.frag" />
     <None Include="..\shaders\bloom_up.frag" />
     <None Include="..\shaders\brdf_lut.frag" />
+    <None Include="..\shaders\cluster_cull.comp" />
     <None Include="..\shaders\common\brdf.glsl" />
     <None Include="..\shaders\common\frame.glsl" />
+    <None Include="..\shaders\common\instance.glsl" />
+    <None Include="..\shaders\common\lighting.glsl" />
     <None Include="..\shaders\common\material.glsl" />
     <None Include="..\shaders\common\sampling.glsl" />
     <None Include="..\shaders\cube.vert" />
     <None Include="..\shaders\equirect_to_cube.frag" />
+    <None Include="..\shaders\exposure.comp" />
     <None Include="..\shaders\fullscreen.vert" />
+    <None Include="..\shaders\histogram.comp" />
     <None Include="..\shaders\irradiance.frag" />
-    <None Include="..\shaders\luminance.frag" />
     <None Include="..\shaders\pbr.frag" />
     <None Include="..\shaders\pbr.vert" />
     <None Include="..\shaders\prefilter.frag" />

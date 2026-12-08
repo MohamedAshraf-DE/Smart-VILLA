@@ -65,7 +65,7 @@ docs/         ARCHITECTURE, GRAPHICS_MATH, ASSETS, this report
 ## 3. Screenshots
 
 All are real frames rendered by `SmartVilla.exe --capture` (1920×1055 window, Release
-build, RTX 3060). They are in `screenshots/`:
+build, RTX 3060). They are in `screenshots/phase2/` (comparison images c00, c01, c04 and c08 were later overwritten by a Phase 3 capture run and are no longer available):
 
 | File | View |
 |---|---|

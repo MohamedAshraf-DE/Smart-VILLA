@@ -1,9 +1,10 @@
-// Sun shadow-map pass: renders depth as seen from the sun (orthographic projection).
+// Shadow-map pass (sun cascades and spot-light atlas tiles): depth as seen from the light.
+#include "common/instance.glsl"
+
 layout(location = 0) in vec3 aPosition;
 layout(location = 2) in vec2 aUV;
 
 uniform mat4 uLightViewProj;
-uniform mat4 uModel;
 
 out VS_OUT {
     vec3 worldPos;
@@ -13,9 +14,11 @@ out VS_OUT {
 } vs;
 
 void main() {
+    InstanceData inst = uInstances[uInstanceBase + gl_InstanceID];
+    vec4 world = inst.model * vec4(aPosition, 1.0);
     vs.uv = aUV;
-    vs.worldPos = vec3(0.0);
+    vs.worldPos = world.xyz;
     vs.normal = vec3(0.0, 1.0, 0.0);
     vs.tangent = vec4(1.0, 0.0, 0.0, 1.0);
-    gl_Position = uLightViewProj * uModel * vec4(aPosition, 1.0);
+    gl_Position = uLightViewProj * world;
 }

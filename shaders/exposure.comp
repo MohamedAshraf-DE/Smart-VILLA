@@ -1,0 +1,53 @@
+// Auto exposure, step 2: average of the histogram between two percentiles, then
+// temporal adaptation in EV (log2) space.
+//  * the darkest pixels (low percentile) and tiny very bright ones such as the sun,
+//    lamp filaments or specular glints (high percentile) are ignored
+//  * the metered value is clamped to per-time-of-day limits (night stays night)
+//  * adaptation is exponential in stops, with a maximum rate in EV/s: smooth, no
+//    flashes even when walking from the dark interior onto the sunny terrace
+layout(local_size_x = 128) in;
+layout(std430, binding = 7) buffer Histogram { uint uBins[128]; };
+layout(std430, binding = 8) buffer Exposure { float adaptedLog2; float targetLog2; float exposure; float measuredLog2; };
+uniform vec4 uParams;    // x min log2, y range, z dt, w reset
+uniform vec4 uClamp;     // x min log2 luminance, y max, z bias (EV)
+uniform vec4 uSpeed;     // x speed up (1/s), y speed down, z max rate (EV/s)
+uniform vec4 uPercent;   // x low, y high
+shared float sCount[128];
+
+void main() {
+    uint i = gl_LocalInvocationIndex;
+    sCount[i] = float(uBins[i]);
+    uBins[i] = 0u;   // reset for the next frame
+    barrier();
+    if (i != 0u) return;
+    float total = 0.0;
+    for (int b = 0; b < 128; ++b) total += sCount[b];
+    float lo = total * uPercent.x, hi = total * uPercent.y;
+    float acc = 0.0, sum = 0.0, weight = 0.0;
+    for (int b = 0; b < 128; ++b) {
+        float c = sCount[b];
+        float take = max(0.0, min(acc + c, hi) - max(acc, lo));   // part of this bin inside [lo, hi]
+        float log2L = uParams.x + (float(b) / 127.0) * uParams.y;
+        sum += take * log2L;
+        weight += take;
+        acc += c;
+    }
+    float measured = weight > 0.0 ? sum / weight : 0.0;
+    float target = clamp(measured, uClamp.x, uClamp.y);
+    float prev = adaptedLog2;
+    float adapted;
+    if (uParams.w > 0.5 || !(prev == prev) || abs(prev) > 40.0) {
+        adapted = target;
+    } else {
+        float delta = target - prev;
+        float speed = delta > 0.0 ? uSpeed.x : uSpeed.y;
+        float step = delta * (1.0 - exp(-uParams.z * speed));
+        float maxStep = uSpeed.z * uParams.z;
+        adapted = prev + clamp(step, -maxStep, maxStep);
+    }
+    adaptedLog2 = adapted;
+    targetLog2 = target;
+    measuredLog2 = measured;
+    // map the adapted average luminance to middle grey (0.18), plus the scene's bias
+    exposure = 0.18 / exp2(adapted) * exp2(uClamp.z);
+}
