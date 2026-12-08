@@ -6,6 +6,8 @@
 #include "core/Timer.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <glm/gtc/matrix_inverse.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -101,6 +103,7 @@ Renderer::~Renderer() {
     for (auto& s : m_skies) { s->maps.destroy(); s->env.destroy(); }
     auto delTex = [](GLuint& t) { if (t) glDeleteTextures(1, &t); t = 0; };
     auto delBuf = [](GLuint& b) { if (b) glDeleteBuffers(1, &b); b = 0; };
+    delTex(m_grassTex);
     delTex(m_probeIrr); delTex(m_probePre); delTex(m_captureCube); delTex(m_noiseTex); delTex(m_spotAtlas);
     if (m_captureFBO) glDeleteFramebuffers(1, &m_captureFBO);
     if (m_spotFBO) glDeleteFramebuffers(1, &m_spotFBO);
@@ -534,9 +537,15 @@ unsigned long long Renderer::casterHash(const AABB& region, int dynamic) const {
             continue;
         uintptr_t p = reinterpret_cast<uintptr_t>(it.mesh);
         mix(&p, sizeof(p));
-        mix(&it.model[3][0], sizeof(float) * 3);   // position
-        mix(&it.model[0][0], sizeof(float) * 3);   // rotation / scale columns
-        mix(&it.model[2][0], sizeof(float) * 3);
+        // position (0.1 mm) and rotation / scale columns (1e-5), quantised: float noise far
+        // below anything a shadow map can resolve must not force a re-render
+        int32_t q[9];
+        for (int k = 0; k < 3; ++k) {
+            q[k] = static_cast<int32_t>(std::lround(it.model[3][k] * 1e4f));
+            q[3 + k] = static_cast<int32_t>(std::lround(it.model[0][k] * 1e5f));
+            q[6 + k] = static_cast<int32_t>(std::lround(it.model[2][k] * 1e5f));
+        }
+        mix(q, sizeof(q));
     }
     return h;
 }
@@ -615,6 +624,37 @@ void Renderer::bindLightingTextures(bool capture) {
     glBindTextureUnit(19, m_opaqueColor);
 }
 
+// Phase 6 lawn: upload the turf / height map once (RG32F, bilinear, zero outside), then
+// set the blade uniforms on both programs built from pbr.vert (depth pre-pass + shading).
+void Renderer::bindGrass(const Scene& scene) {
+    const GrassField& g = scene.grass;
+    if (g.width <= 0 || g.map.empty()) return;
+    if (!m_grassTex || m_grassData != g.map.data()) {
+        if (m_grassTex) glDeleteTextures(1, &m_grassTex);
+        glCreateTextures(GL_TEXTURE_2D, 1, &m_grassTex);
+        glTextureStorage2D(m_grassTex, 1, GL_RG32F, g.width, g.depth);
+        glTextureSubImage2D(m_grassTex, 0, 0, 0, g.width, g.depth, GL_RG, GL_FLOAT, g.map.data());
+        glTextureParameteri(m_grassTex, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTextureParameteri(m_grassTex, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTextureParameteri(m_grassTex, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
+        glTextureParameteri(m_grassTex, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
+        const float border[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+        glTextureParameterfv(m_grassTex, GL_TEXTURE_BORDER_COLOR, border);
+        m_grassData = g.map.data();
+    }
+    glBindTextureUnit(22, m_grassTex);
+    for (Shader* s : {&m_pbr, &m_prepass}) {
+        s->use();
+        s->set("uGrassRect", g.rect);
+        s->set("uGrassLod", g.lod);
+        for (int i = 0; i < 4; ++i) {
+            char n[24];
+            std::snprintf(n, sizeof(n), "uGrassBend[%d]", i);
+            s->set(n, g.benders[i]);
+        }
+    }
+}
+
 void Renderer::bindMaterial(Shader& s, const Material& m, const Scene& scene) {
     float level = sceneGroupLevel(scene, m.lightGroup);
     s.set("uBaseColor", m.baseColor);
@@ -635,7 +675,7 @@ void Renderer::bindMaterial(Shader& s, const Material& m, const Scene& scene) {
     s.set("uWaterScatter", glm::vec4(m.waterScatter, 0));
     s.set("uWaterGlow", glm::vec4(m.waterGlow * (m.waterGlowGroup >= 0 ? sceneGroupLevel(scene, m.waterGlowGroup) : 0.0f), 0));
     s.set("uWind", settings.wind ? m.wind : glm::vec4(0.0f));
-    s.set("uFade", glm::vec4(m.distanceFade, m.groundNormal, 0.0f));
+    s.set("uFade", glm::vec4(m.distanceFade, m.groundNormal, m.grassBlades ? 1.0f : m.lawnStripes ? 2.0f : 0.0f));
     TexturePtr white = m_textures.white();
     auto id = [&](const TexturePtr& t, const TexturePtr& fallback) { return t && t->id ? t->id : fallback->id; };
     glBindTextureUnit(0, id(m.albedoMap, white));
@@ -1031,6 +1071,7 @@ void Renderer::render(Scene& scene, const Camera& camera, float dt, float time) 
 
     { GpuScope s(m_gpu, "Shadows"); renderSunShadows(scene); renderSpotShadows(scene); }
     uploadLightData(scene);
+    bindGrass(scene);
 
     {
         GpuScope s(m_gpu, "Probes");

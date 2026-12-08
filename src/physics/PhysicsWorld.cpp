@@ -463,7 +463,9 @@ void PhysicsWorld::setVehicleInput(float forward, float right, float brake, floa
 VehicleState PhysicsWorld::vehicleState() const {
     if (!m->vehicle || !m->car) return VehicleState{};
     if (!m->haveState) return m->sample();
-    if (!m->interpolate) return m->cur;
+    // a sleeping car: the exact pose. Blending two identical poses still rounds differently
+    // as the blend factor moves (~1 um), which would invalidate the cached shadow maps
+    if (!m->interpolate || !m->car->IsActive()) return m->cur;
     // blend factor: how far the frame is into the next fixed step
     float a = std::clamp(m->accumulator * 60.0f, 0.0f, 1.0f);
     VehicleState s = m->cur;

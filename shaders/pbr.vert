@@ -1,6 +1,7 @@
 // Scene vertex shader (main pass, probe capture and the depth/normal prepass).
 #include "common/frame.glsl"
 #include "common/instance.glsl"
+#include "common/grass.glsl"
 
 layout(location = 0) in vec3 aPosition;
 layout(location = 1) in vec3 aNormal;
@@ -13,6 +14,7 @@ invariant gl_Position;
 
 // Distance fade of small instanced plants (lawn grass): x start, y end (m); 0 = off.
 // z: bend the normal towards +Y (0..1) so grass is shaded like the ground it grows from.
+// w: 1 = procedural lawn blades (Phase 6, see common/grass.glsl), 2 = lawn ground (stripes)
 uniform vec4 uFade;
 
 out VS_OUT {
@@ -24,6 +26,59 @@ out VS_OUT {
 
 void main() {
     InstanceData inst = uInstances[uInstanceBase + gl_InstanceID];
+    if (uFade.w == 1.0) {   // ---- lawn blade (Phase 6) -------------------------------------
+        vec3 root = (inst.model * vec4(aNormal.x, 0.0, aNormal.y, 1.0)).xyz;
+        vec2 gm = grassMapAt(root.xz);
+        root.y = gm.g;
+        float d = distance(uCamPos.xyz, root);
+        float keep = min(1.0, uGrassLod.x * uGrassLod.x / (d * d));            // ~constant blades per pixel
+        float thin = 1.0 - keep;
+        keep *= 1.0 - smoothstep(uGrassLod.y, uGrassLod.z, d);
+        float s = smoothstep(aTangent.w, aTangent.w + 0.1, keep) * smoothstep(0.3, 0.7, gm.r);
+        float hv = grassHash(root.xz * 3.7);
+        float h = aTangent.x * s * (0.85 + 0.3 * hv);
+        float w = aTangent.y * mix(1.0, uGrassLod.w, thin);
+        float v = aUV.y;
+        float time = uCamPos.w;
+        float rest = 0.3 + 0.6 * fract(hv * 13.7);                              // blades splay from the crown
+        vec3 face = normalize(mat3(inst.model) * vec3(cos(aTangent.z), 0.0, sin(aTangent.z)));   // blade's flat side (tile rotation applied)
+        vec2 lean = face.xz * rest;                                             // a blade bends over its flat side
+        lean += vec2(0.0, 0.34 * mowStripe(root.x));                           // mown direction
+        vec2 wdir = vec2(0.8, 0.6);
+        float g = grassNoise(root.xz * 0.11 - wdir * time * 1.9);               // gusts roll across the lawn
+        float gust = 0.12 + 0.88 * g * g;
+        float flutter = sin(time * 3.3 + hv * 6.2832 + dot(root.xz, vec2(0.9, 1.7)));
+        lean += wdir * gust * (0.5 + 0.15 * flutter);
+        for (int i = 0; i < 4; ++i) {                                           // pushed aside by feet / wheels
+            if (uGrassBend[i].w <= 0.0) continue;
+            vec2 dd = root.xz - uGrassBend[i].xz;
+            float dl = length(dd) + 1e-3;
+            float k = (1.0 - smoothstep(uGrassBend[i].w * 0.4, uGrassBend[i].w, dl)) * (1.0 - smoothstep(0.4, 1.4, abs(root.y - uGrassBend[i].y)));
+            lean += dd / dl * k * 1.4;
+        }
+        float a = length(lean);
+        if (a > 1.4) { lean *= 1.4 / a; a = 1.4; }
+        vec2 ld = a > 1e-4 ? lean / a : vec2(0.0, 1.0);
+        float ang = a * v;
+        float along = a > 1e-3 ? h * (1.0 - cos(ang)) / a : 0.0;
+        float up = a > 1e-3 ? h * sin(ang) / a : h * v;
+        vec3 sideV = vec3(-face.z, 0.0, face.x);
+        float side = aUV.x - 0.5;
+        vec3 world = root + vec3(ld.x * along, up, ld.y * along) + sideV * side * w * pow(max(1.0 - v, 0.0), 0.75);
+        vec3 bendT = normalize(vec3(ld.x * sin(ang), cos(ang), ld.y * sin(ang)));   // along the blade
+        vec3 n = normalize(cross(sideV, bendT));
+        // show the face towards the viewer - decided once per blade (from its root), never per
+        // vertex: opposite normals on one blade interpolate through zero (NaN after normalize)
+        if (dot(cross(sideV, vec3(0.0, 1.0, 0.0)), uCamPos.xyz - root) < 0.0) n = -n;
+        n = normalize(n + sideV * side * 0.9);                                  // rounded (V) cross-section
+        n = normalize(mix(n, vec3(0.0, 1.0, 0.0), uFade.z));
+        vs.worldPos = world;
+        vs.normal = n;
+        vs.tangent = vec4(sideV, 1.0);
+        vs.uv = vec2(aUV.x + 2.0 * floor(hv * 15.99), v);                     // integer part: per-blade random
+        gl_Position = uViewProj * vec4(world, 1.0);
+        return;
+    }
     vec4 world = inst.model * vec4(aPosition, 1.0);
     vec3 n = normalize(mat3(inst.normalMat) * aNormal);
     if (uFade.z > 0.0) n = normalize(mix(n, vec3(0.0, 1.0, 0.0), uFade.z));

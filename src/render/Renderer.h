@@ -155,6 +155,9 @@ private:
                      int w, int h, float time, bool capture);
     void bindMaterial(Shader& s, const Material& m, const Scene& scene);
     void bindLightingTextures(bool capture);
+    void bindGrass(const Scene& scene);   // Phase 6: lawn blade map + uniforms
+    GLuint m_grassTex = 0;
+    const void* m_grassData = nullptr;
     void renderSunShadows(const Scene& scene);
     void renderSpotShadows(const Scene& scene);
     void renderSky();
