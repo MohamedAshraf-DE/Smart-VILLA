@@ -77,7 +77,11 @@ void buildInterior(Ctx& c, SceneNode* root) {
         it.duration = 0.25f;
         Scene* scene = &c.scene;
         const int g = c.v.groupTV;
-        it.apply = [scene, g](SceneNode&, float e) { if (scene->groups[g].on != (e > 0.5f)) scene->setGroup(g, e > 0.5f); };
+        // Phase 6 fix: switch the group at once. Switching it from apply() at the half-way
+        // point never happened, because syncSwitches() copies the (still off) group state back
+        // into every light-group item each frame: E / T / the panel toasted "on", the screen
+        // stayed black. Only instant sets (the capture tools) worked.
+        it.onSwitch = [scene, g](Interactive&, bool on) { scene->setGroup(g, on); };
         it.pickBox = AABB{{-7.9f, 1.45f, bz - 0.1f}, {-6.1f, 2.55f, bz + 0.25f}};
         it.verbOn = "Turn on";
         it.verbOff = "Turn off";
@@ -341,7 +345,9 @@ void buildInterior(Ctx& c, SceneNode* root) {
     c.point("floor lamp", {-9.05f, 1.45f, 1.95f}, 2700.0f, 0.6f, 5.0f, gI);
     c.place("models/ceramic_vase_03/ceramic_vase_03.gltf", {-6.85f, 0.352f, -0.95f}, 0.0f, 1.0f, false, -1, "decor");
     c.place("models/wooden_bowl_01/wooden_bowl_01.gltf", {-6.35f, 0.352f, -0.75f}, 0.0f, 1.0f, false, -1, "decor");
-    c.place("models/prepared/books_stack.glb", {-6.0f, 0.352f, -1.15f}, -20.0f, 1.0f, false, -1, "decor");
+    // Phase 6: the books were beside the drums, floating over the rug (the table is two nesting
+    // drums: r 0.55 top 0.352 at (-6.75, -0.90) and r 0.36 top 0.272 at (-6.05, -0.55))
+    c.place("models/prepared/books_stack.glb", {-6.05f, 0.272f, -0.57f}, -20.0f, 1.0f, false, -1, "decor");
     c.place("models/potted_plant_02/potted_plant_02.gltf", {-10.05f, 0.0f, 5.05f}, 30.0f, 1.8f, true, -1, "plant");
     c.place("models/authored/console_low.glb", {-10.45f, 0.0f, -2.6f}, 90.0f, 1.0f, true);
     c.place("models/ceramic_vase_01/ceramic_vase_01.gltf", {-10.45f, 0.5f, -3.3f}, 0.0f, 1.2f, false, -1, "decor");
@@ -436,6 +442,10 @@ void buildInterior(Ctx& c, SceneNode* root) {
     waterStream(c, "shower", "Rain shower", {1.75f, F1 + 2.298f, -2.55f}, 2.3f, 0.13f,
                 AABB{{1.17f, F1, -3.4f}, {2.6f, F1 + 2.2f, -1.9f}}, "Master bath", 1.0f);
     c.place("models/authored/bathtub.glb", {3.0f, F1, -4.85f}, 0.0f, 1.0f, true);
+    // Phase 6: the tub had no tap or waste. Floor-mounted filler at the +X end (its spout
+    // reaches 0.26 m over the rim), slotted brushed-steel waste on the tub floor below it
+    c.place("models/authored/tub_filler.glb", {4.02f, F1, -4.85f}, 0.0f, 1.0f, false, -1, "decor");
+    c.place("models/authored/tub_drain.glb", {3.52f, F1 + 0.425f, -4.85f}, 0.0f, 1.0f, false, -1, "decor");
     c.place("models/authored/vanity_double.glb", {6.13f, F1, -3.6f}, -90.0f, 1.0f, true);
     a.box(m.mirror, {6.385f, F1 + 1.15f, -4.4f}, {6.4f, F1 + 2.2f, -2.8f});
     a.box(c.led(), {6.38f, F1 + 1.12f, -4.35f}, {6.4f, F1 + 1.14f, -2.85f});
@@ -443,7 +453,7 @@ void buildInterior(Ctx& c, SceneNode* root) {
     c.place("models/authored/wc_wallhung.glb", {5.6f, F1, -5.42f}, 0.0f, 1.0f, true);
     // towels and a heated rail (BlenderKit), folded towels on the vanity
     c.place(P + "towel_rail.glb", {3.75f, F1 + 0.15f, -1.57f - 0.1f}, 180.0f, 1.0f, false, -1, "decor");   // clear of the door leaf
-    c.place(P + "towels_folded.glb", {6.15f, F1 + 0.85f, -2.95f}, 90.0f, 1.0f, false, -1, "decor");
+    c.place(P + "towels_folded.glb", {6.15f, F1 + 0.856f, -2.95f}, 90.0f, 1.0f, false, -1, "decor");   // on the 0.855 m top
     c.place(P + "towel_hanging.glb", {1.25f, F1 + 1.0f, -1.95f}, 90.0f, 1.0f, false, -1, "decor");
     c.place(P + "plant_cigar.glb", {1.75f, F1, -5.15f}, 60.0f, 0.85f, true, -1, "plant");
     for (vec2 p : {vec2(1.8f, -2.5f), vec2(3.0f, -4.3f), vec2(5.6f, -3.6f)}) {
@@ -456,7 +466,7 @@ void buildInterior(Ctx& c, SceneNode* root) {
     a.box(m.mirror, {6.55f, F1 + 1.15f, -4.5f}, {6.565f, F1 + 2.2f, -2.9f});
     c.place("models/authored/wc_wallhung.glb", {9.45f, F1, -2.6f}, -90.0f, 1.0f, true);
     c.place(P + "towel_rail.glb", {8.95f, F1 + 0.15f, -1.67f}, 180.0f, 1.0f, false, -1, "decor");   // Phase 4 had it in the doorway
-    c.place(P + "towels_folded.glb", {6.8f, F1 + 0.85f, -2.95f}, -90.0f, 1.0f, false, -1, "decor");
+    c.place(P + "towels_folded.glb", {6.8f, F1 + 0.856f, -2.95f}, -90.0f, 1.0f, false, -1, "decor");
     a.box(m.marbleDark, {8.5f, F1, NZ}, {9.7f, C2, NZ + 0.02f});
     a.box(m.glass, {8.5f, F1, -4.5f}, {9.7f, F1 + 2.1f, -4.488f});
     a.collider("shower screen 2", {8.5f, F1, -4.52f}, {9.7f, F1 + 2.1f, -4.47f});

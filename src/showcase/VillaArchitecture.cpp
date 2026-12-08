@@ -320,7 +320,14 @@ void buildArchitecture(Ctx& c, SceneNode* root) {
     slider("masterSlider", "Bedroom balcony slider", 3.5f, 5.4f, F1 + 0.03f, C2 - 0.06f, -1.85f);
     for (const char* k : {"diningW", "diningE"}) anim.find(k)->pair = "diningSliders";
 
-    // Garage up-and-over door (ROTATION about a horizontal axis at the head + lift)
+    // Garage up-and-over door, retractable type (ROTATION about a horizontal axis + TRANSLATION
+    // of that axis). Phase 6: the top edge runs back along ceiling tracks at the head height
+    // while the bottom edge rises in the door plane - a ladder sliding on two guides. With the
+    // leaf tilted by phi, top T = (2.58, -6 + L sin phi), bottom B = (2.58 - L cos phi, -6).
+    // Phase 5 swung the whole leaf about the head, so its bottom edge swept 1.8 m into the
+    // garage down to 1 m above the floor - through the bonnet of a parked car, which the
+    // kinematic leaf then lifted. Now nothing of the leaf ever comes lower inside the garage
+    // than the straight line from B to T.
     {
         SceneNode* head = c.scene.root.addChild("garage door");
         head->transform.position = {11.02f, 2.58f, -6.0f};
@@ -338,8 +345,9 @@ void buildArchitecture(Ctx& c, SceneNode* root) {
         it.node = head;
         it.duration = 3.5f;
         it.apply = [](SceneNode& n, float e) {
-            n.transform.rotation = glm::angleAxis(glm::radians(-90.0f * e), vec3(1, 0, 0));
-            n.transform.position.y = 2.58f + 0.3f * std::sin(e * 3.14159f) * 0.5f + 0.25f * e;
+            const float L = 2.57f, phi = glm::radians(90.0f * e);
+            n.transform.rotation = glm::angleAxis(phi, vec3(1, 0, 0));   // local -Y (the leaf) -> down and out, then -Z
+            n.transform.position = {11.02f, 2.58f, -6.0f + L * std::sin(phi)};
         };
         it.pickBox = AABB{{10.9f, 0, -7.5f}, {15.6f, 2.7f, -5.6f}};
         it.colliderIndex = static_cast<int>(c.scene.colliders.size()) - 1;

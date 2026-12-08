@@ -97,6 +97,7 @@
     <ClCompile Include="..\src\anim\Animator.cpp" />
     <ClCompile Include="..\src\assets\ModelLoader.cpp" />
     <ClCompile Include="..\src\audio\Audio.cpp" />
+    <ClCompile Include="..\src\audio\EngineSound.cpp" />
     <ClCompile Include="..\src\core\Application.cpp" />
     <ClCompile Include="..\src\core\Log.cpp" />
     <ClCompile Include="..\src\core\Paths.cpp" />
@@ -132,6 +133,7 @@
     <ClInclude Include="..\src\anim\Animator.h" />
     <ClInclude Include="..\src\assets\ModelLoader.h" />
     <ClInclude Include="..\src\audio\Audio.h" />
+    <ClInclude Include="..\src\audio\EngineSound.h" />
     <ClInclude Include="..\src\core\Application.h" />
     <ClInclude Include="..\src\core\Input.h" />
     <ClInclude Include="..\src\core\Log.h" />

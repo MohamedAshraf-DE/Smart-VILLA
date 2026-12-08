@@ -1,0 +1,5 @@
+# name ref_rpm load source_rms seconds -- loops cut from Freesound 505321 (CC0) by marcelweiss, see docs/ASSETS.md
+idle 889 0.15 0.0878 0.340
+idle_hi 1136 0.15 0.0941 0.483
+cruise 2031 0.35 0.1777 1.292
+load 1946 1.00 0.5371 0.995

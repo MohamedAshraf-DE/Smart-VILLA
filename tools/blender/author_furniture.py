@@ -383,6 +383,56 @@ def bathtub():
     export('bathtub', 'freestanding oval tub 1.75 x 0.82 m')
 
 
+def pipe(points, radius, material, name='pipe'):
+    """a bent tube through the given points (spouts, handles): a bevelled poly curve -> mesh"""
+    cu = bpy.data.curves.new(name, 'CURVE')
+    cu.dimensions = '3D'
+    cu.bevel_depth = radius
+    cu.bevel_resolution = 6
+    cu.use_fill_caps = True
+    sp = cu.splines.new('POLY')
+    sp.points.add(len(points) - 1)
+    for i, p in enumerate(points):
+        sp.points[i].co = (p[0], p[1], p[2], 1.0)
+    o = bpy.data.objects.new(name, cu)
+    bpy.context.collection.objects.link(o)
+    for ob in bpy.context.selected_objects:
+        ob.select_set(False)
+    bpy.context.view_layer.objects.active = o
+    o.select_set(True)
+    bpy.ops.object.convert(target='MESH')
+    return finish(o, material)
+
+
+@builder
+def tub_filler():
+    """Phase 6: floor-mounted freestanding tub filler, brushed steel (1.04 m). Column on a
+    round floor plate, gooseneck spout reaching 0.26 m towards -X (over the tub rim),
+    single-lever mixer and a hand shower in a cradle on the +X side."""
+    cyl(0.065, 0.012, (0, 0, 0.006), 'SV_steel', verts=64, bevel=0.004)
+    cyl(0.021, 0.86, (0, 0, 0.012 + 0.43), 'SV_steel', verts=40)
+    R, cx, cz = 0.13, -0.13, 0.872                      # spout: half circle over the top, then down
+    arc = [(cx + R * math.cos(a), 0.0, cz + R * math.sin(a)) for a in [math.radians(d) for d in range(0, 181, 10)]]
+    pipe([(0, 0, 0.86)] + arc + [(cx - R, 0, cz - 0.05)], 0.017, 'SV_steel', 'spout')
+    cyl(0.019, 0.022, (cx - R, 0, cz - 0.06), 'SV_steel', verts=32, bevel=0.002)          # aerator
+    cyl(0.024, 0.07, (0, 0, 0.80), 'SV_steel', verts=40, bevel=0.003)                    # mixer body
+    box((0.10, 0.012, 0.010), (0.06, 0, 0.83), 'SV_steel', bevel=0.003, rot=(0, math.radians(-12), 0))   # lever
+    box((0.05, 0.016, 0.03), (0.042, 0, 0.55), 'SV_steel', bevel=0.004)                  # hand shower cradle
+    cyl(0.017, 0.20, (0.075, 0, 0.56), 'SV_steel', verts=32, bevel=0.002)               # handset
+    cyl(0.028, 0.03, (0.075, 0, 0.675), 'SV_steel', verts=40, bevel=0.004)              # its head
+    export('tub_filler', 'floor-mounted freestanding tub filler, brushed steel')
+
+
+@builder
+def tub_drain():
+    """Phase 6: bath waste, brushed steel cap with dark slots (72 mm)"""
+    cyl(0.036, 0.006, (0, 0, 0.003), 'SV_steel', verts=64, bevel=0.0025)
+    for y in (-0.016, -0.008, 0.0, 0.008, 0.016):
+        half = math.sqrt(max(0.0, 0.026 ** 2 - y ** 2))
+        box((2 * half, 0.0035, 0.0016), (0, y, 0.0061), 'SV_metal_black')
+    export('tub_drain', 'bath waste cap, brushed steel with slots')
+
+
 @builder
 def vanity_double():
     """floating oak vanity 1.6 m with marble top and two vessel basins"""

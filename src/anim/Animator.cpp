@@ -49,6 +49,7 @@ bool Animator::update(float dt, Scene& scene) {
     bool anyMoving = false;
     for (Interactive& it : m_items) {
         bool wasMoving = it.moving();
+        it.prevT = it.t;
         if (wasMoving) {
             float step = dt / it.duration;
             it.t = it.target > it.t ? std::min(it.target, it.t + step) : std::max(it.target, it.t - step);
@@ -72,6 +73,17 @@ bool Animator::update(float dt, Scene& scene) {
         }
     }
     return anyMoving;
+}
+
+bool Animator::obstructed(int index) {
+    if (index < 0 || index >= static_cast<int>(m_items.size())) return false;
+    Interactive& it = m_items[index];
+    bool closing = it.t < it.prevT;
+    it.t = it.prevT;
+    it.target = closing ? 1.0f : it.t;
+    it.colliderPlaced = false;
+    if (it.node && it.apply) it.apply(*it.node, easeInOut(it.t));
+    return closing;
 }
 
 // Ray / AABB intersection with the slab method.

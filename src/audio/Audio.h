@@ -16,8 +16,10 @@ bool init();
 void shutdown();
 bool active();
 void play(Sfx s, float gain = 1.0f);
-// rpm in revolutions per minute (idle ~ 800), load 0..1 (throttle); on = false fades out
-void setEngine(bool on, float rpm, float load);
+// rpm in revolutions per minute (idle ~ 800), load 0..1 (throttle), speed in m/s (road and
+// wind noise); on = false fades out. Phase 6: played from the sampled AMG V8 layers
+// (EngineSound) when assets/audio holds them, else synthesised as before.
+void setEngine(bool on, float rpm, float load, float speed = 0.0f);
 // 0 = silent .. 1 = shower close by
 void setWater(float gain);
 

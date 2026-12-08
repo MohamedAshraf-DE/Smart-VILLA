@@ -19,6 +19,7 @@
     <ClCompile Include="..\src\anim\Animator.cpp"><Filter>src\anim</Filter></ClCompile>
     <ClCompile Include="..\src\assets\ModelLoader.cpp"><Filter>src\assets</Filter></ClCompile>
     <ClCompile Include="..\src\audio\Audio.cpp"><Filter>src\audio</Filter></ClCompile>
+    <ClCompile Include="..\src\audio\EngineSound.cpp"><Filter>src\audio</Filter></ClCompile>
     <ClCompile Include="..\src\core\Application.cpp"><Filter>src\core</Filter></ClCompile>
     <ClCompile Include="..\src\core\Log.cpp"><Filter>src\core</Filter></ClCompile>
     <ClCompile Include="..\src\core\Paths.cpp"><Filter>src\core</Filter></ClCompile>
@@ -54,6 +55,7 @@
     <ClInclude Include="..\src\anim\Animator.h"><Filter>src\anim</Filter></ClInclude>
     <ClInclude Include="..\src\assets\ModelLoader.h"><Filter>src\assets</Filter></ClInclude>
     <ClInclude Include="..\src\audio\Audio.h"><Filter>src\audio</Filter></ClInclude>
+    <ClInclude Include="..\src\audio\EngineSound.h"><Filter>src\audio</Filter></ClInclude>
     <ClInclude Include="..\src\core\Application.h"><Filter>src\core</Filter></ClInclude>
     <ClInclude Include="..\src\core\Input.h"><Filter>src\core</Filter></ClInclude>
     <ClInclude Include="..\src\core\Log.h"><Filter>src\core</Filter></ClInclude>
