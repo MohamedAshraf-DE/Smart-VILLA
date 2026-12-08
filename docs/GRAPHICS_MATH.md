@@ -511,3 +511,174 @@ is pure pursuit:
 * **Speed.** The target follows the largest heading change to the next five waypoints:
   `v* = mix(14, 4.5, clamp(turn / 1.2))` m/s. It brakes (throttle −1 while rolling forward)
   above `v* + 1.5`.
+
+# Phase 6 additions
+
+## 27. Procedural lawn blades (after GPU Gems 1 ch. 7)
+
+The Phase 4–5 lawn was a texture plus 5,639 clump meshes. The clumps shrank away between 5
+and 8.5 m, which left a visible circle of grass around the camera. Phase 6 builds every blade
+in the vertex shader (`shaders/common/grass.glsl`, the `uFade.w == 1` branch of `pbr.vert`).
+
+**Data.**
+- One 2 × 2 m tile holds 2,304 blades (a 48 × 48 jittered grid, 576 blades/m²). Each blade
+  has 7 vertices: two levels of quads and a tip.
+- The tile is instanced over each 2 m cell that holds turf (222 tiles), with random 90°
+  rotations so the pattern doesn't repeat.
+- Each vertex carries:
+  - its blade's root `(x, z)` (in the normal slot);
+  - `(u, v)` across and up the blade;
+  - height, width, facing and a random `r ∈ [0, 1)` (in the tangent slot).
+- An RG32F map (440 × 300 at 0.1 m) stores turf coverage (2 × 2 supersampled, so edges are
+  soft) and ground height.
+  - A blade's root is placed at the ground height, so it follows the terrain.
+  - The blade is scaled by `smoothstep(0.3, 0.7, coverage)`, so no blade grows on paths,
+    beds or paving.
+
+**Density with distance.** A blade's projected area falls as `1/d²`. The shader keeps a blade
+while `r < keep(d)`, with `keep(d) = min(1, (d₀/d)²)` and d₀ = 7 m, so the number of blades
+per pixel (and the vertex work per pixel) stays roughly constant.
+- Near the threshold the blade shrinks smoothly: `h · smoothstep(r, r + 0.1, keep)`. Blades
+  never pop, and there is no circle.
+- Thinned blades widen, up to 2× (`w · mix(1, 2, 1 − keep)`), so coverage stays even.
+- Everything fades to 0 between 26 and 29 m, where the textured lawn takes over.
+- Because the blades are sorted by `r`, three LOD meshes are prefixes of the full one:
+  `r < 1` to 12 m, `r < 0.5` to 18 m, `r < 0.2` to 30.5 m (by tile centre distance).
+- Any blade lies at most √2 m from its tile centre, and `keep(12 − 1.42) = 0.44 < 0.5` and
+  `keep(18 − 1.42) = 0.18 < 0.2`. So a coarser level never lacks a blade the shader would draw.
+
+**Shape.** The blade's centre line is a circular arc whose tip angle equals the lean angle
+`a` (radians). At height fraction `v`:
+
+    along = h (1 − cos(a v)) / a,    up = h sin(a v) / a        (arc length = h for any a)
+
+- The width tapers as `(1 − v)^0.75`.
+- The normal is `cross(side, tangent)`, rounded across the blade (a V section).
+- The normal's sign is chosen once per blade, from the root. Choosing it per vertex lets the
+  normal flip mid-blade, and interpolating opposite normals gives zero.
+
+**Lean** is a 2-vector sum, clamped to 1.4 rad:
+- *Rest splay:* 0.3–0.9 rad over the blade's flat side.
+- *Mowing:* ±0.34 rad toward ±z, alternating in 1.1 m bands.
+- *Wind:* a value-noise gust field scrolled along (0.8, 0.6) at 1.9 m/s (strength 0.12–1)
+  plus a per-blade flutter `sin(3.3 t + φ)`.
+- *Benders:* the walker's feet (r = 0.55 m) and the car's two axles (r = 1.05 m) push blades
+  radially away:
+
+      lean += normalize(p − c) · 1.4 · (1 − smoothstep(0.4 r, r, |p − c|))
+
+**Mowing stripes.** A band's blades lean away from or toward the viewer, so they show their
+lit faces or their shaded sides. Both the blades and the ground texture beyond them take the
+shade
+
+    1 + 0.09 · stripe(x) · (V_xz · ẑ)
+
+so the stripes continue past the last blade. This is the "maintained lawn" look.
+
+**Colour.** The blade albedo is the mean of the lawn texture, made greener:
+- root 0.55× → tip 1.1× (light reaches the top of the sward);
+- slightly drier tips;
+- ±14 % variation per blade;
+- AO `mix(0.45, 1, v^0.6)`.
+
+Foliage shading adds back-lit transmission. Blades do not cast shadow-map shadows: at
+1–4 cm per texel they would only alias. They are left out of SSAO for the same reason as
+in Phase 4.
+
+**Cost** (RTX 3060 Laptop, 1080p High): tour 91.2 fps vs 93.3 in Phase 5; the all-lawn view 0
+runs at 53.7 vs 57.2 fps.
+
+## 28. A NaN from a blade, and the guard against it
+
+`pow(v, 0.6)` for the blade AO returned NaN at some pixels. With MSAA, a sample outside a thin
+triangle is still shaded at the pixel centre, and `v` is extrapolated slightly below 0. The NaN
+entered the HDR target, and from there:
+- the reflection history (SSR samples the previous frame);
+- refraction and bloom.
+
+Within a few frames every glossy surface (wood, water, glass) was black, even in rooms with
+no grass. The fix clamps `v`. In addition, `pbr.frag` now writes 0 for any NaN or Inf colour,
+so a single bad pixel can never contaminate the history again (Section 13 dealt with the
+same failure in the probes).
+
+## 29. Shadow cache vs float noise
+
+Phase 6's render interpolation blends the car pose of the last two physics steps by
+`α = accumulator · 60`. A sleeping car has two identical poses, but `lerp(a, a, α)` is not
+exactly `a` in float arithmetic. The pose flickered by about 1 µm, which changed the
+dynamic-caster hash every frame and re-rendered a sun cascade (≈0.9 ms) for nothing.
+
+There are two fixes:
+1. `vehicleState()` returns the exact pose while the body sleeps.
+2. The caster hash quantises positions to 0.1 mm and rotation columns to 10⁻⁵, far below
+   what a shadow texel resolves.
+
+The Shadows pass went from 0.84 ms back to 0.001 ms in a parked view.
+
+## 30. Car stability: fixed steps and render interpolation
+
+Physics runs at a fixed 60 Hz, independent of the frame rate, so the suspension stays stable.
+At 90 fps, though, some frames contain one step and some none, so the car advances in a
+1-0-1-1-0 pattern. That judder was 28.7 mm RMS (the second difference of the per-frame position).
+- The renderer now shows the state blended between the last two steps:
+  - translation by lerp, rotation by slerp, wheel frames the same way;
+  - the camera follows the blended pose.
+- Measured with `--garage` (RMS of the per-frame second difference):
+  - car: 0.42 mm (28.7 mm without interpolation);
+  - vertical: 0.03 mm;
+  - chase camera: 0.19 mm.
+- `--no-interp` shows the old behaviour for comparison.
+
+## 31. Garage door safety edge
+
+The door is a kinematic body (infinite mass). Moving it into the car would push the 2 t car
+aside or lift it. Each step, before a door, gate or slider is moved, its collision shape is
+tested at the new pose against the car body (Jolt `CollideShape`, 3 cm margin).
+- If it would touch, the body stays where it is.
+- The animator receives "obstructed" and runs the item back the way it came, like a real
+  door's safety edge, and a toast says so.
+
+`--garage` scripts the full sequence:
+1. drive in and park;
+2. close and reopen the door;
+3. reverse until the car straddles the door line, then close the door onto it;
+4. reverse out.
+
+Results: the car moves 0.0 mm while the door closes or reopens, and 2.4 mm (settling) when the
+door closes onto it. The door makes one obstruction stop and ends open.
+
+## 32. Engine sound from one licensed recording
+
+The source is a 6.2 s CC0 recording of an AMG V8 (Freesound #505321). A V8 fires 4 times per
+revolution, so the firing frequency is `f = rpm / 15`.
+
+**Offline** (`tools/audio/build_engine_layers.py`), for each of four sections (idle 889,
+raised idle 1136, cruise 2031, load 1946 rpm):
+1. Track the firing-frequency ridge `f(t)` with Viterbi over the harmonic salience
+   `S(f) + 0.7 S(2f) + 0.5 S(3f)`, inside a band (a whole-spectrum search locked onto a
+   50–60 Hz rumble).
+2. Resample along the time warp `dp/dn = f_ref / f(p)` to flatten the pitch to `f_ref`.
+3. Close the loop with a 60 ms equal-power crossfade.
+
+**At runtime** (`src/audio/EngineSound.cpp`, in the existing mixer thread):
+- Each layer plays at `rate = rpm / rpm_ref` with linear interpolation.
+- Above 1.4× its rate, a layer blends into a copy low-passed by a 63-tap Blackman-windowed
+  sinc (cut-off 0.15 fs), so pitching up does not alias.
+- Layers crossfade with equal power, `(cos, sin)` of the position in log-rpm:
+  - off-load: idle → raised idle → cruise;
+  - on-load: raised idle → load;
+  - off-load and on-load are mixed by `√throttle`.
+- A quiet order-synthesis layer fills in above the recorded rpm.
+- Level: `(0.30 + 0.70 · smoothstep(700, 6500, rpm)) · (0.55 + 0.45 · load)`.
+- Overrun pops on lift-off above 3000 rpm; road and wind noise rise with speed; a `tanh`
+  soft clip.
+
+**Gearbox.** Jolt's automatic transmission went to neutral when coasting, so the box is
+manual, shifted in code like a 9-speed MCT:
+- Up-shift at `2300 + 3900 t²` rpm (t = throttle).
+- Down-shift at 3000 rpm under kick-down, else at `1250 + 1750 t`.
+- Launch clutch slip; traction control on longitudinal slip > 0.12.
+
+So the rpm, and with it the pitch, rises and falls through the gears. `--engine-sweep
+out.wav` renders a scripted sweep, and `--record` writes the engine track next to the frames
+(`engine.wav`), which `encode_video.py` muxes into the video.

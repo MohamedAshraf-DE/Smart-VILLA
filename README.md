@@ -1,4 +1,4 @@
-# Smart Villa — Phase 5: Interactive Smart Villa and Coastal Estate (OpenGL 4.5 + FreeGLUT)
+# Smart Villa — Phase 6: Final Polish, Photorealism and Physical Realism (OpenGL 4.5 + FreeGLUT)
 
 A real-time architectural visualisation of a two-storey luxury villa on a coastal estate. It is
 written in C++20 with **OpenGL 4.5 core profile + FreeGLUT**:
@@ -10,9 +10,27 @@ written in C++20 with **OpenGL 4.5 core profile + FreeGLUT**:
 The renderer is the project's own, extended since Phase 2.
 
 The building, site, boundary, road and coast are generated in code; furniture, vegetation and
-the car are licensed assets (see `docs/ASSETS.md`). Phase 5 adds:
+the car are licensed assets (see `docs/ASSETS.md`).
 
-* **A drivable Mercedes-AMG GT 63** (Jolt vehicle: AWD, auto gearbox, suspension). You walk to
+**Phase 6** polishes Phase 5 without redesigning it (details in `docs/PHASE6_REPORT.md`):
+
+* **The lawn.** Procedural grass blades after GPU Gems ch. 7 (576 blades/m², 1/d² density
+  falloff over three LODs, so there is no visible circle). Wind gusts roll across the lawn, the
+  blades bend away from your feet and the car's wheels, and the mowing stripes continue past
+  the last blade.
+* **The AMG GT 63 feels and sounds right.** Render interpolation removes the 60 Hz judder
+  (28.7 → 0.42 mm RMS). A 9-speed MCT-style gearbox with traction control. Engine sound is
+  built from a CC0 V8 recording: four pitch-flattened loops crossfaded by rpm and load.
+* **The garage door has a safety edge.** It never lifts or drags the car; closed onto the
+  car, it stops and reopens.
+* **Fixes.** The living-room TV switches on from its own prompt. The bath gains a tub filler
+  and a brushed-metal drain. A floating book and towels sit on their supports. Marble is honed
+  (was wet-looking), the driveway concrete is even, and cached shadows stay cached when the
+  car is parked.
+
+Phase 5 added:
+
+* **A drivable Mercedes-AMG GT 63** (Jolt vehicle: AWD, gearbox, suspension). You walk to
   it, get in, open the gate with the remote, drive the loop road, park and get out. It has
   chase and driver's-seat cameras, head and brake lamps, and engine sound.
 * **A smart home.** Every door, slider, curtain, the garage, the gate and the pedestrian gate
@@ -30,12 +48,13 @@ the car are licensed assets (see `docs/ASSETS.md`). Phase 5 adds:
 
 | Document | Contents |
 |---|---|
+| `docs/PHASE6_REPORT.md` | Phase 6 completion report: lawn, materials, car stability, gearbox and engine audio, garage door, fixes, before/after, performance, limitations |
 | `docs/PHASE5_REPORT.md` | Phase 5 completion report: physics, doors, smart home, car, coast and road, rooftop, performance, requirements map |
 | `docs/PHASE4_REPORT.md` | Phase 4 completion report: assets, car, pool and water, landscaping, TV, interiors, controls verification, performance, deliverables |
 | `docs/PHASE3_REPORT.md` | Phase 3 completion report: requirements → features, fixes, screenshots, performance, limitations, Unity export |
 | `docs/PHASE2_REPORT.md` | Phase 2 report (the single living room) |
 | `docs/ARCHITECTURE.md` | Modules, frame pipeline, design decisions |
-| `docs/GRAPHICS_MATH.md` | The mathematics: transforms, PBR, shadows, IBL, exposure, clustering, white balance; Phase 5: wheel transforms, world height / road SDF, far LOD, shadow cache, sea, autopilot (sections 20-26) |
+| `docs/GRAPHICS_MATH.md` | The mathematics: transforms, PBR, shadows, IBL, exposure, clustering, white balance; Phase 5: wheel transforms, world height / road SDF, far LOD, shadow cache, sea, autopilot (sections 20-26); Phase 6: lawn blades, NaN guard, shadow hash, interpolation, garage safety edge, engine audio (27-32) |
 | `docs/ASSETS.md` | Every external and authored asset, with author, licence and modifications |
 
 ---
@@ -134,6 +153,12 @@ SmartVilla.exe --fullscreen --width 1920 --height 1080 --record DIR
                                                # offline walkthrough (house, roof terrace, coast; day to blue hour), 30 fps JPEG frames
 SmartVilla.exe --width 1920 --height 1080 --record DIR --drive
                                                # offline driving demo at sunset: gate remote, then the loop road on autopilot
+                                               # (the engine sound is written to DIR/engine.wav and muxed by encode_video.py)
+SmartVilla.exe --width 1920 --height 1080 --record DIR --garage
+                                               # offline garage demo: drive in, park, close, reopen, close onto the car, reverse out
+SmartVilla.exe --garage [--no-interp]          # the same garage sequence as a test: logs car displacement while the door
+                                               # moves, obstruction stops and judder (RMS 2nd difference); --no-interp = Phase 5 judder
+SmartVilla.exe --engine-sweep out.wav          # renders a scripted engine sweep (idle, blips, full-throttle pull, overrun) to WAV
 blender -b --factory-startup --python tools/blender/encode_video.py -- DIR deliverables/walkthrough.mp4 30
 blender -b --factory-startup --python tools/blender/validate_layout.py -- .
                                                # floating / clash / overlap checks + top-down plan (export/)
@@ -157,13 +182,13 @@ src/render/                  renderer, shaders, meshes, primitives, textures, ma
 src/scene/                   scene graph (TRS transforms), lights, camera, scene container
 src/anim/                    interactive objects (doors, sliders, curtains, drawers, switches, water)
 src/physics/                 Jolt world: static collision, height fields, kinematic doors, character, vehicle
-src/audio/                   synthesised feedback sounds, engine and water (Windows waveOut)
+src/audio/                   feedback sounds, water, sampled AMG engine layers (EngineSound) (Windows waveOut)
 src/assets/                  glTF/GLB model loading (Assimp) -> meshes + PBR materials
 src/diag/                    GPU timer queries, frame-time statistics, RAM/CPU/VRAM sampling
 src/showcase/                the procedural villa: ArchKit, Villa* builders (VillaWorld = coast, road, boundary,
                              roof terrace; VillaInteractive = doors and appliances), Car (driving controller)
 shaders/                     GLSL 4.50 (shared code in shaders/common/)
-assets/                      textures, HDRI, models + asset_manifest.json (licences)
+assets/                      textures, HDRI, models + asset_manifest.json (licences); assets/audio = engine loops (tracked)
 tools/                       asset download, project generation, Blender scripts, FastNoise2 build
 third_party/                 FastNoise2 (vendored build) and the Phase 5 library licences
 screenshots/phase2|phase3/  benchmark/  logs/  export/   generated output

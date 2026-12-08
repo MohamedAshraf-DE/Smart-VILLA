@@ -228,5 +228,20 @@ shrubs and boulders is derived at load time with meshoptimizer (see GRAPHICS_MAT
 The three birch trees at the boundary were replaced by Tree Small 02: the birch leaf texture
 has no alpha channel, so its leaf cards rendered as squares.
 
+### Phase 6 assets
+
+| Asset | Type | Source | Author | Licence | Use / modifications |
+|---|---|---|---|---|---|
+| [S63 AMG V8 Engine Revs](https://freesound.org/s/505321/) (Freesound #505321) | audio | Freesound | marcelweiss | CC0-1.0 | decoded with `tools/audio/decode_audio.py`; four seamless, pitch-flattened loops cut by `tools/audio/build_engine_layers.py` -> `assets/audio/amg_v8_{idle,idle_hi,cruise,load}.wav` (+ `amg_v8_layers.txt`: reference rpm, load, level). The original download is not redistributed. |
+| `tub_filler.glb` (floor-standing tub filler, 1.02 m, brushed nickel) | model | authored | this project (`tools/blender/author_furniture.py`) | project | bath: faucet beside the freestanding tub |
+| `tub_drain.glb` (72 mm slotted drain cap, brushed metal) | model | authored | this project (`tools/blender/author_furniture.py`) | project | bath: drain in the tub floor |
+| Lawn blades | procedural | generated in C++ / GLSL | this project | project | 2,304-blade tile mesh + turf/height map (`VillaSite.cpp`, `shaders/common/grass.glsl`); replaces the BlenderKit `grass_clump.glb` instances on the lawn (the asset itself stays listed above, it is no longer placed) |
+
+CC0 needs no attribution; the author is credited here anyway. Only licensed audio is used: no
+recordings from games, films or manufacturer material. Every other Phase 6 change is a
+parameter change on existing assets (honed marble roughness, driveway variation, lawn tint).
+Sections "Phase 5 ..." and "Phase 6 assets" are maintained by hand below the generated part of
+this file.
+
 The UI font is the Windows system font Segoe UI, read from `C:\Windows\Fonts` at runtime. It is not redistributed.
 Blender 5.2.1 (GPL) is used only as an offline tool; nothing from Blender is linked or redistributed.
