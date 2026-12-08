@@ -11,6 +11,7 @@
 #include "common/brdf.glsl"
 #include "common/material.glsl"
 #include "common/lighting.glsl"
+#include "common/grass.glsl"
 uniform vec4 uFade;   // z: ground-normal bend of lawn grass (see pbr.vert)
 
 in VS_OUT {
@@ -250,6 +251,17 @@ void main() {
     float metallic  = uPBR.x * pickChannel(texture(uMetallicMap, uv), uChannels.y);
     float roughness = uPBR.y * pickChannel(texture(uRoughnessMap, uv), uChannels.x);
     float matAO     = mix(1.0, pickChannel(texture(uOcclusionMap, uv), uChannels.z), uPBR.w);
+    if (uFade.w == 1.0) {   // lawn blade (Phase 6): colour from the lawn albedo, varied per blade
+        float v = clamp(fs.uv.y, 0.0, 1.0);   // MSAA samples outside the blade extrapolate v below 0 (pow -> NaN)
+        float rb = floor(fs.uv.x * 0.5) / 16.0;
+        vec3 col = uBaseColor.rgb * mix(0.55, 1.1, v);                          // deep in the sward -> lit tips
+        col = mix(col, col * vec3(1.12, 1.05, 0.8), smoothstep(0.7, 1.0, v) * 0.3);    // slightly drier tips
+        col *= 0.86 + 0.28 * rb;
+        col.r *= 0.92 + 0.16 * fract(rb * 7.13);
+        albedo = col * (1.0 + 0.09 * mowShade(fs.worldPos, uCamPos.xyz));
+        matAO = mix(0.45, 1.0, pow(v, 0.6));                                    // self-occlusion of the turf
+        roughness = 0.7;   // no grazing sheen on the blade edges
+    }
 
     // ---- landscape (Phase 5): the lawn texture away from the garden turns into dry
     // Mediterranean meadow, rock on steep ground and sand / wet sand at the shoreline.
@@ -275,10 +287,12 @@ void main() {
         albedo = mix(albedo, sand * mix(1.0, 0.55, wet), sandW * (1.0 - rockW * 0.7));
         roughness = mix(roughness, 0.8, rockW);
         roughness = mix(roughness, mix(0.95, 0.3, wet), sandW);
+        if (uFade.w == 2.0)   // mowing stripes on the lawn, as the blades show them (Phase 6)
+            albedo *= 1.0 + 0.09 * grassMapAt(Pw.xz).r * mowShade(Pw, uCamPos.xyz);
     }
 
     // ---- normal: geometric -> tangent frame -> normal map ----------------------------
-    vec3 Ng = normalize(fs.normal);
+    vec3 Ng = fs.normal * inversesqrt(max(dot(fs.normal, fs.normal), 1e-12));   // safe normalize
     // double-sided: back faces use the flipped normal - except ground-bent grass (uFade.z),
     // whose normal already points up for both sides of the blade
     if (uModes.y == 1 && !gl_FrontFacing && uFade.z <= 0.0) Ng = -Ng;
@@ -430,5 +444,8 @@ void main() {
         color *= 0.6 + 0.4 * albedo;
     }
 
+    // one NaN pixel would spread through the HDR history (SSR, refraction, bloom) and blacken
+    // every glossy surface in later frames - never let one out
+    if (any(isnan(color)) || any(isinf(color))) color = vec3(0.0);
     outColor = vec4(color, base.a);
 }

@@ -657,6 +657,18 @@ void Application::update(float dt) {
     syncSwitches();
     m_villa.update(m_scene, dt);
     m_scene.update(dt);
+    // grass benders (Phase 6): the walker's feet and the car's two axles push blades aside
+    {
+        glm::vec4* b = m_scene.grass.benders;
+        const bool walking = !m_driving && m_camera.mode() == Camera::Mode::FirstPerson && !m_camera.noclip;
+        glm::vec3 feet = m_camera.position() - glm::vec3(0.0f, m_camera.eyeHeight, 0.0f);
+        b[0] = walking ? glm::vec4(feet, 0.55f) : glm::vec4(0.0f);
+        if (m_car.bound()) {
+            glm::vec3 p = m_car.position(), f = m_car.forward();
+            b[1] = glm::vec4(p + f * 1.45f, 1.05f);
+            b[2] = glm::vec4(p - f * 1.45f, 1.05f);
+        }
+    }
 
     // what interactive object is the camera looking at? (ray from the eye, 3.5 m reach,
     // blocked by walls and closed doors in between)

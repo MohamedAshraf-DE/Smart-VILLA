@@ -75,6 +75,16 @@ struct EnvironmentSettings {
     ColorGrade grade;
 };
 
+// Phase 6 lawn: turf coverage + ground height map for the procedural blades (and the
+// mowing stripes on the ground), level of detail and the objects that bend the grass.
+struct GrassField {
+    int width = 0, depth = 0;
+    glm::vec4 rect{0.0f};                      // x0, z0, 1 / width (m), 1 / depth (m)
+    std::vector<glm::vec2> map;                // per texel: turf coverage 0..1, ground height (m)
+    glm::vec4 lod{7.0f, 26.0f, 29.0f, 2.0f};   // full density to x, then (x / d)^2; faded out from y to z; width x w when thinned
+    glm::vec4 benders[4]{};                    // xyz + radius (player feet, car axles); w = 0: unused
+};
+
 class Scene {
 public:
     SceneNode root{"root"};
@@ -85,6 +95,7 @@ public:
     std::vector<Collider> colliders;
     std::vector<CameraBookmark> bookmarks;
     EnvironmentSettings environment;
+    GrassField grass;
     AABB shadowBounds;             // fine sun-shadow cascade: house + terrace
     AABB siteBounds;               // coarse cascade: whole site (garden, trees, boundary)
     bool sunOverride = false;      // true: the application sets scene.sun itself

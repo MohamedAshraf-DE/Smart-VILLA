@@ -68,6 +68,10 @@ struct Material {
     // 0..1: bend the shading normal towards +Y (lawn grass is lit like the turf it stands
     // on, so the instanced blades and the ground texture read as one surface)
     float groundNormal = 0.0f;
+    // Phase 6 lawn: procedural blades built in the vertex shader (see shaders/common/grass.glsl),
+    // and the mowing-stripe shade on the lawn ground beneath them
+    bool  grassBlades = false;
+    bool  lawnStripes = false;
     // Pool: water surface height for underwater caustics on this material (y, m)
     float     waterLevel = -1e9f;
     float     caustics = 0.0f;

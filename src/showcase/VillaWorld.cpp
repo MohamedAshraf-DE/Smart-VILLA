@@ -226,6 +226,7 @@ void buildWorld(Ctx& c, SceneNode* root) {
     terrainMat->shading = ShadingModel::Terrain;
     terrainMat->waterLevel = SEA_LEVEL;
     terrainMat->caustics = 0.0f;
+    terrainMat->lawnStripes = true;   // Phase 6: mowing stripes where the turf map says lawn
 
     auto sea = std::make_shared<Material>(*m.water);
     sea->name = "sea";

@@ -246,11 +246,11 @@ void buildMaterials(Ctx& c) {
 
     m.driveway = mf.polyHaven("brushed_concrete", 3.0f);
     m.driveway->baseColor = glm::vec4(1.25f, 1.22f, 1.18f, 1.0f);
-    m.driveway->macroVariation = 0.2f;
+    m.driveway->macroVariation = 0.08f;       // Phase 6: 0.2 left large blotches on the open driveway
     m.gravel = mf.polyHaven("clean_pebbles", 1.0f);
     m.grass = mf.polyHaven("leafy_grass", 2.2f, true);
     m.grass->macroVariation = 0.55f;
-    m.grass->baseColor = glm::vec4(0.66f, 0.86f, 0.52f, 1.0f);   // the scan reads dry / yellow: irrigated lawn
+    m.grass->baseColor = glm::vec4(0.56f, 0.86f, 0.44f, 1.0f);   // the scan reads dry / yellow: irrigated lawn (Phase 6: greener, matches the blades)
     m.soilBed = mf.plain("planting bed bark mulch", vec3(0.075f, 0.055f, 0.042f), 1.0f);
     m.soilBed->normalMap = mf.t("textures/clean_pebbles/clean_pebbles_nor_gl_2k.jpg", TexUsage::Normal);
     m.soilBed->uvScale = vec2(1.0f / 0.8f);
@@ -325,7 +325,7 @@ void buildMaterials(Ctx& c) {
     m.walnut->baseColor = glm::vec4(0.88f, 0.82f, 0.78f, 1.0f);
     m.walnut->roughness = 0.85f;
     m.marbleWhite = mf.ambientCG("Marble012", 2.2f);
-    m.marbleWhite->roughness = 3.2f;          // x map (mean 0.066) -> ~0.21 polished marble
+    m.marbleWhite->roughness = 5.0f;          // x map (mean 0.066) -> ~0.33 honed marble (Phase 6: 0.21 read as wet plastic)
     m.marbleDark = mf.ambientCG("Marble016", 2.2f);
     m.marbleDark->roughness = 0.8f;           // Marble016 map is already honed
     m.travertineBench = std::make_shared<Material>(*m.floorStone);
@@ -372,7 +372,7 @@ void buildMaterials(Ctx& c) {
 
     m.bathTile = mf.ambientCG("Marble012", 1.6f);
     m.bathTile->name = "bathroom marble";
-    m.bathTile->roughness = 3.6f;             // x map -> ~0.24
+    m.bathTile->roughness = 4.8f;             // x map -> ~0.32 honed (Phase 6, was 0.24)
     m.bathTile->baseColor = glm::vec4(1.22f, 1.19f, 1.13f, 1.0f);   // Phase 4: lighter, warmer Carrara (the bath read dark and cold)
     m.garageFloor = mf.polyHaven("brushed_concrete", 2.5f);
     m.garageFloor->name = "garage epoxy concrete";

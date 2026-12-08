@@ -285,50 +285,121 @@ void buildSite(Ctx& c, SceneNode* root) {
         p.flush(root);
     }
 
-    // short lawn grass: GPU-instanced clumps (BlenderKit "Realistic grass clump",
-    // decimated to 2.8k triangles) on a jittered 0.7 m grid near the house, only on turf.
-    // The renderer batches every clump into one instanced draw; distanceFade shrinks them
-    // into the ground between 5 and 8.5 m (the textured lawn carries on beyond). Clumps
-    // overlap into a continuous sward, are tinted to the mean colour of the lawn texture and
-    // shaded with the ground normal, so turf and texture read as one surface.
+    // Lawn grass (Phase 6; replaces the Phase 4-5 clump meshes that shrank away at 5-8.5 m and
+    // left a visible circle): procedural blades, see shaders/common/grass.glsl. The CPU side
+    // builds (1) the turf coverage + ground height map the blades are planted from and that
+    // masks them off paths, beds and paving, and (2) one 2 x 2 m tile of 2,304 blades (7 vertices each),
+    // instanced over every 2 m cell that holds turf, in three levels of detail by the tile
+    // centre's distance: all blades to 12 m, the half with r < 0.5 to 18 m, the fifth with
+    // r < 0.2 to 30.5 m. The shader keeps a blade while r < (7 m / d)^2, d >= tile distance
+    // - 1.42 m, so no level ever lacks a blade the shader would draw.
     {
-        auto grassMat = [&](SceneNode* n) {
-            std::function<void(SceneNode*)> walk = [&](SceneNode* q) {
-                for (MeshDraw& d : q->draws()) {
-                    d.material->distanceFade = vec2(5.0f, 8.5f);
-                    d.material->groundNormal = 0.5f;
-                    d.material->castShadow = false;
-                    d.material->baseColor = glm::vec4(1.5f, 1.3f, 1.0f, 1.0f);   // calibrated: rendered blades match the lawn texture (measured)
-                }
-                for (auto& ch : q->children()) walk(ch.get());
-            };
-            walk(n);
-        };
         auto onTurf = [&](float x, float z) {
             if (x > TX0 - 0.6f && x < TX1 + 0.6f && z > TZ0 - 0.6f && z < TZ1 + 0.6f) return false;   // terrace + walls
             if (x > 4.4f && x < 11.2f && z < TZ1 + 2.4f) return false;                                // garden steps
             if (std::abs(x - 7.8f - 0.9f * std::sin((z - TZ1 - 2.15f) / 0.85f * 0.35f)) < 0.75f && z > TZ1 + 1.7f && z < TZ1 + 12.0f) return false;   // path
             if ((x < -12.4f && x > -16.4f) || (x > 12.4f && x < 16.4f)) if (z > 7.0f && z < 18.8f) return false;   // beds
             if (z > 32.6f || std::abs(x) > 21.2f) return false;                                       // boundary planting
+            if (z < 4.0f) return false;
             return true;
         };
-        int n = 0;
-        const float step = 0.36f;
-        for (float z = 4.0f; z < 32.6f; z += step)
-            for (float x = -21.2f; x < 21.2f; x += step) {
-                float jx = (hash2(x, z) - 0.5f) * 0.3f, jz = (hash2(z + 3.1f, x) - 0.5f) * 0.3f;
-                float px = x + jx, pz = z + jz;
-                if (!onTurf(px, pz)) continue;
-                SceneNode* g = c.place("models/prepared/grass_clump.glb", {px, terrain(px, pz) - 0.01f, pz}, hash2(px, pz) * 360.0f,
-                                       1.0f, false, -1, "grass");
-                if (!g) break;
-                if (n++ == 0) grassMat(g);
-                float k = 0.75f + 0.4f * hash2(pz, px);
-                g->transform.scale = vec3(1.25f * k, 1.0f * k, 1.25f * k);
-                g->updateWorld(glm::mat4(1.0f));
-                g->lodMax = 8.75f;
+        GrassField& gf = c.scene.grass;
+        const float x0 = -22.0f, z0 = 3.4f, cell = 0.1f;
+        gf.width = 440;
+        gf.depth = 300;
+        gf.rect = glm::vec4(x0, z0, 1.0f / (gf.width * cell), 1.0f / (gf.depth * cell));
+        gf.map.resize(static_cast<size_t>(gf.width) * gf.depth);
+        for (int j = 0; j < gf.depth; ++j)
+            for (int i = 0; i < gf.width; ++i) {
+                float x = x0 + (i + 0.5f) * cell, z = z0 + (j + 0.5f) * cell;
+                float cover = 0.0f;   // 2 x 2 supersampled: soft edges along paths and beds
+                for (float dx : {-0.025f, 0.025f})
+                    for (float dz : {-0.025f, 0.025f}) cover += onTurf(x + dx, z + dz) ? 0.25f : 0.0f;
+                gf.map[static_cast<size_t>(j) * gf.width + i] = glm::vec2(cover, terrain(x, z) - 0.005f);
             }
-        LOG_INFO("lawn grass: %d instanced clumps", n);
+
+        // one tile of blades: stratified roots on a 48 x 48 grid (576 / m2), random height / width /
+        // facing; r (the thinning threshold) sorted so the sparse LOD is a prefix
+        struct Blade { glm::vec2 p; float h, w, face, r; };
+        std::vector<Blade> blades;
+        const int N = 48;
+        const float T = 2.0f;
+        for (int j = 0; j < N; ++j)
+            for (int i = 0; i < N; ++i) {
+                float u = (i + 0.15f + 0.7f * hash2(i * 1.7f, j * 3.1f)) / N, v = (j + 0.15f + 0.7f * hash2(j * 2.3f + 5.0f, i * 0.9f)) / N;
+                Blade b;
+                b.p = glm::vec2((u - 0.5f) * T, (v - 0.5f) * T);
+                b.h = 0.09f * (0.7f + 0.6f * hash2(i * 0.37f + 1.0f, j * 0.71f));
+                b.w = 0.0125f * (0.8f + 0.5f * hash2(j * 0.53f + 2.0f, i * 0.29f));
+                b.face = 6.2831853f * hash2(i * 0.11f + 7.0f, j * 0.13f + 3.0f);
+                b.r = hash2(i * 0.91f + 11.0f, j * 0.77f + 13.0f);
+                blades.push_back(b);
+            }
+        std::sort(blades.begin(), blades.end(), [](const Blade& a, const Blade& b) { return a.r < b.r; });
+        auto buildTile = [&](float maxR) {
+            std::vector<Vertex> vtx;
+            std::vector<uint32_t> idx;
+            const float levels[3] = {0.0f, 0.4f, 0.75f};
+            for (const Blade& b : blades) {
+                if (b.r >= maxR) break;
+                uint32_t base = static_cast<uint32_t>(vtx.size());
+                glm::vec2 side = glm::vec2(-std::sin(b.face), std::cos(b.face)) * b.w * 0.5f;
+                auto vert = [&](float level, float s) {
+                    Vertex q;
+                    float taper = std::pow(std::max(1.0f - level, 0.0f), 0.75f);
+                    q.position = glm::vec3(b.p.x + side.x * (s - 0.5f) * 2.0f * taper, b.h * level, b.p.y + side.y * (s - 0.5f) * 2.0f * taper);   // rest pose (bounds)
+                    q.normal = glm::vec3(b.p.x, b.p.y, 0.0f);   // root (x, z): the shader builds the blade
+                    q.uv = glm::vec2(s, level);
+                    q.tangent = glm::vec4(b.h, b.w, b.face, b.r);
+                    vtx.push_back(q);
+                };
+                for (float l : levels) { vert(l, 0.0f); vert(l, 1.0f); }
+                vert(1.0f, 0.5f);
+                for (uint32_t l = 0; l < 2; ++l) {
+                    uint32_t a = base + 2 * l;
+                    idx.insert(idx.end(), {a, a + 1, a + 2, a + 1, a + 3, a + 2});
+                }
+                idx.insert(idx.end(), {base + 4, base + 5, base + 6});
+            }
+            auto mesh = std::make_shared<Mesh>();
+            mesh->upload(vtx, idx);
+            return mesh;
+        };
+        auto full = buildTile(2.0f), half = buildTile(0.5f), fifth = buildTile(0.2f);
+
+        auto blade = std::make_shared<Material>();
+        blade->name = "lawn blades";
+        blade->baseColor = glm::vec4(0.115f, 0.205f, 0.045f, 1.0f);   // irrigated turf (lit tips ~ mean lawn albedo, greener)
+        blade->grassBlades = true;
+        blade->groundNormal = 0.35f;
+        blade->shading = ShadingModel::Foliage;   // back-lit blades glow
+        blade->doubleSided = true;
+        blade->castShadow = false;
+        blade->roughness = 0.5f;
+
+        SceneNode* lawn = root->addChild("lawn blades");
+        int tiles = 0;
+        for (float cz = z0 + 1.0f; cz < z0 + gf.depth * cell; cz += T)
+            for (float cx = x0 + 1.0f; cx < x0 + gf.width * cell; cx += T) {
+                int turf = 0;
+                for (float dx = -0.9f; dx <= 0.91f; dx += 0.45f)
+                    for (float dz = -0.9f; dz <= 0.91f; dz += 0.45f) turf += onTurf(cx + dx, cz + dz);
+                if (turf == 0) continue;
+                SceneNode* t = lawn->addChild("lawn tile");
+                t->transform.position = {cx, terrain(cx, cz), cz};
+                t->transform.rotation = arch::yawQuat(90.0f * std::floor(hash2(cx * 0.37f, cz * 0.61f) * 4.0f));
+                const struct { const std::shared_ptr<Mesh>* mesh; float from, to; } lods[3] = {{&full, 0.0f, 12.0f}, {&half, 12.0f, 18.0f}, {&fifth, 18.0f, 30.5f}};
+                for (const auto& l : lods) {
+                    SceneNode* n = t->addChild("blades");
+                    n->addMesh(*l.mesh, blade);
+                    n->lodMin = l.from;
+                    n->lodMax = l.to;
+                }
+                ++tiles;
+            }
+        lawn->updateWorld(glm::mat4(1.0f));
+        LOG_INFO("lawn grass: %d blade tiles (%d blades each; LODs %d / %d / %d), turf map %dx%d", tiles, static_cast<int>(blades.size()),
+                 full->indexCount() / 15, half->indexCount() / 15, fifth->indexCount() / 15, gf.width, gf.depth);
     }
 
     // clipped hedges: along the south edge of the terrace (low, lets the view through),
