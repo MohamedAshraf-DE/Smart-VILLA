@@ -1,0 +1,56 @@
+// Clustered light culling (Olsson et al. 2012). The view frustum is divided into
+// froxels: 64x64-pixel screen tiles x 24 slices distributed exponentially in depth.
+// One thread per froxel builds its view-space bounding box and keeps every light
+// whose sphere of influence intersects it. The PBR shader then loops only over the
+// (few) lights of its own froxel instead of all lights in the villa.
+#include "common/frame.glsl"
+
+layout(local_size_x = 64) in;
+uniform int uLightCountIn;
+
+vec3 rayAtDepth(vec2 ndc, float depth) {   // point at view distance 'depth' along the ray through ndc
+    vec4 v = uInvProj * vec4(ndc, -1.0, 1.0);
+    v.xyz /= v.w;
+    return v.xyz * (depth / -v.z);
+}
+
+void main() {
+    uint idx = gl_GlobalInvocationID.x;
+    uvec3 dims = uvec3(uCluster.xyz);
+    if (idx >= dims.x * dims.y * dims.z) return;
+    uint x = idx % dims.x, y = (idx / dims.x) % dims.y, z = idx / (dims.x * dims.y);
+
+    // depth range of this slice: inverse of slice = log(d) * scale + bias
+    float d0 = exp((float(z) - uCluster2.x) / uCluster.w);
+    float d1 = exp((float(z + 1u) - uCluster2.x) / uCluster.w);
+    vec2 px0 = vec2(x, y) * uCluster2.w, px1 = min(px0 + uCluster2.w, uScreen.xy);
+    vec2 n0 = px0 * uScreen.zw * 2.0 - 1.0, n1 = px1 * uScreen.zw * 2.0 - 1.0;
+    vec3 bmin = vec3(1e30), bmax = vec3(-1e30);
+    vec2 corners[4] = vec2[](n0, vec2(n1.x, n0.y), vec2(n0.x, n1.y), n1);
+    for (int i = 0; i < 4; ++i) {
+        vec3 a = rayAtDepth(corners[i], d0), b = rayAtDepth(corners[i], d1);
+        bmin = min(bmin, min(a, b));
+        bmax = max(bmax, max(a, b));
+    }
+
+    uint count = 0u;
+    uint baseIdx = idx * uint(CLUSTER_MAX_LIGHTS);
+    for (int i = 0; i < uLightCountIn && count < uint(CLUSTER_MAX_LIGHTS); ++i) {
+        vec4 pr = uLights[i].posRange;
+        vec3 c = (uView * vec4(pr.xyz, 1.0)).xyz;
+        vec3 q = clamp(c, bmin, bmax);           // closest point of the box to the sphere centre
+        vec3 d = c - q;
+        if (dot(d, d) > pr.w * pr.w) continue;
+        // spot lights: reject froxels completely behind the cone apex plane
+        vec4 dc = uLights[i].dirCosOuter;
+        if (dc.w > -1.5) {
+            vec3 axis = mat3(uView) * dc.xyz;
+            vec3 boxC = 0.5 * (bmin + bmax);
+            float boxR = length(bmax - bmin) * 0.5;
+            if (dot(boxC - c, axis) < -boxR) continue;
+        }
+        uClusterLight[baseIdx + count] = uint(i);
+        ++count;
+    }
+    uClusterCount[idx] = count;
+}

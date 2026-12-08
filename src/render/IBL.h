@@ -28,6 +28,9 @@ public:
     GLuint equirectToCube(GLuint equirect, int size, float yawRadians, float clampLuminance);
     // Convolve a mip-mapped cube map into irradiance + prefiltered maps (allocated on first use).
     void   convolve(GLuint sourceCube, int sourceSize, EnvMaps& out, int irradianceSize, int prefilterSize, int mips);
+    // Convolve into layer 'probe' of cube-map arrays, blended with the previous content.
+    void   convolveIntoArray(GLuint sourceCube, int sourceSize, GLuint irrArray, int irrSize, GLuint preArray,
+                             int preSize, int preMips, int probe, float blend);
 
     GLuint brdfLUT() const { return m_brdfLUT; }
     GLuint captureFBO() const { return m_fbo; }
@@ -43,7 +46,7 @@ public:
     static size_t countNonFinite(GLuint texture, int level);
 
 private:
-    void renderCube(Shader& s, GLuint targetCube, int size, int mip);
+    void renderCube(Shader& s, GLuint targetCube, int size, int mip, int layerBase = 0);
 
     Shader m_equirect, m_irradiance, m_prefilter, m_brdf;
     std::shared_ptr<Mesh> m_cube;
@@ -51,5 +54,6 @@ private:
 };
 
 GLuint createCubeMap(int size, int mips, GLenum internalFormat);
+GLuint createCubeMapArray(int size, int mips, int cubes, GLenum internalFormat);
 
 } // namespace sv

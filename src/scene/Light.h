@@ -26,6 +26,9 @@ struct LocalLight {
     float     cosInner = -2.0f, cosOuter = -2.0f;
     int       group = 0;                     // switchable group (downlights, pendant, fireplace ...)
     float     flicker = 0.0f;                // 0..1 animated intensity noise (fireplace)
+    bool      castShadow = false;            // spot lights: shadow map tile in the atlas
+    bool      contactShadow = false;         // short screen-space shadow ray (grounds nearby objects)
+    float     sourceRadius = 0.02f;          // physical emitter size (m): widens tiny highlights
 };
 
 // Colour temperature (Kelvin) -> linear RGB, normalised so max channel = 1.

@@ -31,25 +31,42 @@
 | Animation / timing | `anim/Animator` | interactive objects with eased, time-based state; ray picking |
 | Diagnostics | `diag/Profiler` | GPU timer queries per pass (no stalls: 4-frame ring), frame-time percentiles, RAM / CPU / VRAM |
 | Renderer | `render/Renderer` | frame pipeline below |
-| Showcase | `showcase/LivingRoomScene` | procedural architecture, materials, furniture placement, lights, probes, interactions, cameras, time of day |
+| Showcase (Phase 3) | `showcase/ArchKit`, `showcase/VillaScene`, `VillaArchitecture`, `VillaInterior`, `VillaSite`, `VillaInternal.h` | `ArchKit`: architectural primitives built on `MeshBuilder` (walls with openings, tiled floors on a paving grid, glazing with mullions, glass balustrades, straight stairs), collision and walkable surfaces. The villa builders: structure, interior millwork + furniture + lighting, site (terrain, terrace, pool, garden, driveway, garage). `VillaScene`: materials, day phases, probes, viewpoints, tour, layout export |
+| Showcase (Phase 2) | `showcase/LivingRoomScene` | the Phase 2 living room; still compiled as a reference, not loaded |
 | UI | `render/TextOverlay` | stb_truetype font atlas + one batched draw call. FreeGLUT's bitmap fonts need the legacy pipeline, so they can't be used |
 
-## 3. Frame pipeline (`Renderer::render`)
+## 3. Frame pipeline (`Renderer::render`, Phase 3)
 
 ```
- Scene update (camera, animations, light fades)          CPU, dt-based
+ Scene update (camera + ground following, animations, light fades, day-phase blend)   CPU, dt-based
    │
- 1 Shadow map        4096² D32F, sun orthographic, fitted to the house + terrace and texel-snapped
- 2 Light probes      only when lighting changed: 2 probes × 6 faces × 2 bounces → convolve
- 3 Prepass           depth + view-space normals (single-sample)
- 4 SSAO              16-sample hemisphere, 4×4 rotation noise, depth-aware blur
- 5 Main pass         4× MSAA RGBA16F:  opaque PBR (sorted by material) → sky → transparent (back to front)
- 6 Resolve           MSAA → single-sample HDR
- 7 Exposure          log-luminance mip chain → temporal adaptation (eye adaptation)
- 8 Bloom             6-level progressive down/up-sample (energy-conserving mix)
- 9 Tone map          exposure, AgX (or ACES/Reinhard/none), vignette, sRGB encode, dither → RGBA8
-10 Overlay + present text UI, blit to the window, swap
+ 1 Shadows           sun: 2 cascades (near: rooms around the camera, far: the whole site), cached:
+                     re-rendered only when a caster or the sun moves (hash of transforms);
+                     spot lights: 4096² atlas of 16 tiles (1024²), also cached
+ 2 Light probes      11 room probes (cube-map arrays, max 16): 3 bounces at start, then a few
+                     faces per frame while lighting changes (fades, doors, day phase)
+ 3 Light culling     compute shader: 64 px tiles × 24 log depth slices, max 64 lights per
+                     cluster, from up to 256 lights
+ 4 Prepass + SSAO    depth + view-space normals (single-sample): SSAO, contact shadows, SSR, water depth
+ 5 Main pass         4× MSAA RGBA16F: depth-only pre-pass into the MSAA target, then opaque PBR
+                     with depth test LEQUAL (each sample shaded once) → sky → transparent
+                     (glass, water: dual-source blending, back to front) → resolve
+ 6 Reflection hist.  copy of the HDR frame (mip-mapped): source of next frame's SSR
+ 7 Exposure          128-bin log-luminance histogram, percentile mean, per-phase clamps,
+                     exponential adaptation in EV/s
+ 8 Bloom             6-level progressive down/up-sample
+ 9 Tone map          exposure, AgX, per-phase grade (tint, contrast, saturation), sRGB, dither
+10 Overlay + present text UI, blit, swap
 ```
+
+Draws are instanced: items with the same mesh and material are merged and their world
+matrices passed in a shader storage buffer. Imported vegetation and hedges have three
+levels of detail chosen by camera distance (`SceneNode::lodMin/lodMax`), scaled by the
+quality preset's LOD bias.
+
+### Phase 2 pipeline (for comparison)
+One sun shadow map, 2 probes × 2 bounces, ≤ 32 lights in a uniform buffer, mip-chain average
+exposure, no depth pre-pass in the main target.
 
 Uniform data is uploaded once per frame in two std140 **uniform buffer objects**:
 binding 0 holds the camera and feature switches, binding 1 holds the sun and up to 32 local
@@ -92,8 +109,11 @@ through the doorway.
 
 | Decision | Reason |
 |---|---|
-| Forward renderer + MSAA, not deferred | Few lights (15), glass and additive flames are easy in forward rendering, and MSAA gives clean edges on thin mullions and slats. A deferred G-buffer would need TAA/FXAA and a separate transparency path. |
-| A depth/normal prepass only for SSAO | Keeps forward shading while still providing screen-space AO |
+| Forward renderer + MSAA, not deferred | Glass, water and additive flames are easy in forward rendering, and MSAA gives clean edges on thin mullions, slats and balustrades. Phase 3's 101 lights are handled by clustered culling instead of a G-buffer. |
+| Depth pre-pass in the MSAA target (Phase 3) | Hedges, trees and furnished rooms overdraw heavily; without it the PBR shader ran several times per sample. Measured: main pass 16.0 → 8.6 ms in the garden view at 1080p. Alpha-to-coverage leaves write the same sample mask in both passes (`prepass.frag`), and `invariant gl_Position` guarantees identical depth. |
+| Light colours white-balanced to 3400 K (Phase 3) | `kelvinToRGB` is raw chromaticity; at 2700–2900 K every lamp-lit room rendered saturated orange, like an uncorrected camera. Artificial lights are expressed relative to a 3400 K white point; sky and sun are unchanged. |
+| Sky HDRIs calibrated to one scale (Phase 3) | The four Poly Haven skies are each normalised for display; metered, the night sky was as bright as the afternoon. Per-phase sky intensity (day 1, sunset 0.22, blue hour 0.025, night 0.009) restores the real ratios, so night is dark and the lamps dominate. |
+| Single-sample depth/normal prepass | Input of SSAO, contact shadows, SSR and water refraction, while shading stays forward |
 | HDR (RGBA16F) + tone mapping | Sunlight is ~10⁴ times brighter than the room's shadowed areas, and only HDR + exposure can show both |
 | Sun extracted from the HDRI | One coherent sky: the sun's direction, colour and intensity come from the photograph itself, and that energy is removed from the IBL so it isn't counted twice |
 | Interior light probes | Without them every surface sees the sky, which turns the ceiling green from the lawn (see screenshot `c03`). Re-captured automatically when lights, doors or curtains change. |

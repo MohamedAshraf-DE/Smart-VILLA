@@ -57,4 +57,9 @@ void Mesh::draw() const {
     glDrawElements(GL_TRIANGLES, m_indexCount, GL_UNSIGNED_INT, nullptr);
 }
 
+void Mesh::drawInstanced(int instances) const {
+    glBindVertexArray(m_vao);
+    glDrawElementsInstanced(GL_TRIANGLES, m_indexCount, GL_UNSIGNED_INT, nullptr, instances);
+}
+
 } // namespace sv

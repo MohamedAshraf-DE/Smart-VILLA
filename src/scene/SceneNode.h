@@ -47,6 +47,10 @@ public:
 
     Transform transform;
     bool visible = true;
+    // Level of detail: this node and its children are drawn only while the camera is
+    // between lodMin and lodMax metres from the node's origin (distance bands of LOD0/1/2).
+    float lodMin = 0.0f, lodMax = 1e9f;
+    bool hasLod() const { return lodMin > 0.0f || lodMax < 1e8f; }
 
     const std::string& name() const { return m_name; }
     const glm::mat4& world() const { return m_world; }

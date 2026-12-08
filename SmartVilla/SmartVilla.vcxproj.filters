@@ -36,7 +36,12 @@
     <ClCompile Include="..\src\scene\Light.cpp"><Filter>src\scene</Filter></ClCompile>
     <ClCompile Include="..\src\scene\Scene.cpp"><Filter>src\scene</Filter></ClCompile>
     <ClCompile Include="..\src\scene\SceneNode.cpp"><Filter>src\scene</Filter></ClCompile>
+    <ClCompile Include="..\src\showcase\ArchKit.cpp"><Filter>src\showcase</Filter></ClCompile>
     <ClCompile Include="..\src\showcase\LivingRoomScene.cpp"><Filter>src\showcase</Filter></ClCompile>
+    <ClCompile Include="..\src\showcase\VillaArchitecture.cpp"><Filter>src\showcase</Filter></ClCompile>
+    <ClCompile Include="..\src\showcase\VillaInterior.cpp"><Filter>src\showcase</Filter></ClCompile>
+    <ClCompile Include="..\src\showcase\VillaScene.cpp"><Filter>src\showcase</Filter></ClCompile>
+    <ClCompile Include="..\src\showcase\VillaSite.cpp"><Filter>src\showcase</Filter></ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\src\anim\Animator.h"><Filter>src\anim</Filter></ClInclude>
@@ -49,6 +54,7 @@
     <ClInclude Include="..\src\diag\Profiler.h"><Filter>src\diag</Filter></ClInclude>
     <ClInclude Include="..\src\render\Environment.h"><Filter>src\render</Filter></ClInclude>
     <ClInclude Include="..\src\render\GL.h"><Filter>src\render</Filter></ClInclude>
+    <ClInclude Include="..\src\render\GpuTypes.h"><Filter>src\render</Filter></ClInclude>
     <ClInclude Include="..\src\render\IBL.h"><Filter>src\render</Filter></ClInclude>
     <ClInclude Include="..\src\render\Material.h"><Filter>src\render</Filter></ClInclude>
     <ClInclude Include="..\src\render\Mesh.h"><Filter>src\render</Filter></ClInclude>
@@ -62,22 +68,28 @@
     <ClInclude Include="..\src\scene\Light.h"><Filter>src\scene</Filter></ClInclude>
     <ClInclude Include="..\src\scene\Scene.h"><Filter>src\scene</Filter></ClInclude>
     <ClInclude Include="..\src\scene\SceneNode.h"><Filter>src\scene</Filter></ClInclude>
+    <ClInclude Include="..\src\showcase\ArchKit.h"><Filter>src\showcase</Filter></ClInclude>
     <ClInclude Include="..\src\showcase\LivingRoomScene.h"><Filter>src\showcase</Filter></ClInclude>
+    <ClInclude Include="..\src\showcase\VillaInternal.h"><Filter>src\showcase</Filter></ClInclude>
+    <ClInclude Include="..\src\showcase\VillaScene.h"><Filter>src\showcase</Filter></ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <None Include="..\shaders\adapt.frag"><Filter>shaders</Filter></None>
     <None Include="..\shaders\bloom_down.frag"><Filter>shaders</Filter></None>
     <None Include="..\shaders\bloom_up.frag"><Filter>shaders</Filter></None>
     <None Include="..\shaders\brdf_lut.frag"><Filter>shaders</Filter></None>
+    <None Include="..\shaders\cluster_cull.comp"><Filter>shaders</Filter></None>
     <None Include="..\shaders\common\brdf.glsl"><Filter>shaders\common</Filter></None>
     <None Include="..\shaders\common\frame.glsl"><Filter>shaders\common</Filter></None>
+    <None Include="..\shaders\common\instance.glsl"><Filter>shaders\common</Filter></None>
+    <None Include="..\shaders\common\lighting.glsl"><Filter>shaders\common</Filter></None>
     <None Include="..\shaders\common\material.glsl"><Filter>shaders\common</Filter></None>
     <None Include="..\shaders\common\sampling.glsl"><Filter>shaders\common</Filter></None>
     <None Include="..\shaders\cube.vert"><Filter>shaders</Filter></None>
     <None Include="..\shaders\equirect_to_cube.frag"><Filter>shaders</Filter></None>
+    <None Include="..\shaders\exposure.comp"><Filter>shaders</Filter></None>
     <None Include="..\shaders\fullscreen.vert"><Filter>shaders</Filter></None>
+    <None Include="..\shaders\histogram.comp"><Filter>shaders</Filter></None>
     <None Include="..\shaders\irradiance.frag"><Filter>shaders</Filter></None>
-    <None Include="..\shaders\luminance.frag"><Filter>shaders</Filter></None>
     <None Include="..\shaders\pbr.frag"><Filter>shaders</Filter></None>
     <None Include="..\shaders\pbr.vert"><Filter>shaders</Filter></None>
     <None Include="..\shaders\prefilter.frag"><Filter>shaders</Filter></None>

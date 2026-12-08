@@ -14,3 +14,5 @@ screenshots/
 benchmark/
 checkpoints/*/SmartVilla_phase2.exe
 __pycache__/
+# large video renders (re-encode with tools/blender/encode_video.py)
+deliverables/*.mp4

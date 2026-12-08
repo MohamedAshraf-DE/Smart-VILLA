@@ -79,6 +79,8 @@ public:
     SystemSnapshot sample();   // CPU % is averaged since the previous call
 private:
     unsigned long long m_lastWall = 0, m_lastCpu = 0;
+    unsigned long long m_lastVramWall = 0;
+    double m_vramTotalMB = 0.0, m_vramUsedMB = 0.0;
 };
 
 } // namespace sv

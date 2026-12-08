@@ -54,13 +54,14 @@ void Camera::setMode(Mode m) {
         m_target = m_position + forward() * m_distance;
     }
     if (m == Mode::FirstPerson && m_mode == Mode::Orbit && !noclip)
-        m_position.y = eyeHeight;
+        m_groundValid = false;   // re-find the floor under the camera
     m_mode = m;
 }
 
 void Camera::setPose(const glm::vec3& pos, float yawDeg, float pitchDeg) {
     m_position = pos; m_yaw = yawDeg; m_pitch = pitchDeg;
     m_transition = false;
+    m_groundValid = false;
 }
 
 void Camera::flyTo(const CameraBookmark& b, float seconds) {
@@ -86,18 +87,18 @@ void Camera::startCinematic(const std::vector<CameraBookmark>& path, float secon
     m_transition = false;
 }
 
-void Camera::update(const Input& in, float dt, const std::vector<Collider>& colliders) {
-    if (m_transition) { updateTransition(dt); return; }
+void Camera::update(const Input& in, float dt, const Scene& scene) {
+    if (m_transition) { updateTransition(dt); m_groundValid = false; return; }
     switch (m_mode) {
-        case Mode::FirstPerson: updateFirstPerson(in, dt, colliders); break;
+        case Mode::FirstPerson: updateFirstPerson(in, dt, scene); break;
         case Mode::Orbit: updateOrbit(in, dt); break;
         case Mode::Cinematic: updateCinematic(dt); break;
     }
 }
 
-bool Camera::collides(const glm::vec3& p, const std::vector<Collider>& colliders) const {
-    float feet = p.y - eyeHeight + 0.30f;   // ignore anything lower than a 30 cm step
-    float head = p.y + 0.10f;
+bool Camera::collides(const glm::vec3& p, float feetY, const std::vector<Collider>& colliders) const {
+    float feet = feetY + 0.30f;             // ignore anything lower than a 30 cm step
+    float head = feetY + eyeHeight + 0.10f;
     for (const Collider& c : colliders) {
         if (!c.enabled || c.box.max.y < feet || c.box.min.y > head) continue;
         float cx = std::clamp(p.x, c.box.min.x, c.box.max.x);
@@ -108,7 +109,19 @@ bool Camera::collides(const glm::vec3& p, const std::vector<Collider>& colliders
     return false;
 }
 
-void Camera::updateFirstPerson(const Input& in, float dt, const std::vector<Collider>& colliders) {
+void Camera::updateFirstPerson(const Input& in, float dt, const Scene& scene) {
+    const std::vector<Collider>& colliders = scene.colliders;
+    if (!noclip) {
+        if (!m_groundValid) {   // after a teleport / bookmark: the floor just below the eye
+            m_groundY = scene.groundHeight(m_position.x, m_position.z, m_position.y - eyeHeight);
+            m_groundValid = true;
+        }
+        // Eye height eases towards the floor (stairs feel like steps, not a lift); the
+        // collision test always uses the true floor so a lagging eye never blocks a step.
+        float target = m_groundY + eyeHeight;
+        float k = 1.0f - std::exp(-dt * (target > m_position.y ? 14.0f : 10.0f));
+        m_position.y += (target - m_position.y) * k;
+    }
     const float sens = 0.12f;
     m_yaw += in.mouseDelta.x * sens;
     m_pitch = std::clamp(m_pitch - in.mouseDelta.y * sens, -85.0f, 85.0f);
@@ -135,15 +148,18 @@ void Camera::updateFirstPerson(const Input& in, float dt, const std::vector<Coll
     if (glm::dot(dir, dir) < 1e-6f) return;
     glm::vec3 step = glm::normalize(dir) * speed * dt;
 
-    if (noclip) { m_position += step; return; }
+    if (noclip) { m_position += step; m_groundValid = false; return; }
     // Axis-separated collision response: try X, then Z, so the camera slides along walls.
-    glm::vec3 p = m_position;
-    p.x += step.x;
-    if (!collides(p, colliders)) m_position.x = p.x;
-    p = m_position;
-    p.z += step.z;
-    if (!collides(p, colliders)) m_position.z = p.z;
-    m_position.y = eyeHeight;
+    // A move is also refused where the floor would rise by more than one step.
+    auto tryMove = [&](glm::vec3 p) {
+        float g = scene.groundHeight(p.x, p.z, m_groundY);
+        if (collides(p, std::max(g, m_groundY), colliders)) return false;
+        m_position.x = p.x; m_position.z = p.z;
+        m_groundY = g;
+        return true;
+    };
+    tryMove(m_position + glm::vec3(step.x, 0.0f, 0.0f));
+    tryMove(m_position + glm::vec3(0.0f, 0.0f, step.z));
 }
 
 void Camera::updateOrbit(const Input& in, float dt) {

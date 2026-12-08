@@ -14,13 +14,20 @@ uniform vec4  uPBR;           // x metallic, y roughness, z normal scale, w occl
 uniform vec4  uUV;            // xy scale, zw offset
 uniform vec4  uUV2;           // x rotation (rad), y macro variation, zw normal-map extra scale
 uniform ivec4 uChannels;      // x roughness channel, y metallic channel, z AO channel, w shading model
-uniform ivec4 uModes;         // x alpha mode (0 opaque 1 mask 2 glass 3 additive), y double sided
+uniform ivec4 uModes;         // x alpha mode (0 opaque 1 mask 2 glass 3 additive), y double sided, z alpha-to-coverage
 uniform float uAlphaCutoff;
 uniform float uTransmission;
+uniform vec4  uClearcoat;     // x strength, y roughness (car paint, lacquer)
+uniform vec4  uWater;         // x water level (y, m), y caustics strength, z/w unused
+uniform vec4  uSheen;         // rgb sheen colour (velvet, fabrics), w sheen roughness
+uniform vec4  uWaterAbsorb;   // rgb absorption coefficient per metre (water)
+uniform vec4  uWaterScatter;  // rgb in-scattering colour (water)
 
 #define SHADING_STANDARD 0
 #define SHADING_FOLIAGE  1
 #define SHADING_FLAME    2
+#define SHADING_SCREEN   3
+#define SHADING_WATER    4
 
 vec2 materialUV(vec2 uv) {
     vec2 s = uv * uUV.xy;

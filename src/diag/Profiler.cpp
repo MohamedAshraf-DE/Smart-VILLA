@@ -108,13 +108,22 @@ SystemSnapshot SystemStats::sample() {
     m_lastCpu = cpu;
     m_lastWall = wall;
 
-    // GL_NVX_gpu_memory_info (NVIDIA): values in KiB
-    if (GLEW_NVX_gpu_memory_info) {
+    // GL_NVX_gpu_memory_info (NVIDIA): values in KiB. The query synchronises with the
+    // driver (measured: a ~8 ms frame spike every time it ran), so VRAM is re-read at
+    // most every 10 s and the cached value is reported in between.
+    const unsigned long long tenSeconds = 10ull * 10000000ull;   // FILETIME units: 100 ns
+    if (m_lastVramWall && wall - m_lastVramWall < tenSeconds) {
+        s.vramTotalMB = m_vramTotalMB;
+        s.vramUsedMB = m_vramUsedMB;
+    } else if (GLEW_NVX_gpu_memory_info) {
+        m_lastVramWall = wall;
         GLint total = 0, available = 0;
         glGetIntegerv(GL_GPU_MEMORY_INFO_TOTAL_AVAILABLE_MEMORY_NVX, &total);
         glGetIntegerv(GL_GPU_MEMORY_INFO_CURRENT_AVAILABLE_VIDMEM_NVX, &available);
         s.vramTotalMB = total / 1024.0;
         s.vramUsedMB = (total - available) / 1024.0;
+        m_vramTotalMB = s.vramTotalMB;
+        m_vramUsedMB = s.vramUsedMB;
     }
     return s;
 }

@@ -1,19 +1,25 @@
-# Smart Villa — Phase 2: Modern OpenGL Graphics Foundation
+# Smart Villa — Phase 3: Full Luxury Villa (OpenGL 4.5 + FreeGLUT)
 
-A real-time architectural visualisation of one modern living room (the first room of the future
-Smart Villa), written in C++20 with **OpenGL 4.5 core profile + FreeGLUT** only (GLEW loads the
-OpenGL functions, GLM provides the math, Assimp imports furniture, stb decodes images).
+A real-time architectural visualisation of a complete two-storey luxury villa, written in C++20
+with **OpenGL 4.5 core profile + FreeGLUT** only (GLEW loads the OpenGL functions, GLM provides
+the math, Assimp imports glTF models, stb decodes images). It builds on the Phase 2 renderer.
 
-The architecture is generated in code: floor slab, walls with openings, glazing, ceiling,
-roof overhang, slat wall, marble chimney breast, fireplace, terrace and lawn. Furniture, plants
-and the garden tree are licensed CC0/CC-BY models (see `docs/ASSETS.md`).
+The whole building and site are generated in code from primitives:
+* white cantilevered volumes, cedar and limestone cladding, panoramic glazing;
+* double-height living room, floating oak stair and glass gallery;
+* kitchen and dining, two bedrooms, two bathrooms, corridor and garage;
+* stepped terrace with an LED-lit pool, terrain, driveway and garden.
+
+Furniture, fixtures and planting modules were authored in Blender by script for this project.
+Trees, decor, the car and every texture are licensed CC0/CC-BY downloads (see `docs/ASSETS.md`).
 
 | Document | Contents |
 |---|---|
-| `docs/PHASE2_REPORT.md` | Completion report: results, screenshots, measurements, limitations |
-| `docs/ARCHITECTURE.md` | Modules, frame pipeline, data flow, design decisions |
-| `docs/GRAPHICS_MATH.md` | The mathematics: transforms, PBR, shadows, IBL, tone mapping |
-| `docs/ASSETS.md` | Every external asset, with author, licence and modifications |
+| `docs/PHASE3_REPORT.md` | Phase 3 completion report: requirements → features, fixes, screenshots, performance, limitations, Unity export |
+| `docs/PHASE2_REPORT.md` | Phase 2 report (the single living room) |
+| `docs/ARCHITECTURE.md` | Modules, frame pipeline, design decisions |
+| `docs/GRAPHICS_MATH.md` | The mathematics: transforms, PBR, shadows, IBL, exposure, clustering, white balance |
+| `docs/ASSETS.md` | Every external and authored asset, with author, licence and modifications |
 
 ---
 
@@ -30,8 +36,9 @@ and the garden tree are licensed CC0/CC-BY models (see `docs/ASSETS.md`).
   If vcpkg is somewhere else, either set the environment variable `SMARTVILLA_VCPKG` before
   running `python tools/gen_vcxproj.py`, or pass `/p:VcpkgRoot=D:\path\to\vcpkg\` to MSBuild.
 * The `assets/` folder (already downloaded). To fetch it again: `python tools/fetch_assets.py`.
-  The optimised tree is then rebuilt with Blender:
-  `blender -b --python tools/blender/prepare_jacaranda.py`.
+  The Blender-derived assets are then rebuilt with Blender 5.2 (background mode):
+  `blender -b --factory-startup --python tools/blender/prepare_vegetation.py -- .` (tree LODs) and
+  `blender -b --factory-startup --python tools/blender/author_furniture.py -- .` (authored furniture).
 
 ## 2. Build and run in the Visual Studio GUI
 
@@ -55,42 +62,57 @@ Executables:
 * Debug:   `bin\Debug\SmartVilla.exe`
 
 The Debug build creates a KHR_debug context, so every driver error or warning is logged.
-Its startup is slow (about 35 s) because unoptimised Assimp parses the 900k-triangle tree.
-Use **Release** to look at the scene (about 4 s startup).
+Its startup is slow because unoptimised Assimp parses the 2.2M imported triangles.
+Use **Release** to look at the villa (about 6 s startup).
 
 Command-line build (equivalent):
 ```
 "C:\Program Files\Microsoft Visual Studio\18\Community\MSBuild\Current\Bin\amd64\MSBuild.exe" SmartVilla.sln /p:Configuration=Release /p:Platform=x64 /m
 ```
 
-## 3. Controls (press **H** in the program)
+## 3. Controls (press **F1** in the program)
 
 | Key | Action |
 |---|---|
-| W A S D | walk (Shift = run, Ctrl = slow); collision with walls and furniture |
+| W A S D | walk (Shift = run, Ctrl = slow); collision with walls and furniture; follows floors, stairs and terrain |
 | Right mouse drag, or **M** to capture the mouse | look around |
 | Tab | first-person ⇄ orbit camera (orbit: left drag rotate, right drag pan, wheel zoom) |
 | N | free-fly without collision (Space up, C down) |
-| V / B | fly to the next viewpoint / cinematic tour (Catmull-Rom path) |
-| **E** or left click while looking at it | open/close the door, sliding glass door or curtains |
-| 1 / 2 / 3 | hinged door (**rotation**) / sliding glass (**translation**) / curtains (**scaling**) |
-| L / F | interior lights / fireplace (fade in/out) |
-| K | time of day: Day → Blue hour → Night |
+| V / B | fly to the next of 12 viewpoints / cinematic walkthrough |
+| **E** or left click while looking at it | use the door, slider, garage door or curtains in front of you |
+| 1 2 3 | entrance pivot door (**rotation**) / dining sliders (**translation**) / curtains (**scaling**) |
+| 4 5 6 | garage door (rotation + lift) / balcony slider / bedroom door |
+| L O P F | interior / exterior / pool lights, fireplace (all fade) |
+| K | time of day: afternoon → sunset → blue hour → night (4 s blended transition) |
+| Q | quality preset: Low / Medium / High / Ultra |
 | F2 | performance overlay (FPS, per-pass GPU times, draw calls, RAM, VRAM) |
 | F3 F4 F5 F6 F7 F8 | shadows / SSAO / image-based light / interior probes / bloom / normal maps |
 | F9 / F10 | tone mapper (AgX, ACES, Reinhard, none) / MSAA |
-| G | debug views (albedo, normals, roughness, metallic, AO, direct, indirect, shadow) |
+| ` then G | developer mode, then debug views (albedo, normals, roughness, AO, light complexity, ...) |
 | X, + / − | auto exposure on/off, exposure compensation |
-| R / F12 / F11 / Esc | reload shaders / screenshot to `screenshots/` / fullscreen / quit |
+| R / F12 / F11 / Esc | reload shaders / screenshot / fullscreen / quit |
 
 ## 4. Automated modes
 
 ```
-SmartVilla.exe --capture                       # renders every view + feature comparison to screenshots/, then exits
-SmartVilla.exe --width 1920 --height 1080 --fullscreen --benchmark 60 --label release_1080p
-                                               # 60 s cinematic fly-through, V-Sync off; JSON + CSV in benchmark/
+SmartVilla.exe --capture [--only TEXT]         # every viewpoint in every day phase + comparisons -> screenshots/phase3/
+SmartVilla.exe --fullscreen --width 1920 --height 1080 --benchmark 80 --label final [--quality high]
+                                               # cinematic walkthrough, V-Sync off; JSON + CSV in benchmark/
+SmartVilla.exe --benchmark 5 --view 0          # same statistics for one fixed viewpoint (profiling)
+SmartVilla.exe --fullscreen --width 1920 --height 1080 --record DIR
+                                               # offline walkthrough, day to night, 30 fps JPEG frames
+blender -b --factory-startup --python tools/blender/encode_video.py -- DIR deliverables/walkthrough.mp4 30
+blender -b --factory-startup --python tools/blender/validate_layout.py -- .
+                                               # floating / clash / overlap checks + top-down plan (export/)
 SmartVilla.exe --gldebug                       # debug context in a Release build
 ```
+
+Every start writes `export/villa_layout.json`, which lists:
+* model placements, with world bounds;
+* lights, probes, walkable surfaces, colliders and procedural boxes;
+* a terrain height grid and the viewpoints.
+
+This is the placement data for rebuilding the villa in Unity HDRP.
 
 ## 5. Folder structure
 
@@ -103,10 +125,11 @@ src/scene/                   scene graph (TRS transforms), lights, camera, scene
 src/anim/                    animated interactive objects (door, sliding door, curtains)
 src/assets/                  glTF/GLB model loading (Assimp) -> meshes + PBR materials
 src/diag/                    GPU timer queries, frame-time statistics, RAM/CPU/VRAM sampling
-src/showcase/                the procedural living room (architecture, materials, lights, cameras)
+src/showcase/                the procedural villa: ArchKit (architectural primitives), Villa* builders, Phase 2 room
 shaders/                     GLSL 4.50 (shared code in shaders/common/)
 assets/                      textures, HDRI, models + asset_manifest.json (licences)
 tools/                       asset download, project generation, Blender scripts
-screenshots/  benchmark/  logs/   generated output
+screenshots/phase2|phase3/  benchmark/  logs/  export/   generated output
+deliverables/                walkthrough video, comparison sheets
 docs/                        documentation
 ```

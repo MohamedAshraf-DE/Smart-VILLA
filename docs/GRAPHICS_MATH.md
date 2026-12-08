@@ -1,4 +1,4 @@
-# Graphics mathematics used in Smart Villa (Phase 2)
+# Graphics mathematics used in Smart Villa (Phases 2 and 3)
 
 Conventions: right-handed, **Y up, units in metres**. The camera with yaw 0 looks down −Z.
 Matrices are column-major (GLM/GLSL), so a point is transformed as `p' = M · p`.
@@ -161,3 +161,98 @@ that is not the sun.
 averages them. Thin geometry (mullions, slats, chair legs) stays stable while moving.
 Texture aliasing is handled by mipmaps + 16× anisotropic filtering, and specular aliasing by
 the roughness widening in section 2.
+
+---
+
+# Phase 3 additions
+
+## 8. Clustered lighting (101 lights)
+
+The view frustum is cut into **froxels**: 64 × 64-pixel screen tiles × 24 depth slices. The slices
+are spaced exponentially, so near slices are thin and far slices thick, matching perspective:
+
+    slice(z) = ⌊ log(z) · S / log(far/near) − S · log(near) / log(far/near) ⌋,   S = 24
+
+A compute shader (`cluster_cull.comp`) intersects each light's bounding sphere (spot lights:
+the sphere around their cone) with each froxel's view-space box and writes up to 64 light
+indices per froxel. The fragment shader evaluates only the lights listed for its own froxel,
+so cost depends on the lights that actually reach a pixel, not on the 101 in the villa.
+
+## 9. Auto exposure from a histogram
+
+The HDR frame's log₂ luminance is binned into 128 bins (`histogram.comp`). `exposure.comp`
+averages the bins between the 40th and 95th percentiles, which ignores dark corners and tiny
+bright sources (sun disc, lamp bulbs, glints). The metered value is then
+
+    L_target = clamp(L_measured, L_min(phase), L_max(phase))           (log₂ units)
+    L_t      = L_{t−1} + clamp((L_target − L_{t−1})(1 − e^{−k·Δt}), ±r·Δt)
+    exposure = 0.18 / 2^{L_t} · 2^{bias(phase)}
+
+The clamp is what keeps **night dark**: a camera that may only brighten a scene down to
+L_min = −6.2 cannot turn a moonlit lawn into daylight, while a lamp-lit interior still gets
+enough exposure. The rate limit r (EV per second) prevents flashes when walking from a dark
+room onto the sunny terrace. Phase changes interpolate the clamps with smoothstep, so
+transitions are gradual.
+
+## 10. Calibrating the four skies
+
+Each HDRI from Poly Haven is normalised for display, not for a common camera. Metered with the
+clamps open (garden view), the four skies gave log₂ average luminance −1.7 (afternoon), −0.6
+(sunset), −0.1 (dusk) and −1.5 (night). Real ratios are roughly 1 : 2^{−1.5} : 2^{−4} : 2^{−7.5}.
+Each phase therefore scales its sky (and the extracted sun) by `skyIntensity` = 1, 0.22, 0.025,
+0.009. Lamps keep their absolute intensity, so after dark they dominate, as in reality.
+Between phases the intensity is blended in **log space**, `I = 2^{lerp(log₂ I_a, log₂ I_b, t)}`,
+so a fade over four stops looks even instead of collapsing in the first instant.
+
+## 11. White balance of lamp colours (von Kries)
+
+`kelvinToRGB(T)` returns the linear chromaticity of a black body, e.g. 2900 K ≈ (1, 0.45, 0.17).
+Rendered as-is, every warm-lit room turns saturated orange: an uncorrected camera. A
+photographer sets the white balance near 3200–3500 K. Per-channel (von Kries) adaptation to a
+3400 K white point does the same:
+
+    c(T) = rgb(T) / rgb(3400 K),     then normalised so max(c) = 1
+
+A 2700 K lamp stays visibly warmer than a 4000 K one, and the daylight sky is unaffected.
+
+## 12. Depth pre-pass and invariance
+
+The main pass first renders depth only into the 4× MSAA target, then shades with
+`glDepthFunc(GL_LEQUAL)` and depth writes off. A sample is shaded only if its depth equals the
+nearest depth, so each visible sample runs the expensive PBR shader once, however many
+surfaces overlap it (leaf layers, hedges, furniture behind furniture). Two conditions make it
+exact:
+
+* Both passes must compute **bit-identical** `gl_Position`. They are different programs built
+  from the same `pbr.vert`, so the output is declared `invariant`.
+* Alpha-to-coverage leaves must cover the **same samples** in both passes. The pre-pass
+  computes the same sharpened coverage `a' = clamp((a − cutoff)/fwidth(a) + 0.5, 0, 1)` as the
+  shading pass, and the hardware turns equal a' into equal sample masks.
+
+Measured at 1920 × 1080 (garden view): main pass 15.8 → 8.6 ms.
+
+## 13. A NaN that spread through the probes
+
+Black ground-floor rooms were traced to 9 of 11 probes containing only NaN. The source was
+`pow(1 − u, 5)` in the Schlick Fresnel term: rounding can make `u = dot(V, H)` slightly larger
+than 1, and `pow` of a negative base is undefined in GLSL (NaN on this GPU). One NaN pixel in
+a probe face spreads to every texel of the convolved irradiance map (each output integrates
+the whole sphere), and then to every probe that sees that room in the next bounce. All such
+bases are clamped, `pow(max(1 − u, 0), 5)`, and probe capture logs the mean irradiance per
+probe at start-up so a repeat would be visible immediately.
+
+## 14. Cameras defined by look-at points
+
+Viewpoints and the tour are defined by an eye position and a target. With the camera's
+convention `forward = (sin ψ cos θ, sin θ, −cos ψ cos θ)`:
+
+    d = normalize(target − eye),   ψ = atan2(d.x, −d.z),   θ = asin(d.y)
+
+which replaced hand-entered yaw angles, several of which were looking away from the subject.
+
+## 15. Ground following and stairs
+
+The first-person camera queries the highest walkable surface under it whose top is at most
+one step (0.45 m) above the current feet height, falling back to the terrain height function.
+The eye height then eases toward it, `y ← y + (target − y)(1 − e^{−λΔt})` (λ = 14 going up,
+10 going down), which climbs the 0.18 m risers of the stair smoothly at any frame rate.

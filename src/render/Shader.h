@@ -23,12 +23,14 @@ public:
     // vs/fs are file names relative to shaders/, defines like "SHADOW_PASS;ALPHA_TEST".
     bool load(const std::string& name, const std::string& vsFile, const std::string& fsFile,
               const std::string& defines = "");
+    bool loadCompute(const std::string& name, const std::string& csFile, const std::string& defines = "");
     bool reload();          // hot reload (F5); keeps the old program if compilation fails
     void use() const { glUseProgram(m_program); }
     GLuint id() const { return m_program; }
     const std::string& name() const { return m_name; }
 
-    GLint loc(const char* uniform);
+    GLint loc(const char* uniform);              // pass string literals (cached by address)
+    GLint locByName(const std::string& uniform);  // for computed names
     void set(const char* u, int v)              { glUniform1i(loc(u), v); }
     void set(const char* u, float v)            { glUniform1f(loc(u), v); }
     void set(const char* u, const glm::vec2& v) { glUniform2fv(loc(u), 1, &v[0]); }
@@ -46,6 +48,7 @@ private:
     GLuint m_program = 0;
     std::string m_name, m_vs, m_fs, m_defines;
     std::unordered_map<std::string, GLint> m_locations;
+    std::unordered_map<const void*, GLint> m_fastLocations;   // keyed by string-literal address
 };
 
 } // namespace sv

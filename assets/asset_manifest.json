@@ -13,6 +13,58 @@
     "modifications": "none"
   },
   {
+    "id": "qwantani_afternoon_puresky",
+    "name": "Qwantani Afternoon (Pure Sky)",
+    "type": "hdri",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/qwantani_afternoon_puresky",
+    "author": "Greg Zaal, Jarod Guest",
+    "license": "CC0-1.0",
+    "files": [
+      "hdri/qwantani_afternoon_puresky_4k.hdr"
+    ],
+    "modifications": "none"
+  },
+  {
+    "id": "qwantani_sunset_puresky",
+    "name": "Qwantani Sunset (Pure Sky)",
+    "type": "hdri",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/qwantani_sunset_puresky",
+    "author": "Greg Zaal, Jarod Guest",
+    "license": "CC0-1.0",
+    "files": [
+      "hdri/qwantani_sunset_puresky_4k.hdr"
+    ],
+    "modifications": "none"
+  },
+  {
+    "id": "qwantani_dusk_2_puresky",
+    "name": "Qwantani Dusk 2 (Pure Sky)",
+    "type": "hdri",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/qwantani_dusk_2_puresky",
+    "author": "Greg Zaal, Jarod Guest",
+    "license": "CC0-1.0",
+    "files": [
+      "hdri/qwantani_dusk_2_puresky_4k.hdr"
+    ],
+    "modifications": "none"
+  },
+  {
+    "id": "qwantani_night_puresky",
+    "name": "Qwantani Night (Pure Sky)",
+    "type": "hdri",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/qwantani_night_puresky",
+    "author": "Greg Zaal, Jarod Guest",
+    "license": "CC0-1.0",
+    "files": [
+      "hdri/qwantani_night_puresky_4k.hdr"
+    ],
+    "modifications": "none"
+  },
+  {
     "id": "laminate_floor_02",
     "name": "Laminate Floor 02",
     "type": "texture",
@@ -90,6 +142,231 @@
     "modifications": "none"
   },
   {
+    "id": "oak_veneer_01",
+    "name": "Oak Veneer 01",
+    "type": "texture",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/oak_veneer_01",
+    "author": "Jenelle van Heerden",
+    "license": "CC0-1.0",
+    "files": [
+      "textures/oak_veneer_01/oak_veneer_01_diffuse_2k.jpg",
+      "textures/oak_veneer_01/oak_veneer_01_nor_gl_2k.jpg",
+      "textures/oak_veneer_01/oak_veneer_01_rough_2k.jpg"
+    ],
+    "modifications": "none"
+  },
+  {
+    "id": "herringbone_parquet",
+    "name": "Herringbone Parquet",
+    "type": "texture",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/herringbone_parquet",
+    "author": "Jenelle van Heerden, Sergej Majboroda",
+    "license": "CC0-1.0",
+    "files": [
+      "textures/herringbone_parquet/herringbone_parquet_diffuse_2k.jpg",
+      "textures/herringbone_parquet/herringbone_parquet_nor_gl_2k.jpg",
+      "textures/herringbone_parquet/herringbone_parquet_rough_2k.jpg"
+    ],
+    "modifications": "none"
+  },
+  {
+    "id": "japanese_cedar_planks",
+    "name": "Japanese Cedar Planks",
+    "type": "texture",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/japanese_cedar_planks",
+    "author": "Charlotte Baglioni, Rico Cilliers",
+    "license": "CC0-1.0",
+    "files": [
+      "textures/japanese_cedar_planks/japanese_cedar_planks_diffuse_2k.jpg",
+      "textures/japanese_cedar_planks/japanese_cedar_planks_nor_gl_2k.jpg",
+      "textures/japanese_cedar_planks/japanese_cedar_planks_rough_2k.jpg"
+    ],
+    "modifications": "none"
+  },
+  {
+    "id": "white_plaster_02",
+    "name": "White Plaster 02",
+    "type": "texture",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/white_plaster_02",
+    "author": "Rob Tuytel",
+    "license": "CC0-1.0",
+    "files": [
+      "textures/white_plaster_02/white_plaster_02_diffuse_2k.jpg",
+      "textures/white_plaster_02/white_plaster_02_nor_gl_2k.jpg",
+      "textures/white_plaster_02/white_plaster_02_rough_2k.jpg"
+    ],
+    "modifications": "none"
+  },
+  {
+    "id": "marble_01",
+    "name": "Marble 01",
+    "type": "texture",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/marble_01",
+    "author": "Rob Tuytel",
+    "license": "CC0-1.0",
+    "files": [
+      "textures/marble_01/marble_01_diffuse_2k.jpg",
+      "textures/marble_01/marble_01_nor_gl_2k.jpg",
+      "textures/marble_01/marble_01_rough_2k.jpg"
+    ],
+    "modifications": "none"
+  },
+  {
+    "id": "marble_tiles",
+    "name": "Marble Tiles",
+    "type": "texture",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/marble_tiles",
+    "author": "Charlotte Baglioni",
+    "license": "CC0-1.0",
+    "files": [
+      "textures/marble_tiles/marble_tiles_diffuse_2k.jpg",
+      "textures/marble_tiles/marble_tiles_nor_gl_2k.jpg",
+      "textures/marble_tiles/marble_tiles_rough_2k.jpg"
+    ],
+    "modifications": "none"
+  },
+  {
+    "id": "long_white_tiles",
+    "name": "Long White Tiles",
+    "type": "texture",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/long_white_tiles",
+    "author": "Jenelle van Heerden, Sergej Majboroda",
+    "license": "CC0-1.0",
+    "files": [
+      "textures/long_white_tiles/long_white_tiles_diffuse_2k.jpg",
+      "textures/long_white_tiles/long_white_tiles_nor_gl_2k.jpg",
+      "textures/long_white_tiles/long_white_tiles_rough_2k.jpg"
+    ],
+    "modifications": "none"
+  },
+  {
+    "id": "marble_mosaic_tiles",
+    "name": "Marble Mosaic Tiles",
+    "type": "texture",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/marble_mosaic_tiles",
+    "author": "Amal Kumar",
+    "license": "CC0-1.0",
+    "files": [
+      "textures/marble_mosaic_tiles/marble_mosaic_tiles_diffuse_2k.jpg",
+      "textures/marble_mosaic_tiles/marble_mosaic_tiles_nor_gl_2k.jpg",
+      "textures/marble_mosaic_tiles/marble_mosaic_tiles_rough_2k.jpg"
+    ],
+    "modifications": "none"
+  },
+  {
+    "id": "clean_pebbles",
+    "name": "Clean Pebbles",
+    "type": "texture",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/clean_pebbles",
+    "author": "Dario Barresi, Charlotte Baglioni",
+    "license": "CC0-1.0",
+    "files": [
+      "textures/clean_pebbles/clean_pebbles_diffuse_2k.jpg",
+      "textures/clean_pebbles/clean_pebbles_nor_gl_2k.jpg",
+      "textures/clean_pebbles/clean_pebbles_rough_2k.jpg"
+    ],
+    "modifications": "none"
+  },
+  {
+    "id": "brushed_concrete",
+    "name": "Brushed Concrete ",
+    "type": "texture",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/brushed_concrete",
+    "author": "Dario Barresi, Dimitrios Savva",
+    "license": "CC0-1.0",
+    "files": [
+      "textures/brushed_concrete/brushed_concrete_diffuse_2k.jpg",
+      "textures/brushed_concrete/brushed_concrete_nor_gl_2k.jpg",
+      "textures/brushed_concrete/brushed_concrete_rough_2k.jpg"
+    ],
+    "modifications": "none"
+  },
+  {
+    "id": "wool_boucle",
+    "name": "Wool Boucle",
+    "type": "texture",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/wool_boucle",
+    "author": "colormass, Rico Cilliers",
+    "license": "CC0-1.0",
+    "files": [
+      "textures/wool_boucle/wool_boucle_diffuse_2k.jpg",
+      "textures/wool_boucle/wool_boucle_nor_gl_2k.jpg",
+      "textures/wool_boucle/wool_boucle_rough_2k.jpg"
+    ],
+    "modifications": "none"
+  },
+  {
+    "id": "rough_linen",
+    "name": "Rough Linen",
+    "type": "texture",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/rough_linen",
+    "author": "colormass, Rico Cilliers",
+    "license": "CC0-1.0",
+    "files": [
+      "textures/rough_linen/rough_linen_diffuse_2k.jpg",
+      "textures/rough_linen/rough_linen_nor_gl_2k.jpg",
+      "textures/rough_linen/rough_linen_rough_2k.jpg"
+    ],
+    "modifications": "none"
+  },
+  {
+    "id": "velour_velvet",
+    "name": "Velour Velvet",
+    "type": "texture",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/velour_velvet",
+    "author": "colormass, Rico Cilliers",
+    "license": "CC0-1.0",
+    "files": [
+      "textures/velour_velvet/velour_velvet_diffuse_2k.jpg",
+      "textures/velour_velvet/velour_velvet_nor_gl_2k.jpg",
+      "textures/velour_velvet/velour_velvet_rough_2k.jpg"
+    ],
+    "modifications": "none"
+  },
+  {
+    "id": "leather_white",
+    "name": "Leather White",
+    "type": "texture",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/leather_white",
+    "author": "Rob Tuytel",
+    "license": "CC0-1.0",
+    "files": [
+      "textures/leather_white/leather_white_diffuse_2k.jpg",
+      "textures/leather_white/leather_white_nor_gl_2k.jpg",
+      "textures/leather_white/leather_white_rough_2k.jpg"
+    ],
+    "modifications": "none"
+  },
+  {
+    "id": "poly_wool_herringbone",
+    "name": "Poly Wool Herringbone",
+    "type": "texture",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/poly_wool_herringbone",
+    "author": "colormass, Rico Cilliers",
+    "license": "CC0-1.0",
+    "files": [
+      "textures/poly_wool_herringbone/poly_wool_herringbone_diffuse_2k.jpg",
+      "textures/poly_wool_herringbone/poly_wool_herringbone_nor_gl_2k.jpg",
+      "textures/poly_wool_herringbone/poly_wool_herringbone_rough_2k.jpg"
+    ],
+    "modifications": "none"
+  },
+  {
     "id": "mid_century_lounge_chair",
     "name": "Mid Century Lounge Chair",
     "type": "model",
@@ -104,7 +381,7 @@
       "models/mid_century_lounge_chair/textures/mid_century_lounge_chair_arm_2k.jpg",
       "models/mid_century_lounge_chair/mid_century_lounge_chair.bin"
     ],
-    "modifications": "none (placed, rotated and scaled at load time only)"
+    "modifications": "none (see docs/ASSETS.md for Blender steps)"
   },
   {
     "id": "modern_arm_chair_01",
@@ -124,7 +401,7 @@
       "models/modern_arm_chair_01/textures/modern_arm_chair_01_legs_nor_gl_2k.jpg",
       "models/modern_arm_chair_01/textures/modern_arm_chair_01_pillow_arm_2k.jpg"
     ],
-    "modifications": "none (placed, rotated and scaled at load time only)"
+    "modifications": "none (see docs/ASSETS.md for Blender steps)"
   },
   {
     "id": "modern_coffee_table_01",
@@ -141,7 +418,7 @@
       "models/modern_coffee_table_01/textures/modern_coffee_table_01_diff_2k.jpg",
       "models/modern_coffee_table_01/textures/modern_coffee_table_01_nor_gl_2k.jpg"
     ],
-    "modifications": "none (placed, rotated and scaled at load time only)"
+    "modifications": "none (see docs/ASSETS.md for Blender steps)"
   },
   {
     "id": "coffee_table_round_01",
@@ -158,7 +435,7 @@
       "models/coffee_table_round_01/coffee_table_round_01.bin",
       "models/coffee_table_round_01/textures/coffee_table_round_01_nor_gl_1k.jpg"
     ],
-    "modifications": "none (placed, rotated and scaled at load time only)"
+    "modifications": "none (see docs/ASSETS.md for Blender steps)"
   },
   {
     "id": "modern_wooden_cabinet",
@@ -175,7 +452,7 @@
       "models/modern_wooden_cabinet/textures/modern_wooden_cabinet_diff_2k.jpg",
       "models/modern_wooden_cabinet/textures/modern_wooden_cabinet_nor_gl_2k.jpg"
     ],
-    "modifications": "none (placed, rotated and scaled at load time only)"
+    "modifications": "none (see docs/ASSETS.md for Blender steps)"
   },
   {
     "id": "potted_plant_02",
@@ -195,7 +472,7 @@
       "models/potted_plant_02/textures/potted_plant_02_pot_nor_gl_2k.jpg",
       "models/potted_plant_02/textures/potted_plant_02_pot_rough_2k.jpg"
     ],
-    "modifications": "none (placed, rotated and scaled at load time only)"
+    "modifications": "none (see docs/ASSETS.md for Blender steps)"
   },
   {
     "id": "ceramic_vase_01",
@@ -212,7 +489,7 @@
       "models/ceramic_vase_01/textures/ceramic_vase_01_arm_1k.jpg",
       "models/ceramic_vase_01/ceramic_vase_01.bin"
     ],
-    "modifications": "none (placed, rotated and scaled at load time only)"
+    "modifications": "none (see docs/ASSETS.md for Blender steps)"
   },
   {
     "id": "modern_ceiling_lamp_01",
@@ -229,7 +506,7 @@
       "models/modern_ceiling_lamp_01/modern_ceiling_lamp_01.bin",
       "models/modern_ceiling_lamp_01/textures/modern_ceiling_lamp_01_nor_gl_1k.jpg"
     ],
-    "modifications": "none (placed, rotated and scaled at load time only)"
+    "modifications": "none (see docs/ASSETS.md for Blender steps)"
   },
   {
     "id": "jacaranda_tree",
@@ -254,6 +531,162 @@
       "models/jacaranda_tree/textures/jacaranda_tree_leaves_alpha_2k.jpg"
     ],
     "modifications": "Original kept unmodified as the Blender source. A derived file models/jacaranda_tree_opt/jacaranda_tree_opt.glb (used at runtime) was produced by tools/blender/prepare_jacaranda.py: meshes split by material, trunk/branches decimated (collapse ratio 0.12), 30% of leaf cards kept (deterministic seed 7) and enlarged 1.25x, diffuse + leaves_alpha merged into one RGBA PNG; 3,863,832 -> 900,111 triangles."
+  },
+  {
+    "id": "island_tree_01",
+    "name": "Island Tree 01",
+    "type": "model",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/island_tree_01",
+    "author": "Rob Tuytel, Rico Cilliers",
+    "license": "CC0-1.0",
+    "files": [
+      "models/island_tree_01/island_tree_01.gltf",
+      "models/island_tree_01/textures/island_tree_01_nor_gl_2k.jpg",
+      "models/island_tree_01/textures/island_tree_01_diff_2k.jpg",
+      "models/island_tree_01/textures/island_tree_01_arm_2k.jpg",
+      "models/island_tree_01/textures/island_tree_01_leaves_nor_gl_2k.jpg",
+      "models/island_tree_01/textures/island_tree_01_leaves_diff_2k.jpg",
+      "models/island_tree_01/textures/island_tree_01_leaves_arm_2k.jpg",
+      "models/island_tree_01/textures/island_tree_01_branches_nor_gl_2k.jpg",
+      "models/island_tree_01/textures/island_tree_01_branches_diff_2k.jpg",
+      "models/island_tree_01/textures/island_tree_01_branches_arm_2k.jpg",
+      "models/island_tree_01/island_tree_01.bin"
+    ],
+    "modifications": "none (see docs/ASSETS.md for Blender steps)"
+  },
+  {
+    "id": "island_tree_02",
+    "name": "Island Tree 02",
+    "type": "model",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/island_tree_02",
+    "author": "Rob Tuytel, Rico Cilliers",
+    "license": "CC0-1.0",
+    "files": [
+      "models/island_tree_02/island_tree_02.gltf",
+      "models/island_tree_02/textures/island_tree_02_nor_gl_2k.jpg",
+      "models/island_tree_02/textures/island_tree_02_diff_2k.jpg",
+      "models/island_tree_02/textures/island_tree_02_arm_2k.jpg",
+      "models/island_tree_02/textures/island_tree_02_leaves_nor_gl_2k.jpg",
+      "models/island_tree_02/textures/island_tree_02_leaves_diff_2k.jpg",
+      "models/island_tree_02/textures/island_tree_02_leaves_arm_2k.jpg",
+      "models/island_tree_02/textures/island_tree_02_branches_nor_gl_2k.jpg",
+      "models/island_tree_02/textures/island_tree_02_branches_diff_2k.jpg",
+      "models/island_tree_02/textures/island_tree_02_branches_arm_2k.jpg",
+      "models/island_tree_02/island_tree_02.bin"
+    ],
+    "modifications": "none (see docs/ASSETS.md for Blender steps)"
+  },
+  {
+    "id": "tree_small_02",
+    "name": "Tree Small 02",
+    "type": "model",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/tree_small_02",
+    "author": "Rico Cilliers",
+    "license": "CC0-1.0",
+    "files": [
+      "models/tree_small_02/tree_small_02.gltf",
+      "models/tree_small_02/textures/tree_small_02_branch_nor_gl_2k.jpg",
+      "models/tree_small_02/textures/tree_small_02_branch_diff_2k.jpg",
+      "models/tree_small_02/textures/tree_small_02_branch_arm_2k.jpg",
+      "models/tree_small_02/textures/tree_small_02_leaves_nor_gl_2k.jpg",
+      "models/tree_small_02/textures/tree_small_02_leaves_diff_2k.jpg",
+      "models/tree_small_02/textures/tree_small_02_leaves_arm_2k.jpg",
+      "models/tree_small_02/textures/tree_small_02_nor_gl_2k.jpg",
+      "models/tree_small_02/textures/tree_small_02_diff_2k.jpg",
+      "models/tree_small_02/textures/tree_small_02_arm_2k.jpg",
+      "models/tree_small_02/tree_small_02.bin"
+    ],
+    "modifications": "none (see docs/ASSETS.md for Blender steps)"
+  },
+  {
+    "id": "potted_plant_04",
+    "name": "Potted Plant 04",
+    "type": "model",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/potted_plant_04",
+    "author": "James Ray Cock",
+    "license": "CC0-1.0",
+    "files": [
+      "models/potted_plant_04/potted_plant_04.gltf",
+      "models/potted_plant_04/textures/potted_plant_04_diff_2k.jpg",
+      "models/potted_plant_04/potted_plant_04.bin",
+      "models/potted_plant_04/textures/potted_plant_04_nor_gl_2k.jpg",
+      "models/potted_plant_04/textures/potted_plant_04_arm_2k.jpg"
+    ],
+    "modifications": "none (see docs/ASSETS.md for Blender steps)"
+  },
+  {
+    "id": "ceramic_vase_03",
+    "name": "Ceramic Vase 03",
+    "type": "model",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/ceramic_vase_03",
+    "author": "James Ray Cock",
+    "license": "CC0-1.0",
+    "files": [
+      "models/ceramic_vase_03/ceramic_vase_03.gltf",
+      "models/ceramic_vase_03/textures/ceramic_vase_03_diff_2k.jpg",
+      "models/ceramic_vase_03/textures/ceramic_vase_03_nor_gl_2k.jpg",
+      "models/ceramic_vase_03/textures/ceramic_vase_03_rough_2k.jpg",
+      "models/ceramic_vase_03/ceramic_vase_03.bin"
+    ],
+    "modifications": "none (see docs/ASSETS.md for Blender steps)"
+  },
+  {
+    "id": "boulder_01",
+    "name": "Boulder 01",
+    "type": "model",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/boulder_01",
+    "author": "Rico Cilliers",
+    "license": "CC0-1.0",
+    "files": [
+      "models/boulder_01/boulder_01.gltf",
+      "models/boulder_01/textures/boulder_01_nor_gl_2k.jpg",
+      "models/boulder_01/textures/boulder_01_diff_2k.jpg",
+      "models/boulder_01/boulder_01.bin",
+      "models/boulder_01/textures/boulder_01_arm_2k.jpg"
+    ],
+    "modifications": "none (see docs/ASSETS.md for Blender steps)"
+  },
+  {
+    "id": "standing_picture_frame_02",
+    "name": "Standing Picture Frame 02",
+    "type": "model",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/standing_picture_frame_02",
+    "author": "James Ray Cock",
+    "license": "CC0-1.0",
+    "files": [
+      "models/standing_picture_frame_02/standing_picture_frame_02.gltf",
+      "models/standing_picture_frame_02/textures/standing_picture_frame_02_nor_gl_1k.jpg",
+      "models/standing_picture_frame_02/textures/standing_picture_frame_02_artwork_rough_1k.jpg",
+      "models/standing_picture_frame_02/textures/standing_picture_frame_02_artwork_diff_1k.jpg",
+      "models/standing_picture_frame_02/standing_picture_frame_02.bin",
+      "models/standing_picture_frame_02/textures/standing_picture_frame_02_arm_1k.jpg",
+      "models/standing_picture_frame_02/textures/standing_picture_frame_02_diff_1k.jpg"
+    ],
+    "modifications": "none (see docs/ASSETS.md for Blender steps)"
+  },
+  {
+    "id": "wooden_bowl_01",
+    "name": "Wooden Bowl 01",
+    "type": "model",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/wooden_bowl_01",
+    "author": "Oliver Harries",
+    "license": "CC0-1.0",
+    "files": [
+      "models/wooden_bowl_01/wooden_bowl_01.gltf",
+      "models/wooden_bowl_01/textures/wooden_bowl_01_diff_1k.jpg",
+      "models/wooden_bowl_01/wooden_bowl_01.bin",
+      "models/wooden_bowl_01/textures/wooden_bowl_01_nor_gl_1k.jpg",
+      "models/wooden_bowl_01/textures/wooden_bowl_01_arm_1k.jpg"
+    ],
+    "modifications": "none (see docs/ASSETS.md for Blender steps)"
   },
   {
     "id": "Marble016",
@@ -316,6 +749,34 @@
     "modifications": "only the listed maps were kept"
   },
   {
+    "id": "CarConcept",
+    "name": "CarConcept",
+    "type": "model",
+    "source": "Khronos glTF-Sample-Assets",
+    "url": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept",
+    "author": "(c) 2024 Darmstadt Graphics Group GmbH, Eric Chadwick; based on a CC0 model by Unity Fan",
+    "license": "CC-BY-4.0",
+    "license_url": "https://creativecommons.org/licenses/by/4.0/legalcode",
+    "files": [
+      "models/CarConcept/CarConcept.glb"
+    ],
+    "modifications": "none (placed, rotated and scaled at load time only)"
+  },
+  {
+    "id": "GlassVaseFlowers",
+    "name": "GlassVaseFlowers",
+    "type": "model",
+    "source": "Khronos glTF-Sample-Assets",
+    "url": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/GlassVaseFlowers",
+    "author": "Eric Chadwick; owner Wayfair, LLC",
+    "license": "CC-BY-4.0",
+    "license_url": "https://creativecommons.org/licenses/by/4.0/legalcode",
+    "files": [
+      "models/GlassVaseFlowers/GlassVaseFlowers.glb"
+    ],
+    "modifications": "none (placed, rotated and scaled at load time only)"
+  },
+  {
     "id": "GlamVelvetSofa",
     "name": "GlamVelvetSofa",
     "type": "model",
@@ -327,6 +788,6 @@
     "files": [
       "models/GlamVelvetSofa/GlamVelvetSofa.glb"
     ],
-    "modifications": "material colour override at load time (default variant)"
+    "modifications": "material colour override at load time (Phase 2: warm greige velvet instead of the navy sheen variant)"
   }
 ]

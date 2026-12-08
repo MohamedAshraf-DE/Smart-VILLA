@@ -34,4 +34,14 @@ bool Scene::update(float dt) {
     return changing;
 }
 
+float Scene::groundHeight(float x, float z, float feetY, float maxStep) const {
+    float best = terrainHeight ? terrainHeight(x, z) : 0.0f;
+    if (best > feetY + maxStep) best = -1e9f;
+    for (const AABB& s : walkSurfaces) {
+        if (x < s.min.x || x > s.max.x || z < s.min.z || z > s.max.z) continue;
+        if (s.max.y <= feetY + maxStep && s.max.y > best) best = s.max.y;
+    }
+    return best < -1e8f ? feetY : best;
+}
+
 } // namespace sv

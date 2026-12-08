@@ -1,6 +1,7 @@
 #pragma once
 // Camera with two navigation modes:
-//   * FirstPerson - walk with WASD at eye height, mouse look, collides with walls/furniture
+//   * FirstPerson - walk with WASD at eye height above the floor below (floors, stair treads,
+//                   terraces, terrain), mouse look, collides with walls/furniture
 //                   (N toggles free-fly "noclip" for inspection)
 //   * Orbit       - architectural inspection around a target point (drag to orbit, wheel to zoom)
 // plus smooth transitions to bookmarks and a Catmull-Rom cinematic fly-through.
@@ -18,7 +19,7 @@ class Camera {
 public:
     enum class Mode { FirstPerson, Orbit, Cinematic };
 
-    void update(const Input& in, float dt, const std::vector<Collider>& colliders);
+    void update(const Input& in, float dt, const Scene& scene);
 
     glm::mat4 view() const;
     glm::mat4 projection(float aspect) const;
@@ -40,16 +41,18 @@ public:
     float nearPlane = 0.05f, farPlane = 600.0f;
 
 private:
-    void updateFirstPerson(const Input& in, float dt, const std::vector<Collider>& colliders);
+    void updateFirstPerson(const Input& in, float dt, const Scene& scene);
     void updateOrbit(const Input& in, float dt);
     void updateTransition(float dt);
     void updateCinematic(float dt);
-    bool collides(const glm::vec3& p, const std::vector<Collider>& colliders) const;
+    bool collides(const glm::vec3& p, float feetY, const std::vector<Collider>& colliders) const;
 
     Mode  m_mode = Mode::FirstPerson;
     glm::vec3 m_position{0.0f, 1.62f, 0.0f};
     float m_yaw = 0.0f, m_pitch = 0.0f;     // degrees; yaw 0 looks down -Z
     float m_fov = 60.0f;
+    float m_groundY = 0.0f;                 // floor under the feet (stairs: the current tread)
+    bool  m_groundValid = false;
 
     // orbit
     glm::vec3 m_target{0.0f, 1.0f, 0.0f};

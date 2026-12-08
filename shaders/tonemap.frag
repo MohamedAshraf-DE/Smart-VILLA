@@ -1,17 +1,19 @@
 // Final HDR -> display conversion:
 //   1. add bloom (energy-conserving mix)
-//   2. exposure (manual EV or auto: exposure = key / adapted average luminance)
+//   2. exposure (manual, or auto: computed by exposure.comp from the luminance histogram)
+//   2b. colour grade in linear light: white balance, contrast (log space), saturation
 //   3. tone mapping curve (compresses unlimited HDR range into 0..1)
 //   4. linear -> sRGB transfer function (the display expects gamma-encoded values)
 //   5. tiny dither so 8-bit output does not band in smooth gradients (sky, walls)
 layout(binding = 0) uniform sampler2D uHDR;
 layout(binding = 1) uniform sampler2D uBloom;
-layout(binding = 2) uniform sampler2D uAdapted;
+layout(std430, binding = 8) readonly buffer Exposure { float adaptedLog2; float targetLog2; float autoExposure; float measuredLog2; };
 uniform float uBloomStrength;
 uniform float uExposureEV;       // compensation in stops
 uniform int   uAutoExposure;
 uniform float uManualExposure;
-uniform vec2  uLumRange;          // clamp of the adapted luminance (min, max)
+uniform vec3  uWhiteBalance;      // per-channel gain
+uniform vec4  uGrade;             // x contrast, y saturation
 uniform int   uOperator;          // 0 none (clamp), 1 Reinhard, 2 ACES (Hill fit), 3 AgX
 uniform int   uRawDebug;          // 1: debug view, skip exposure / tone curve
 uniform float uVignette;
@@ -61,12 +63,16 @@ void main() {
     if (uRawDebug == 1) { outColor = vec4(linearToSRGB(c), 1.0); return; }
     c = mix(c, texture(uBloom, vUV).rgb, uBloomStrength);
 
-    float exposure = uManualExposure;
-    if (uAutoExposure == 1) {
-        float avg = clamp(texelFetch(uAdapted, ivec2(0), 0).r, uLumRange.x, uLumRange.y);
-        exposure = 0.18 / avg;    // map the average scene luminance to middle grey
-    }
+    float exposure = uAutoExposure == 1 ? autoExposure : uManualExposure;
     c *= exposure * exp2(uExposureEV);
+
+    // colour grade (after exposure, so "middle grey" is 0.18)
+    c *= uWhiteBalance;
+    float lum = max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-6);
+    float graded = 0.18 * exp2((log2(lum / 0.18)) * uGrade.x);   // contrast pivots around middle grey
+    c *= graded / lum;
+    float lum2 = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    c = max(mix(vec3(lum2), c, uGrade.y), 0.0);
 
     if (uOperator == 1) c = c / (1.0 + c);
     else if (uOperator == 2) c = acesFitted(c);

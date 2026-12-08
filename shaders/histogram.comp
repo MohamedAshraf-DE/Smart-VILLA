@@ -1,0 +1,27 @@
+// Auto exposure, step 1: histogram of log2 luminance (128 bins over [-12, +14] EV).
+// Pixels near the centre count more (centre-weighted metering, like a camera).
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(rgba16f, binding = 0) readonly uniform image2D uHDR;
+layout(std430, binding = 7) buffer Histogram { uint uBins[128]; };
+uniform vec4 uParams;   // x min log2, y 1/range, zw image size
+shared uint sBins[128];
+
+void main() {
+    uint li = gl_LocalInvocationIndex;
+    if (li < 128u) sBins[li] = 0u;
+    barrier();
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (p.x < int(uParams.z) && p.y < int(uParams.w)) {
+        vec3 c = imageLoad(uHDR, p).rgb;
+        float L = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        if (L == L && L < 1e6) {   // skip NaN / Inf
+            float t = clamp((log2(max(L, 1e-6)) - uParams.x) * uParams.y, 0.0, 1.0);
+            uint bin = uint(t * 127.0 + 0.5);
+            vec2 d = (vec2(p) / uParams.zw - 0.5) * vec2(1.6, 1.0);
+            uint w = uint(mix(4.0, 16.0, exp(-dot(d, d) * 5.0)));
+            atomicAdd(sBins[bin], w);
+        }
+    }
+    barrier();
+    if (li < 128u && sBins[li] > 0u) atomicAdd(uBins[li], sBins[li]);
+}
