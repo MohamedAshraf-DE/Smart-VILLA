@@ -26,7 +26,9 @@ GLuint makeShadowSampler(bool compare) {
 
 ShadowMap::~ShadowMap() {
     for (GLuint& f : m_fbo) if (f) glDeleteFramebuffers(1, &f);
+    for (GLuint& f : m_staticFbo) if (f) glDeleteFramebuffers(1, &f);
     if (m_depth) glDeleteTextures(1, &m_depth);
+    if (m_static) glDeleteTextures(1, &m_static);
     if (m_compareSampler) glDeleteSamplers(1, &m_compareSampler);
     if (m_rawSampler) glDeleteSamplers(1, &m_rawSampler);
 }
@@ -35,19 +37,27 @@ bool ShadowMap::init(int size) {
     m_size = size;
     glCreateTextures(GL_TEXTURE_2D_ARRAY, 1, &m_depth);
     glTextureStorage3D(m_depth, 1, GL_DEPTH_COMPONENT32F, size, size, kCascades);
+    glCreateTextures(GL_TEXTURE_2D_ARRAY, 1, &m_static);
+    glTextureStorage3D(m_static, 1, GL_DEPTH_COMPONENT32F, size, size, kCascades);
     for (int c = 0; c < kCascades; ++c) {
-        glCreateFramebuffers(1, &m_fbo[c]);
-        glNamedFramebufferTextureLayer(m_fbo[c], GL_DEPTH_ATTACHMENT, m_depth, 0, c);
-        glNamedFramebufferDrawBuffer(m_fbo[c], GL_NONE);
-        glNamedFramebufferReadBuffer(m_fbo[c], GL_NONE);
-        if (glCheckNamedFramebufferStatus(m_fbo[c], GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
-            LOG_ERROR("shadow framebuffer incomplete");
-            return false;
+        for (auto [fbo, tex] : {std::pair{&m_fbo[c], m_depth}, std::pair{&m_staticFbo[c], m_static}}) {
+            glCreateFramebuffers(1, fbo);
+            glNamedFramebufferTextureLayer(*fbo, GL_DEPTH_ATTACHMENT, tex, 0, c);
+            glNamedFramebufferDrawBuffer(*fbo, GL_NONE);
+            glNamedFramebufferReadBuffer(*fbo, GL_NONE);
+            if (glCheckNamedFramebufferStatus(*fbo, GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+                LOG_ERROR("shadow framebuffer incomplete");
+                return false;
+            }
         }
     }
     m_compareSampler = makeShadowSampler(true);
     m_rawSampler = makeShadowSampler(false);
     return true;
+}
+
+void ShadowMap::restoreStatic(int cascade) const {
+    glCopyImageSubData(m_static, GL_TEXTURE_2D_ARRAY, 0, 0, 0, cascade, m_depth, GL_TEXTURE_2D_ARRAY, 0, 0, 0, cascade, m_size, m_size, 1);
 }
 
 void ShadowMap::fit(int cascade, const glm::vec3& sunDir, const AABB& bounds) {

@@ -24,7 +24,7 @@ float smoothstep(float a, float b, float x) {
 // -1.0 m south of the terrace (the garden is lower; steps lead down, and the drop lets the
 // pool's vanishing edge meet the sky and the far trees instead of the lawn), with a gentle
 // undulation away from the building and a low berm along the boundary hedges.
-float terrain(float x, float z) {
+float terrainEstate(float x, float z) {
     float h = -0.15f - 0.85f * smoothstep(19.2f, 24.0f, z);
     float away = smoothstep(3.0f, 9.0f, std::max({TX0 - x, x - (GX1 + 1.0f), z - TZ1, -14.0f - z, 0.0f}));
     h += away * (0.10f * std::sin(0.23f * x + 0.7f) * std::sin(0.19f * z + 0.3f) + 0.05f * std::sin(0.51f * x - 0.37f * z));
@@ -32,6 +32,9 @@ float terrain(float x, float z) {
     h += 0.5f * smoothstep(0.0f, 3.0f, edge);
     return h;
 }
+
+// Phase 5: the estate is part of one world height function (VillaWorld.cpp)
+float terrain(float x, float z) { return worldHeight(x, z); }
 
 float hash2(float x, float z) {   // deterministic 0..1 (layout jitter, reproducible)
     float h = std::sin(x * 127.1f + z * 311.7f) * 43758.5453f;
@@ -49,25 +52,17 @@ void bollard(Ctx& c, Arch& a, vec2 p) {
 
 } // namespace
 
+float estateTerrain(float x, float z) { return terrainEstate(x, z); }
+
 void buildSite(Ctx& c, SceneNode* root) {
+    initLandscape();
     Mats& m = c.m;
     Scene& s = c.scene;
     s.terrainHeight = terrain;
     Arch a(s, &c.v.proceduralTriangles);
     const int gE = c.v.groupExterior, gP = c.v.groupPool;
 
-    // ======================================================= terrain (height field)
-    {
-        MeshBuilder& g = a.of(m.grass);
-        const float step = 1.2f, x0 = -60.0f, z0 = -60.0f;
-        for (int iz = 0; iz < 108; ++iz)
-            for (int ix = 0; ix < 100; ++ix) {
-                float xa = x0 + ix * step, xb = xa + step, za = z0 + iz * step, zb = za + step;
-                if (inPlatform(xa + step * 0.5f, za + step * 0.5f)) continue;   // hole under the terrace / pool
-                g.addQuad({xa, terrain(xa, zb), zb}, {xb, terrain(xb, zb), zb}, {xb, terrain(xb, za), za}, {xa, terrain(xa, za), za},
-                          {xa, -zb}, {xb, -zb}, {xb, -za}, {xa, -za});
-            }
-    }
+    // (terrain meshes: VillaWorld.cpp - one smooth landscape from the lawn to the horizon)
 
     // ======================================================= terrace platform + pool
     // travertine on the 1.2 x 0.6 grid; the pool and every edge fall exactly on joints
@@ -153,7 +148,7 @@ void buildSite(Ctx& c, SceneNode* root) {
     };
     paved(m.deck, -4.2f, 3.0f, -9.6f, Z0, ts, kPaveOrigin, 31);                                 // entrance court
     paved(m.driveway, 3.0f, GX1, -14.4f, Z0, {2.4f, 1.2f}, {3.0f, -6.0f}, 32);                 // forecourt
-    paved(m.driveway, 10.6f, GX1, -45.0f, -14.4f, {2.4f, 1.2f}, {3.0f, -6.0f}, 33);            // driveway
+    paved(m.driveway, 10.6f, GX1, -42.6f, -14.4f, {2.4f, 1.2f}, {3.0f, -6.0f}, 33);            // driveway, through the gate to the road
     // gravel garden bed north of the living room with boulders and a multi-stem tree
     a.box(m.gravel, {-12.0f, -0.2f, -11.0f}, {-4.2f, -0.06f, Z0}, arch::None, MeshBuilder::PosY);
     a.box(m.render, {-12.0f, -0.6f, -11.2f}, {-4.2f, -0.03f, -11.0f});
@@ -199,12 +194,12 @@ void buildSite(Ctx& c, SceneNode* root) {
     // Phase 4: BlenderKit olive (Tomasz Czerniak) and birch (Alexander Novgorodtsev) trees
     // with Blender-built LODs (whole leaf islands thinned, survivors enlarged), Poly Haven
     // multi-stem trees, palms in the two terrace beds.
-    const std::vector<float> treeBands{0.0f, 10.0f, 22.0f, 1e9f};
+    const std::vector<float> treeBands{0.0f, 10.0f, 22.0f, 55.0f, 1e9f};
     auto tree = [&](const char* id, vec3 p, float yaw, float scale, bool uplight) {
         std::string b = std::string(id).rfind("tree_small", 0) == 0 ? std::string("models/") + id + "_lod/" + id + "_lod"
                                                                      : std::string("models/prepared/") + id + "_lod";
         p.y = terrain(p.x, p.z) - 0.02f;
-        c.placeLod({b + "0.glb", b + "1.glb", b + "2.glb"}, treeBands, p, yaw, scale, "tree");
+        c.placeLod({b + "0.glb", b + "1.glb", b + "2.glb", b + "2.glb#far"}, treeBands, p, yaw, scale, "tree");
         s.colliders.push_back({"tree trunk", AABB{{p.x - 0.3f, p.y, p.z - 0.3f}, {p.x + 0.3f, p.y + 3.0f, p.z + 0.3f}}});
         if (uplight) c.spot("tree uplight", {p.x + 0.8f, p.y + 0.15f, p.z + 0.8f}, {-0.25f, 1.0f, -0.25f}, 3000.0f, 2.5f, 20.0f, 40.0f, 9.0f, gE);
     };
@@ -217,14 +212,14 @@ void buildSite(Ctx& c, SceneNode* root) {
     tree("tree_small_02", {-19.0f, 0, -14.0f}, 300.0f, 1.1f, false);
     // groves along the boundary: the garden reads as an established, enclosed plot
     struct T { const char* id; float x, z, yaw, s; };
-    // (pines and birches on the boundary, olives as specimens; the south-centre stays open
+    // (pines and multi-stem trees on the boundary, olives as specimens; the south-centre stays open
     // so the view from the house runs over the vanishing edge to the far trees)
-    for (const T& t : {T{"tree_birch", -20.0f, -24.0f, 10, 1.05f}, T{"tree_pine", -20.5f, -3.0f, 140, 1.1f},
+    for (const T& t : {T{"tree_small_02", -20.0f, -24.0f, 10, 1.05f}, T{"tree_pine", -20.5f, -3.0f, 140, 1.1f},
                        T{"tree_pine", -20.5f, 15.0f, 230, 1.15f}, T{"tree_small_02", -19.5f, 31.0f, 80, 1.2f},
                        T{"tree_olive", -11.0f, 31.2f, 300, 0.85f}, T{"tree_pine", -4.5f, 33.0f, 45, 1.2f},
                        T{"tree_small_02", 9.0f, 31.5f, 170, 1.15f}, T{"tree_pine", 20.0f, 32.0f, 260, 1.1f},
                        T{"tree_pine", 20.8f, 14.5f, 20, 1.0f}, T{"tree_small_02", 20.0f, -2.0f, 110, 1.1f},
-                       T{"tree_birch", 21.0f, -30.0f, 330, 1.0f}, T{"tree_birch", -8.0f, -33.0f, 200, 1.0f},
+                       T{"tree_small_02", 21.0f, -30.0f, 330, 1.0f}, T{"tree_small_02", -8.0f, -33.0f, 200, 1.0f},
                        T{"tree_small_02", 2.0f, -32.0f, 20, 1.1f}, T{"tree_pine", 3.5f, 33.2f, 75, 1.05f},
                        T{"tree_pine", 14.5f, 32.4f, 160, 1.15f}})
         tree(t.id, {t.x, 0, t.z}, t.yaw, t.s, false);
@@ -351,11 +346,14 @@ void buildSite(Ctx& c, SceneNode* root) {
     for (float x = -11.0f; x < -4.6f; x += 2.0f) hedge({x + 1.0f, -0.12f, -10.6f}, 0.0f, {1.0f, 0.7f, 0.7f}, true);
     for (float z = -36.0f; z < 34.0f; z += 2.0f) {
         hedge({-23.5f, terrain(-23.5f, z + 1.0f) - 0.05f, z + 1.0f}, 90.0f, {1.0f, 1.5f, 1.0f}, true);
-        if (z < -16.0f) continue;   // driveway entrance gap on the east boundary handled by the gate posts
         hedge({23.5f, terrain(23.5f, z + 1.0f) - 0.05f, z + 1.0f}, 90.0f, {1.0f, 1.5f, 1.0f}, true);
     }
     for (float x = -22.0f; x < 23.0f; x += 2.0f) hedge({x + 1.0f, terrain(x + 1.0f, 35.0f) - 0.05f, 35.0f}, 0.0f, {1.0f, 1.5f, 1.0f}, true);
     for (float x = -22.0f; x < 9.5f; x += 2.0f) hedge({x + 1.0f, terrain(x + 1.0f, -37.0f) - 0.05f, -37.0f}, 0.0f, {1.0f, 1.5f, 1.0f}, true);
+    for (float x = 19.6f; x < 22.5f; x += 2.0f) hedge({x + 1.0f, terrain(x + 1.0f, -37.0f) - 0.05f, -37.0f}, 0.0f, {1.0f, 1.5f, 1.0f}, true);   // east of the gates
+    // ivy-dense corner blocks close the rows where they meet (no gap at the corners)
+    for (vec2 p : {vec2(-23.5f, -37.0f), vec2(23.5f, -37.0f), vec2(-23.5f, 35.0f), vec2(23.5f, 35.0f)})
+        hedge({p.x, terrain(p.x, p.y) - 0.05f, p.y}, 0.0f, {1.0f, 1.5f, 1.0f}, true);
     // topiary planters flank the entrance door and the balcony; troughs edge the balcony
     for (vec3 p : {vec3(-2.85f, 0.0f, -6.55f), vec3(1.55f, 0.0f, -6.55f), vec3(-2.3f, F1, 7.65f), vec3(0.4f, F1, 7.65f)})
         c.place("models/authored/topiary_ball_planter.glb", p, 0.0f, 1.0f, true, -1, "plant");
@@ -389,7 +387,13 @@ void buildSite(Ctx& c, SceneNode* root) {
     // ======================================================= car on the forecourt
     // Mercedes-AMG GT 63 (BlenderKit, 3D Cars Studio): decimated 432k -> 257k triangles and
     // re-materialed in Blender (graphite metallic paint + clear coat, tinted glass, chrome)
-    c.place("models/prepared/car_amg_gt.glb", {13.1f, 0.0f, -10.8f}, 180.0f, 1.0f, true, -1, "vehicle");
+    // Phase 5: drivable (CarController + Jolt vehicle): no static collider, two head-lamp spots
+    buildWorld(c, root);
+
+    c.v.carNode = c.place("models/prepared/car_amg_gt.glb", {13.1f, 0.0f, -10.8f}, 180.0f, 1.0f, false, -1, "vehicle");
+    if (c.v.carNode) c.v.carNode->dynamic = true;
+    for (const char* n : {"car headlight L", "car headlight R"})
+        c.spot(n, {13.1f, 0.7f, -13.2f}, {0.0f, -0.09f, -1.0f}, 5600.0f, 60.0f, 9.0f, 24.0f, 45.0f, c.v.groupCar, false);
 }
 
 } // namespace sv::villa

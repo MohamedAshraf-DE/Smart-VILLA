@@ -1,6 +1,7 @@
 #include "showcase/VillaInternal.h"
 
 #include "core/Log.h"
+#include "core/Progress.h"
 #include "core/Paths.h"
 #include "core/Timer.h"
 
@@ -27,6 +28,7 @@ namespace villa {
 // Model placement and lights
 // =====================================================================================
 std::unique_ptr<SceneNode> Ctx::load(const std::string& rel, int lightGroup) {
+    if (lightGroup < 0) lightGroup = room >= 0 ? room : v.groupInterior;   // lamps follow the room circuit
     std::string key = rel + "#" + std::to_string(lightGroup);
     auto it = modelCache.find(key);
     if (it == modelCache.end()) {
@@ -37,7 +39,7 @@ std::unique_ptr<SceneNode> Ctx::load(const std::string& rel, int lightGroup) {
             auto lib = library.find(m.name);
             if (lib != library.end()) {
                 m = *lib->second;
-                if (m.lightGroup >= 0 || m.emissiveIntensity > 1.0f) m.lightGroup = lightGroup >= 0 ? lightGroup : v.groupInterior;
+                if (m.lightGroup >= 0 || m.emissiveIntensity > 1.0f) m.lightGroup = lightGroup;
                 return;
             }
             std::string n = m.name;
@@ -50,10 +52,17 @@ std::unique_ptr<SceneNode> Ctx::load(const std::string& rel, int lightGroup) {
                        : grass   ? glm::vec4(0.035f, 0.006f, 0.5f, 2.0f)
                                  : glm::vec4(0.07f, 0.012f, 5.0f, 1.0f);
                 m.roughness = std::max(m.roughness, 0.55f);
+                // Phase 5: some exports leave leaf cards Opaque (the birch: square cards) - the
+                // leaf texture's alpha decides; textures without alpha are unaffected
+                if (m.alphaMode == AlphaMode::Opaque && m.albedoMap) { m.alphaMode = AlphaMode::Mask; m.alphaCutoff = 0.5f; m.doubleSided = true; }
             }
         };
+        // "file.glb#far": a meshoptimizer far-distance LOD of the same file
+        std::string file = rel;
+        if (file.size() > 4 && file.compare(file.size() - 4, 4, "#far") == 0) { file.resize(file.size() - 4); opt.farLod = 0.1f; }
         ModelStats st;
-        auto model = loadModel(paths::asset(rel), textures, opt, &st);
+        auto model = loadModel(paths::asset(file), textures, opt, &st);
+        if (opt.farLod > 0.0f) LOG_INFO("far LOD %s: %zu -> %zu triangles (meshoptimizer)", file.c_str(), st.sourceTriangles, st.triangles);
         if (!model) return nullptr;
         v.importedTriangles += st.triangles;
         v.modelLoadSeconds += st.seconds;
@@ -64,6 +73,7 @@ std::unique_ptr<SceneNode> Ctx::load(const std::string& rel, int lightGroup) {
 
 SceneNode* Ctx::place(const std::string& rel, vec3 pos, float yawDeg, float scale, bool collide, int lightGroup,
                       const char* category) {
+    loading::pump();
     auto model = load(rel, lightGroup);
     if (!model) return nullptr;
     std::string name = rel.substr(rel.find_last_of('/') + 1);
@@ -75,9 +85,13 @@ SceneNode* Ctx::place(const std::string& rel, vec3 pos, float yawDeg, float scal
     n->updateWorld(glm::mat4(1.0f));
     AABB b = n->worldBounds();
     if (collide) {
+        // Shrink the box 6 cm per side so the walker can brush past furniture, but never
+        // past its centre: a thin object (the 4.8 cm wall TV) would otherwise get min > max,
+        // which broke std::clamp in Camera::collides (Debug assertion).
         AABB c = b;
-        c.min += vec3(0.06f, 0, 0.06f);
-        c.max -= vec3(0.06f, 0, 0.06f);
+        vec3 inset = glm::min(vec3(0.06f, 0, 0.06f), (b.max - b.min) * 0.5f);
+        c.min += vec3(inset.x, 0, inset.z);
+        c.max -= vec3(inset.x, 0, inset.z);
         scene.colliders.push_back({name, c});
     }
     placements.push_back({rel, category, name, pos, yawDeg, scale, b});
@@ -151,6 +165,26 @@ LocalLight& Ctx::point(const char* name, vec3 pos, float kelvin, float intensity
     l.group = group;
     scene.lights.push_back(l);
     return scene.lights.back();
+}
+
+int Ctx::setRoom(const std::string& name) {
+    int g = scene.findGroup(name);
+    if (g < 0) {
+        g = scene.addGroup(name, false);
+        v.interiorGroups.push_back(g);
+    }
+    room = g;
+    return g;
+}
+MaterialPtr Ctx::lens() {
+    auto& slot = lensByGroup[room];
+    if (!slot) { slot = std::make_shared<Material>(*m.downLens); slot->lightGroup = room; }
+    return slot;
+}
+MaterialPtr Ctx::led() {
+    auto& slot = ledByGroup[room];
+    if (!slot) { slot = std::make_shared<Material>(*m.ledStrip); slot->lightGroup = room; }
+    return slot;
 }
 
 void Ctx::downlight(Arch& a, vec3 p, const MaterialPtr& lens, float radius) {
@@ -435,19 +469,19 @@ VillaScene::PhaseSettings VillaScene::settingsFor(DayPhase p) const {
             s.sky = 1; s.skyIntensity = 0.22f; s.sunScale = 0.30f; s.fog = 0.0016f;
             s.expMin = -6.0f; s.expMax = 1.0f; s.expBias = -0.25f;
             s.grade = {glm::vec3(1.03f, 1.0f, 0.95f), 1.06f, 1.05f};
-            s.interior = true; s.exterior = true;
+            s.interior = true; s.exterior = true; s.street = true;
             break;
         case DayPhase::BlueHour:
             s.sky = 2; s.skyIntensity = 0.025f; s.sunScale = 0.0f; s.fog = 0.0012f;
             s.expMin = -5.2f; s.expMax = 0.0f; s.expBias = -0.4f;
             s.grade = {glm::vec3(0.98f, 1.0f, 1.04f), 1.08f, 1.02f};
-            s.interior = s.exterior = s.pool = true;
+            s.interior = s.exterior = s.pool = s.roof = s.street = true;
             break;
         case DayPhase::Night:
             s.sky = 3; s.skyIntensity = 0.009f; s.sunScale = 0.0f; s.fog = 0.0008f;
             s.expMin = -6.2f; s.expMax = -1.0f; s.expBias = -0.5f;
             s.grade = {glm::vec3(1.0f, 1.0f, 1.02f), 1.1f, 0.98f};
-            s.interior = s.exterior = s.pool = true;
+            s.interior = s.exterior = s.pool = s.roof = s.street = true;
             break;
         default: break;
     }
@@ -503,9 +537,11 @@ void VillaScene::setPhase(Scene& scene, DayPhase p, float seconds) {
     m_duration = std::max(seconds, 1e-3f);
     m_t = 0.0f;
     if (seconds <= 0.0f) { m_from = m_to; m_t = 1.0f; }
-    scene.setGroup(groupInterior, m_to.interior);
+    setInterior(scene, m_to.interior);
     scene.setGroup(groupExterior, m_to.exterior);
     scene.setGroup(groupPool, m_to.pool);
+    scene.setGroup(groupRoof, m_to.roof);
+    scene.setGroup(groupStreet, m_to.street);
     scene.setGroup(groupFireplace, true);
     apply(scene, m_from, m_to, m_t);
     scene.probesDirty = true;
@@ -530,20 +566,35 @@ void VillaScene::update(Scene& scene, float dt) {
 // =====================================================================================
 bool VillaScene::build(Scene& scene, Animator& animator, TextureCache& textures) {
     Timer timer;
-    groupInterior = scene.addGroup("Interior lights", false);
+    groupInterior = scene.addGroup("Entrance hall", false);
+    interiorGroups = {groupInterior};
     groupExterior = scene.addGroup("Exterior lights", false);
     groupPool = scene.addGroup("Pool lights", false);
     groupFireplace = scene.addGroup("Fireplace", true);
     groupTV = scene.addGroup("TV", false);
+    groupRoof = scene.addGroup("Rooftop lights", false);
+    groupStreet = scene.addGroup("Street lights", false);
+    groupCar = scene.addGroup("Car lights", false);
+    groupFridge = scene.addGroup("Fridge light", false);
+    groupOven = scene.addGroup("Oven", false);
+    groupHob = scene.addGroup("Hob", false);
+    for (int g : {groupFridge, groupOven, groupHob}) scene.groups[g].fadeSpeed = 8.0f;
 
     villa::Ctx c{scene, animator, textures, *this, arch::MatFactory{textures}, {}, {}, {}, m_placements};
+    loading::report(0.03f, "Materials");
     villa::buildMaterials(c);
+    loading::report(0.12f, "Architecture");
     SceneNode* archNode = scene.root.addChild("villa architecture (procedural)");
     villa::buildArchitecture(c, archNode);
+    loading::report(0.22f, "Interior and furniture");
     SceneNode* intNode = scene.root.addChild("villa interior (procedural)");
     villa::buildInterior(c, intNode);
+    loading::report(0.42f, "Garden, coast and road");
     SceneNode* siteNode = scene.root.addChild("site (procedural)");
     villa::buildSite(c, siteNode);
+    loading::report(0.66f, "Roof terrace");
+    villa::buildRooftop(c, scene.root.addChild("roof terrace"));
+    villa::buildSmartHome(c, siteNode);
 
     // ---- environment: four HDRI skies for the time-of-day cycle -------------------------
     auto sky = [](const char* name, const char* file, bool align, glm::vec2 target) {
@@ -561,8 +612,11 @@ bool VillaScene::build(Scene& scene, Animator& animator, TextureCache& textures)
         sky("night", "qwantani_night_puresky_4k.hdr", false, {0.0f, 1.0f}),
     };
     scene.sun.angularRadius = 0.0075f;
-    scene.shadowBounds = AABB{{-14.0f, -1.6f, -12.0f}, {18.0f, 7.6f, 21.0f}};
-    scene.siteBounds = AABB{{-40.0f, -2.0f, -36.0f}, {40.0f, 16.0f, 42.0f}};
+    scene.shadowBounds = AABB{{-14.0f, -1.6f, -12.0f}, {18.0f, 10.8f, 21.0f}};   // Phase 5: + roof terrace
+    // coarse cascade: the whole estate and the loop road (centre line +-31.5 x -46..50, falling
+    // to y -4 at the south corners). Ground below the cascade's light-space depth range read as
+    // shadowed - a dark band with a ragged edge across the road where it dips past y -2.
+    scene.siteBounds = AABB{{-42.0f, -5.0f, -53.0f}, {42.0f, 16.0f, 57.0f}};
 
     // ---- light probes (one per room; boxes = room volumes) ------------------------------
     using villa::C1; using villa::C2; using villa::F1;
@@ -621,7 +675,46 @@ bool VillaScene::build(Scene& scene, Animator& animator, TextureCache& textures)
         look("", {-2.0f, 1.45f, 21.0f}, {-4.0f, 1.3f, 8.0f}, 58.0f),      // lawn is lower in Phase 4
         look("", {12.0f, 1.1f, 28.5f}, {-2.0f, 2.0f, 4.0f}, 54.0f),
         look("", {30.0f, 17.0f, 34.0f}, {0.0f, 0.0f, 6.0f}, 48.0f),
+        // Phase 5: over the south railing onto the roof terrace, along it into the sunset,
+        // then out over the loop road to the coast
+        look("", {16.0f, 12.5f, 18.0f}, {2.0f, 8.0f, 3.0f}, 50.0f),
+        look("", {5.0f, 9.6f, 11.0f}, {0.0f, 8.2f, 2.5f}, 56.0f),
+        look("", {7.3f, 8.75f, 7.75f}, {-4.0f, 8.0f, 2.0f}, 62.0f),
+        look("", {6.0f, 8.75f, 7.8f}, {-8.0f, 8.4f, 7.0f}, 64.0f),
+        look("", {2.0f, 14.0f, 22.0f}, {0.0f, -6.0f, 110.0f}, 55.0f),
+        look("", {-30.0f, 26.0f, 70.0f}, {10.0f, -12.0f, 140.0f}, 50.0f),
     };
+
+    // Phase 5 doorway audit: nothing may stand in the passage of a door (0.8 m each side of
+    // the leaf line, knee to head height) - Phase 4 had furniture and a wall panel there.
+    animator.update(0.0f, scene);   // places the door-leaf colliders
+    for (const Interactive& it : animator.items()) {
+        if (!it.hasCollisionBox || !it.node || it.colliderIndex < 0) continue;
+        AABB leaf = scene.colliders[it.colliderIndex].box;
+        if (!it.colliderFollowsNode || it.furniture) continue;   // sliders: checked visually; cabinets are no passage
+        glm::vec3 mid = (leaf.min + leaf.max) * 0.5f;
+        bool alongX = (leaf.max.x - leaf.min.x) > (leaf.max.z - leaf.min.z);
+        AABB pass = leaf;
+        if (alongX) { pass.min.z = mid.z - 0.8f; pass.max.z = mid.z + 0.8f; pass.min.x += 0.12f; pass.max.x -= 0.12f; }
+        else { pass.min.x = mid.x - 0.8f; pass.max.x = mid.x + 0.8f; pass.min.z += 0.12f; pass.max.z -= 0.12f; }
+        pass.min.y = leaf.min.y + 0.3f;
+        pass.max.y = leaf.min.y + 2.0f;
+        for (size_t i = 0; i < scene.colliders.size(); ++i) {
+            const AABB& b = scene.colliders[i].box;
+            if (static_cast<int>(i) == it.colliderIndex || !scene.colliders[i].enabled) continue;
+            if (b.min.x < pass.max.x && b.max.x > pass.min.x && b.min.y < pass.max.y && b.max.y > pass.min.y && b.min.z < pass.max.z &&
+                b.max.z > pass.min.z)
+                LOG_WARN("door audit: '%s' blocks the passage of '%s'", scene.colliders[i].name.c_str(), it.name.c_str());
+        }
+    }
+    {   // inventory of everything the player can operate (E prompt, U panel or hotkey)
+        std::string list;
+        for (const Interactive& it : animator.items()) list += (list.empty() ? "" : ", ") + it.key + (it.room.empty() ? "" : "@" + it.room);
+        LOG_INFO("interactives: %zu: %s", animator.items().size(), list.c_str());
+    }
+    for (const Collider& col : scene.colliders)   // every box must be valid (std::clamp in Camera::collides)
+        if (col.box.min.x > col.box.max.x || col.box.min.y > col.box.max.y || col.box.min.z > col.box.max.z)
+            LOG_ERROR("collider '%s' has inverted bounds", col.name.c_str());
 
     textures.flush();
     exportLayout(scene, paths::output("export") + "villa_layout.json");

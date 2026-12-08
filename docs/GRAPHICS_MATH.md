@@ -347,3 +347,167 @@ scaled about its own centroid by `grow`, so canopy coverage stays roughly consta
 |---|---|---|---|---|
 | Olive | 277k | 66k | 19k | 0 / 10 / 22 m |
 | Pine | 161k | 73k | 19k | 0 / 10 / 22 m |
+
+## 20. The driven car: wheel transforms (Phase 5)
+
+Jolt's `VehicleConstraint` simulates the body, four suspension springs, the tyres, the engine,
+the gearbox and two differentials. The imported AMG GT model keeps its own node hierarchy, so
+each frame the simulated pose is copied onto the model rather than replacing it.
+
+* **Body.** The car node gets the rigid body's position and rotation directly.
+* **Wheels.** Jolt reports each wheel's transform `W_i` in body space (steer, spin and
+  suspension travel together; `GetWheelLocalTransform(i, right = -X, up = +Y)` because the model
+  faces +Z and its +X is the driver's side). The wheel node sits somewhere in the model's
+  hierarchy under a parent transform `P` (parent-of-wheel → model space), with its own original
+  local matrix `M0`, and its geometry is centred at `c_i` in model space. The new local matrix is
+
+  ```
+  local_i = P^-1 · W_i · T(-c_i) · P · M0
+  ```
+
+  Read right to left: take the wheel as authored (`P · M0` puts it in model space), move its
+  centre to the origin (`T(-c_i)`), apply the simulated wheel transform (rotation about its own
+  centre, then translation to the simulated position), and express the result back in the
+  parent's frame (`P^-1`). Brake calipers use the same formula with the spin removed:
+  `W = T(centre) · R_y(steer)`, so they steer with the wheel but do not rotate with it.
+* **Wheel order.** Wheels are identified by the sign of their rest centre: FL/FR have `z > 0`,
+  and the left wheel has `x > 0` (model +X is the left side).
+* **Steering.** Speed-sensitive, like a real rack: the steering *target* is limited to
+  `1 / (1 + 0.025 v)` of full lock, and the steering *rate* to `2.6 / (1 + 0.06 v)` per second,
+  with `v` in m/s. At 100 km/h this gives about 59 % of lock, reached in about 1 s.
+* **Brake before reverse.** S while rolling forwards (or W while rolling backwards) brakes
+  first and selects reverse only below 0.3 m/s, as in Jolt's vehicle sample.
+* **Parked car.** Hand brake plus all four brakes. After 20 frames at rest the body is put to
+  sleep, because a tyre model at near-zero slip otherwise creeps a few millimetres per second.
+
+## 21. The world height function: estate, landscape, road and coast (Phase 5)
+
+One function `h(x, z)` answers every height query: terrain meshes, planting, the walker,
+the car (through a Jolt height field), and the road ribbon. It blends four parts.
+
+* **Landscape.** `n(x, z)` is FastNoise2 OpenSimplex2 fBm: 5 octaves, gain 0.5, lacunarity
+  2.1, feature scale 260 m. It is evaluated once on a 1024 × 1024 grid at 4 m spacing,
+  normalised to [-1, 1] by its maximum magnitude, and sampled bilinearly. The coastline is a
+  sum of three sines:
+
+  ```
+  coastZ(x) = 118 + 22 sin(0.0062x + 0.9) + 9 sin(0.019x + 2) + 4 sin(0.047x)
+  d = coastZ(x) - z              (> 0 inland)
+  base = -2.5 - 17.5 (1 - smoothstep(4, 75, d))        sloping down to the beach (sea level -18)
+  ```
+
+  Offshore the sea floor falls away; the plateau rises inland; hills grow with distance from
+  the estate, and the relief is scaled by `n`.
+* **Estate blend.** Outside the estate rectangle, at distance `dOut`, the height blends from
+  the Phase 4 estate terrain to the landscape over 8 m:
+  `h = est + (land - est) · smoothstep(0, 8, dOut)`.
+* **Road flattening.** The loop road's centre line is a rounded rectangle: centre (0, 2),
+  half-extents 31.5 × 48 m, corner radius 12 m. Its signed distance is the standard box SDF
+  shrunk by the radius:
+
+  ```
+  q = |p - c| - (halfExtents - r)
+  sdf = |max(q, 0)| + min(max(q.x, q.z), 0) - r
+  ```
+
+  The road profile `roadHeight(z) = -0.02 - 3.98 · smoothstep(-40, 55, z)` descends gently
+  towards the sea. The terrain is pulled to it with weight `1 - smoothstep(4.5, 12, |sdf|)`:
+  flat under the 7 m carriageway and the verges, then easing into the landscape. A second
+  weight flattens the driveway corridor between the gate and the road.
+* **Collision.** Jolt receives two height fields: 0.5 m cells over ±128 m (roads, verges,
+  estate) and 4 m cells over ±1024 m. The coarse field has a `cNoCollisionValue` hole where
+  the fine one is, so the two never overlap.
+
+## 22. Far LOD with meshoptimizer (Phase 5)
+
+The ~950 landscape trees only need a silhouette, so a fourth LOD is derived at load time from
+LOD 2:
+
+* **Solid parts (trunks, rocks).** `meshopt_simplify` reduces to 10 % of the indices with a
+  5 % error bound (relative to the mesh extent). If it stays above twice the target, `meshopt_simplifySloppy`
+  (vertex clustering) is used instead.
+* **Leaf cards.** These cannot be simplified: every card is two triangles, and collapsing
+  edges makes holes. They are thinned instead.
+  * Connected components (cards) are found with union-find over shared vertices.
+  * About 16 % are kept with a deterministic hash.
+  * Each survivor is scaled about its own centre by `1/√keep ≈ 2.5`.
+
+  Card area scales with the square of the scale factor, so the canopy's projected area, and
+  therefore its coverage and colour at distance, is preserved:
+  `keep · (1/√keep)² = 1`.
+
+Results: olive 18.8k → 2.6k triangles, pine 19.4k → 2.7k, Tree Small 02 31.2k → 5.5k. Every
+imported mesh also goes through `meshopt_optimizeVertexCache`, `optimizeOverdraw` and
+`optimizeVertexFetch` (better post-transform cache reuse, front-to-back triangle order within
+the mesh, and sequential vertex reads).
+
+## 23. Shadow caching with a moving car (Phase 5)
+
+Phase 4 re-rendered a shadow map only when a hash of every caster changed. A driven car
+changes that hash every frame, which would re-render both sun cascades (about 2.9 ms).
+Phase 5 splits the cache:
+
+* **Per region.** The hash covers only the casters whose world bounds touch the region: the
+  cascade box (grown by 30 m upwards for casters above it), or, for a spot light, its range
+  cube. A car on the loop road therefore leaves the house's spot-light tiles alone.
+* **Static and dynamic.** Nodes flagged `dynamic` (the car) are excluded from the static hash.
+  Each cascade keeps a *static* depth layer, rendered only when the static hash or the sun
+  changes. The live layer is a copy of it (`glCopyImageSubData`, about 0.2 ms for 4096² × 32F),
+  with the dynamic casters drawn on top. That happens only while a dynamic caster is in the
+  cascade or has just left it.
+
+Measured on the driving benchmark: the Shadows pass fell from 2.9 ms to 0.66 ms per frame.
+
+## 24. Sea surface (Phase 5)
+
+The sea is a large flat mesh at y = −18 with the `Sea` shading model.
+
+* **Waves.** Its normal is the gradient of eight deep-water waves. Each obeys the dispersion
+  relation `ω = √(g k)`, with `k = 2π / λ` and wavelengths from 61 m down to 1.7 m. The slopes
+  `k·A` stay between 0.018 and 0.05, so the open sea is calm.
+* **Ripples and wind patches.** Value-noise ripples are added on top, and a very
+  low-frequency noise modulates the whole gradient, so wind patches read as rougher and
+  smoother areas.
+* **Filtering.** A wave shorter than about 4 pixels is faded out, `keep = 1 −
+  smoothstep(0.12λ, 0.45λ, pixelFootprint)`, and its slope variance
+  `lostSlope += ½ s² (1 − keep)` goes into the reflection roughness. Detail that cannot be
+  resolved becomes a broader, dimmer reflection, as in Toksvig / LEAN mapping, instead of
+  sparkling noise.
+* **Shading.** Shading uses Fresnel (Schlick), screen-space reflections within 160 m, the
+  probe/sky reflection beyond, a sun glint, absorption `(0.32, 0.075, 0.045)` per metre and
+  in-scatter `(0.006, 0.045, 0.06)`. Near the beach the water is shallow, so absorption lets
+  the turquoise sand show. The terrain shader blends sand, wet sand and rock by height above
+  the water and by slope.
+
+## 25. Doors, drawers and running water as transforms (Phase 5)
+
+Every interactive element is a scene node driven by an eased state `e ∈ [0, 1]`
+(`easeInOut(t) = t²(3 − 2t)`):
+
+| Element | Transform | Formula |
+|---|---|---|
+| hinged door, fridge, pantry, pedestrian gate | rotation about the hinge line | `R_y(closedYaw + e · swing)` at the hinge point |
+| sliding glass, main gate | translation | `x = x0 + e · travel` |
+| drawer | translation out of the cabinet | `x = x0 − 0.8 · depth · e` |
+| curtains | scaling | `scale.x = mix(1, 0.22, e)` |
+| tap and shower water | scaling (falls from the outlet) | `scale.y = max(e, 0.001)` with the outlet at the node origin |
+
+Physical collision follows the same transform. Each element has a box in its node's local
+frame (door leaf, glass panel, gate, drawer). Jolt moves a kinematic body to
+`world · centre(box)` with the node's rotation using `MoveKinematic`. A swinging door
+therefore pushes the walker instead of letting it pass, and an open door blocks only where its
+leaf rests.
+
+## 26. Autopilot for the driving benchmark (Phase 5)
+
+`--benchmark N --drive` measures frame times while the car laps the loop road. The autopilot
+is pure pursuit:
+
+* **Path.** Waypoints run down the driveway, then clockwise around the rounded-rectangle
+  centre line, with six points per 90° corner.
+* **Look-ahead.** The current waypoint advances once it is closer than 8 m.
+* **Steering.** It is proportional to the signed angle between the car's heading `f` and the
+  direction `d` to the waypoint: `steer = clamp(2 · atan2(f × d, f · d), −1, 1)`.
+* **Speed.** The target follows the largest heading change to the next five waypoints:
+  `v* = mix(14, 4.5, clamp(turn / 1.2))` m/s. It brakes (throttle −1 while rolling forward)
+  above `v* + 1.5`.

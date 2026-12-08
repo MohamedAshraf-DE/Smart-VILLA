@@ -1,6 +1,7 @@
 #include "render/Renderer.h"
 
 #include "core/Log.h"
+#include "core/Progress.h"
 #include "core/Paths.h"
 #include "core/Timer.h"
 
@@ -320,6 +321,7 @@ bool Renderer::loadEnvironment(Scene& scene) {
     for (auto& s : m_skies) { s->maps.destroy(); s->env.destroy(); }
     m_skies.clear();
     for (SkySetup& setup : scene.environment.skies) {
+        loading::report(0.72f + 0.05f * static_cast<float>(&setup - scene.environment.skies.data()), "Sky: " + setup.name);
         auto sky = std::make_unique<Sky>();
         if (!sky->env.load(setup.hdriPath)) return false;
         if (setup.alignSun) {
@@ -361,13 +363,14 @@ bool Renderer::loadEnvironment(Scene& scene) {
 void Renderer::buildDrawList(Scene& scene, const glm::vec3& eye) {
     m_items.clear();
     scene.root.updateWorld(glm::mat4(1.0f));
-    struct Entry { const SceneNode* node; bool lodOk; };
-    std::vector<Entry> stack{{&scene.root, true}};
+    struct Entry { const SceneNode* node; bool dynamic; };
+    std::vector<Entry> stack{{&scene.root, false}};
     while (!stack.empty()) {
         Entry e = stack.back();
         stack.pop_back();
         const SceneNode* n = e.node;
         if (!n->visible) continue;
+        const bool dyn = e.dynamic || n->dynamic;
         if (n->hasLod()) {   // distance band of this LOD level, measured to the node origin
             float d = glm::length(glm::vec3(n->world()[3]) - eye) / std::max(settings.lodBias, 0.1f);
             if (d < n->lodMin || d >= n->lodMax) continue;
@@ -379,15 +382,16 @@ void Renderer::buildDrawList(Scene& scene, const glm::vec3& eye) {
             it.model = n->world();
             it.bounds = d.mesh->bounds().transformed(it.model);
             it.distance = glm::length(it.bounds.center() - eye);
+            it.dynamic = dyn;
             m_items.push_back(it);
         }
-        for (auto& c : n->children()) stack.push_back({c.get(), true});
+        for (auto& c : n->children()) stack.push_back({c.get(), dyn});
     }
 }
 
 static bool isTransparent(const Material& m) {
     return m.alphaMode == AlphaMode::Glass || m.alphaMode == AlphaMode::Additive || m.shading == ShadingModel::Flame ||
-           m.shading == ShadingModel::Water;
+           m.shading == ShadingModel::Water || m.shading == ShadingModel::Sea;
 }
 
 // Culls the draw list against a frustum, sorts it and merges consecutive identical
@@ -404,6 +408,7 @@ void Renderer::collect(const glm::mat4& viewProj, Filter f, bool skipGlass, cons
         if (f == Filter::Opaque && transparent) continue;
         if (f == Filter::Transparent && !transparent) continue;
         if (f == Filter::ShadowCasters && (transparent || !m.castShadow)) continue;
+        if (f == Filter::ShadowCasters && m_casterFilter != 0 && it.dynamic != (m_casterFilter == 2)) continue;
         if (skipGlass && m.alphaMode == AlphaMode::Glass) continue;
         if (!fr.visible(it.bounds)) { ++m_stats.culled; continue; }
         m_scratchIdx.push_back(i);
@@ -512,35 +517,26 @@ void Renderer::uploadLightData(const Scene& scene) {
     glNamedBufferSubData(m_lightUBO, 0, sizeof(D), &D);
 }
 
-// Hash of everything that affects a shadow map: caster meshes + transforms (+ sun).
-// Comparing it with the last rendered value decides whether the cached maps are valid.
-unsigned long long Renderer::casterHash(bool includeSun, const Scene& scene) const {
+// Hash of the shadow casters inside a region: meshes + transforms of every opaque caster
+// whose world bounds overlap it. Comparing with the last rendered value decides whether a
+// cached shadow map is still valid.
+unsigned long long Renderer::casterHash(const AABB& region, int dynamic) const {
     unsigned long long h = 1469598103934665603ull;
     auto mix = [&h](const void* p, size_t n) {
         const uint32_t* w = static_cast<const uint32_t*>(p);
         for (size_t i = 0; i < n / 4; ++i) { h ^= w[i]; h *= 1099511628211ull; h ^= h >> 29; }
     };
     for (const DrawItem& it : m_items) {
-        if (!it.material->castShadow || isTransparent(*it.material)) continue;
+        if (!it.material->castShadow || isTransparent(*it.material) || it.dynamic != (dynamic == 1)) continue;
+        const AABB& b = it.bounds;
+        if (b.valid() && (b.max.x < region.min.x || b.min.x > region.max.x || b.max.y < region.min.y || b.min.y > region.max.y ||
+                          b.max.z < region.min.z || b.min.z > region.max.z))
+            continue;
         uintptr_t p = reinterpret_cast<uintptr_t>(it.mesh);
         mix(&p, sizeof(p));
         mix(&it.model[3][0], sizeof(float) * 3);   // position
         mix(&it.model[0][0], sizeof(float) * 3);   // rotation / scale columns
         mix(&it.model[2][0], sizeof(float) * 3);
-    }
-    if (includeSun) {
-        glm::vec3 d = glm::round(scene.sun.direction * 20000.0f);   // ignore sub-0.003 deg changes
-        mix(&d, sizeof(d));
-    } else {
-        for (int idx : m_spotLights) {
-            const LocalLight& l = scene.lights[idx];
-            mix(&l.position, sizeof(l.position));
-            mix(&l.direction, sizeof(l.direction));
-            mix(&l.cosOuter, sizeof(float));
-            mix(&l.range, sizeof(float));
-        }
-        size_t n = m_spotLights.size();
-        mix(&n, sizeof(n));
     }
     return h;
 }
@@ -656,43 +652,84 @@ void Renderer::bindMaterial(Shader& s, const Material& m, const Scene& scene) {
 // ----------------------------------------------------------------------------------
 void Renderer::renderSunShadows(const Scene& scene) {
     if (!settings.shadows || !scene.sun.enabled || scene.sun.direction.y <= 0.0f || scene.sun.intensity <= 0.0f) return;
-    unsigned long long h = casterHash(true, scene);
-    if (h == m_sunShadowHash) return;   // nothing that casts or receives the sun changed
-    m_sunShadowHash = h;
-    glEnable(GL_DEPTH_TEST);
-    glDepthMask(GL_TRUE);
-    glDepthFunc(GL_LESS);
-    // slope-scaled depth bias pushes depth away proportional to the surface slope (fights acne)
-    glEnable(GL_POLYGON_OFFSET_FILL);
-    glPolygonOffset(1.5f, 2.0f);
-    m_shadowShader.use();
-    m_shadowPass = true;
+    // Per cascade, two caches: the STATIC casters (everything but the driven car) are
+    // rendered into a static layer only when they or the sun change; the live layer is
+    // that copy (glCopyImageSubData, ~0.2 ms) plus the DYNAMIC casters drawn on top,
+    // refreshed only while a dynamic caster is in (or has just left) the cascade.
+    glm::vec3 sd = glm::round(scene.sun.direction * 20000.0f);   // ignore sub-0.003 deg changes
+    unsigned long long sunKey = static_cast<unsigned long long>(static_cast<long long>(sd.x * 3.0f + sd.y * 7.0f + sd.z * 13.0f)) * 0x9E3779B97F4A7C15ull;
+    bool started = false;
+    auto begin = [&] {
+        if (started) return;
+        started = true;
+        glEnable(GL_DEPTH_TEST);
+        glDepthMask(GL_TRUE);
+        glDepthFunc(GL_LESS);
+        // slope-scaled depth bias pushes depth away proportional to the surface slope (fights acne)
+        glEnable(GL_POLYGON_OFFSET_FILL);
+        glPolygonOffset(1.5f, 2.0f);
+        m_shadowShader.use();
+        m_shadowPass = true;
+    };
     for (int c = 0; c < ShadowMap::kCascades; ++c) {
         const AABB& bounds = c == 0 || !scene.siteBounds.valid() ? scene.shadowBounds : scene.siteBounds;
+        AABB r = bounds;
+        r.min -= glm::vec3(4.0f);
+        r.max += glm::vec3(4.0f, 30.0f, 4.0f);
+        unsigned long long hs = casterHash(r, 0) ^ sunKey, hd = casterHash(r, 1) ^ sunKey;
+        const unsigned long long emptyDyn = casterHash(AABB{glm::vec3(1e9f), glm::vec3(1e9f)}, 1) ^ sunKey;
+        bool staticDirty = hs != m_sunShadowHash[c], dynDirty = hd != m_sunDynHash[c];
+        if (!staticDirty && !dynDirty) continue;
+        begin();
         m_shadow.fit(c, scene.sun.direction, bounds);
-        glBindFramebuffer(GL_FRAMEBUFFER, m_shadow.fbo(c));
-        glViewport(0, 0, m_shadow.size(), m_shadow.size());
-        glClear(GL_DEPTH_BUFFER_BIT);
         m_shadowShader.set("uLightViewProj", m_shadow.viewProj(c));
-        collect(m_shadow.viewProj(c), Filter::ShadowCasters, true, glm::vec3(0.0f), m_tmpBatches);
-        drawBatches(m_shadowShader, m_tmpBatches, scene, true);   // culling off: open meshes cast too
-        ++m_stats.shadowRenders;
+        glViewport(0, 0, m_shadow.size(), m_shadow.size());
+        if (staticDirty) {
+            glBindFramebuffer(GL_FRAMEBUFFER, m_shadow.staticFbo(c));
+            glClear(GL_DEPTH_BUFFER_BIT);
+            m_casterFilter = 1;
+            collect(m_shadow.viewProj(c), Filter::ShadowCasters, true, glm::vec3(0.0f), m_tmpBatches);
+            drawBatches(m_shadowShader, m_tmpBatches, scene, true);   // culling off: open meshes cast too
+            m_sunShadowHash[c] = hs;
+            ++m_stats.shadowRenders;
+        }
+        m_shadow.restoreStatic(c);
+        if (hd != emptyDyn) {
+            glBindFramebuffer(GL_FRAMEBUFFER, m_shadow.fbo(c));
+            m_casterFilter = 2;
+            collect(m_shadow.viewProj(c), Filter::ShadowCasters, true, glm::vec3(0.0f), m_tmpBatches);
+            drawBatches(m_shadowShader, m_tmpBatches, scene, true);
+        }
+        m_casterFilter = 0;
+        m_sunDynHash[c] = hd;
     }
+    if (!started) return;
     m_shadowPass = false;
     glDisable(GL_POLYGON_OFFSET_FILL);
 }
 
 void Renderer::renderSpotShadows(const Scene& scene) {
     if (!settings.shadows || !settings.spotShadows || m_spotLights.empty()) return;
-    unsigned long long h = casterHash(false, scene);
-    if (h == m_spotShadowHash) return;
-    m_spotShadowHash = h;
+    // per tile: the casters inside the light's range + the light itself; only changed tiles
+    // are cleared (scissored) and re-rendered
+    m_spotTileHash.resize(m_spotLights.size(), 0);
+    std::vector<unsigned long long> th(m_spotLights.size());
+    bool any = false;
+    for (size_t t = 0; t < m_spotLights.size(); ++t) {
+        const LocalLight& l = scene.lights[m_spotLights[t]];
+        const AABB lr{l.position - glm::vec3(l.range), l.position + glm::vec3(l.range)};
+        unsigned long long h = casterHash(lr, 0) ^ (casterHash(lr, 1) * 0x9E3779B97F4A7C15ull);   // static + the car
+        const float* f[] = {&l.position.x, &l.position.y, &l.position.z, &l.direction.x, &l.direction.y, &l.direction.z, &l.cosOuter, &l.range};
+        for (const float* v : f) { uint32_t w; std::memcpy(&w, v, 4); h ^= w; h *= 1099511628211ull; }
+        th[t] = h;
+        any |= h != m_spotTileHash[t];
+    }
+    if (!any) return;
     const int perRow = m_spotAtlasSize / m_spotTile;
     glBindFramebuffer(GL_FRAMEBUFFER, m_spotFBO);
     glEnable(GL_DEPTH_TEST);
     glDepthMask(GL_TRUE);
     glDepthFunc(GL_LESS);
-    glClear(GL_DEPTH_BUFFER_BIT);
     glEnable(GL_SCISSOR_TEST);
     glEnable(GL_POLYGON_OFFSET_FILL);
     glPolygonOffset(1.2f, 2.0f);
@@ -706,9 +743,12 @@ void Renderer::renderSpotShadows(const Scene& scene) {
         glm::mat4 vp = glm::perspective(std::min(fov, glm::radians(170.0f)), 1.0f, 0.05f, l.range) *
                        glm::lookAt(l.position, l.position + dir, up);
         m_spotMatrices[t] = vp;
+        if (th[t] == m_spotTileHash[t]) continue;
+        m_spotTileHash[t] = th[t];
         int x = static_cast<int>(t) % perRow, y = static_cast<int>(t) / perRow;
         glViewport(x * m_spotTile, y * m_spotTile, m_spotTile, m_spotTile);
         glScissor(x * m_spotTile, y * m_spotTile, m_spotTile, m_spotTile);
+        glClear(GL_DEPTH_BUFFER_BIT);
         m_shadowShader.set("uLightViewProj", vp);
         collect(vp, Filter::ShadowCasters, true, l.position, m_tmpBatches);
         drawBatches(m_shadowShader, m_tmpBatches, scene, true);
@@ -1090,10 +1130,14 @@ void Renderer::beginOverlay() {
 }
 
 void Renderer::present() {
+    blitToWindow();
+    m_gpu.endFrame();
+}
+
+void Renderer::blitToWindow() {
     glDisable(GL_BLEND);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glBlitNamedFramebuffer(m_ldrFBO, 0, 0, 0, m_width, m_height, 0, 0, m_width, m_height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-    m_gpu.endFrame();
 }
 
 float Renderer::adaptedLuminance() {

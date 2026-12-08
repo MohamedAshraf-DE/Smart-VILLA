@@ -26,6 +26,24 @@ struct Interactive {
     AABB  pickBox;               // world-space box used for "look at + E" interaction
     int   colliderIndex = -1;    // collider disabled while open (doors you can walk through)
     float colliderOpenThreshold = 0.6f;
+    // Phase 5: a hinged leaf keeps blocking while it swings and where it rests when open:
+    // the collider is the world AABB of 'node' after every move (never disabled).
+    bool  colliderFollowsNode = false;
+    // Prompt "[E] <verbOn> <name>" / "[E] <verbOff> <name>" (doors: Open / Close,
+    // switches: Turn on / Turn off, the car: Enter).
+    std::string verbOn = "Open", verbOff = "Close";
+    std::string pair;            // items with the same pair id switch together (both curtains)
+    std::string room;            // Smart Home panel section ("" = not listed)
+    bool pickable = true;        // false: panel / hotkey only (no "look at" prompt)
+    std::function<void(Interactive&, bool on)> onSwitch;   // side effect when toggled (sound, light group)
+    bool  colliderPlaced = false;
+    int   lightGroup = -1;       // a switch: its state mirrors this light group (kept in sync by the app)
+    // Collision box in the node's local frame: Jolt moves an oriented kinematic box with
+    // the node (door leaf, slider, gate). The AABB collider above stays for picking.
+    bool  hasCollisionBox = false;
+    AABB  localCollision;
+    bool  furniture = false;     // cabinet / appliance door or drawer: not a passage (door audit skips it)
+    float waterGain = 0.0f;      // running water (tap, shower): loudness at 1 m while open
 
     bool moving() const { return t != target; }
     bool open() const { return target > 0.5f; }
@@ -34,12 +52,13 @@ struct Interactive {
 class Animator {
 public:
     Interactive& add(Interactive it);
-    void toggle(const std::string& key);
+    // Toggles the item (and every item of its pair). Returns the item or nullptr.
+    Interactive* toggle(const std::string& key);
     void set(const std::string& key, bool open, bool instant = false);
     // returns true while any object is moving
     bool update(float dt, Scene& scene);
     // nearest interactive hit by the ray within maxDist (or -1)
-    int pick(const glm::vec3& origin, const glm::vec3& dir, float maxDist) const;
+    int pick(const glm::vec3& origin, const glm::vec3& dir, float maxDist, const std::vector<Collider>* occluders = nullptr) const;
 
     std::vector<Interactive>& items() { return m_items; }
     Interactive* find(const std::string& key);

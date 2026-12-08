@@ -23,14 +23,25 @@ Interactive* Animator::find(const std::string& key) {
     return nullptr;
 }
 
-void Animator::toggle(const std::string& key) {
-    if (Interactive* it = find(key)) it->target = it->target > 0.5f ? 0.0f : 1.0f;
+Interactive* Animator::toggle(const std::string& key) {
+    Interactive* it = find(key);
+    if (!it) return nullptr;
+    float target = it->target > 0.5f ? 0.0f : 1.0f;
+    for (Interactive& o : m_items)
+        if (&o == it || (!it->pair.empty() && o.pair == it->pair)) {
+            o.target = target;
+            if (o.onSwitch) o.onSwitch(o, target > 0.5f);
+        }
+    return it;
 }
 
 void Animator::set(const std::string& key, bool open, bool instant) {
     if (Interactive* it = find(key)) {
-        it->target = open ? 1.0f : 0.0f;
+        float target = open ? 1.0f : 0.0f;
+        bool changed = it->target != target;
+        it->target = target;
         if (instant) it->t = it->target;
+        if (changed && it->onSwitch) it->onSwitch(*it, open);
     }
 }
 
@@ -45,8 +56,20 @@ bool Animator::update(float dt, Scene& scene) {
             if (!it.moving()) scene.probesDirty = true;   // geometry changed -> refresh indirect light
         }
         if (it.node && it.apply) it.apply(*it.node, easeInOut(it.t));
-        if (it.colliderIndex >= 0 && it.colliderIndex < static_cast<int>(scene.colliders.size()))
-            scene.colliders[it.colliderIndex].enabled = it.t < it.colliderOpenThreshold;
+        if (it.colliderIndex >= 0 && it.colliderIndex < static_cast<int>(scene.colliders.size())) {
+            Collider& c = scene.colliders[it.colliderIndex];
+            if (it.colliderFollowsNode && it.node) {
+                if (wasMoving || !it.colliderPlaced) {   // world AABB of the leaf where it is now
+                    it.node->updateWorld(it.node->parent() ? it.node->parent()->world() : glm::mat4(1.0f));
+                    AABB b = it.node->worldBounds();
+                    c.box = AABB{b.min + glm::vec3(0.01f, 0.0f, 0.01f), b.max - glm::vec3(0.01f, 0.0f, 0.01f)};
+                    it.colliderPlaced = true;
+                }
+                c.enabled = true;
+            } else {
+                c.enabled = it.t < it.colliderOpenThreshold;
+            }
+        }
     }
     return anyMoving;
 }
@@ -66,12 +89,22 @@ static bool rayBox(const glm::vec3& o, const glm::vec3& d, const AABB& b, float&
     return true;
 }
 
-int Animator::pick(const glm::vec3& origin, const glm::vec3& dir, float maxDist) const {
+int Animator::pick(const glm::vec3& origin, const glm::vec3& dir, float maxDist, const std::vector<Collider>* occluders) const {
     int best = -1;
     float bestT = maxDist;
     for (size_t i = 0; i < m_items.size(); ++i) {
         float t;
-        if (rayBox(origin, dir, m_items[i].pickBox, t) && t < bestT) { bestT = t; best = static_cast<int>(i); }
+        if (m_items[i].pickable && rayBox(origin, dir, m_items[i].pickBox, t) && t < bestT) { bestT = t; best = static_cast<int>(i); }
+    }
+    // Phase 5: nothing is used through a wall - a solid collider hit clearly before the
+    // object (15 cm tolerance: switch plates sit on their wall) hides it.
+    if (best >= 0 && occluders) {
+        for (size_t c = 0; c < occluders->size(); ++c) {
+            const Collider& col = (*occluders)[c];
+            if (!col.enabled || static_cast<int>(c) == m_items[best].colliderIndex) continue;
+            float t;
+            if (rayBox(origin, dir, col.box, t) && t > 0.0f && t < bestT - 0.15f) return -1;
+        }
     }
     return best;
 }

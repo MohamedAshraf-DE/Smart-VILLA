@@ -19,7 +19,7 @@
 namespace sv {
 
 enum class AlphaMode { Opaque = 0, Mask = 1, Glass = 2, Additive = 3 };
-enum class ShadingModel { Standard = 0, Foliage = 1, Flame = 2, Screen = 3, Water = 4 };
+enum class ShadingModel { Standard = 0, Foliage = 1, Flame = 2, Screen = 3, Water = 4, Terrain = 5, Sea = 6 };
 
 struct Material {
     std::string name;

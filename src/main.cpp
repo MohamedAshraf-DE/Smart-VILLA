@@ -35,6 +35,7 @@ int main(int argc, char** argv) {
         else if (a == "--label") opt.benchmarkLabel = next("default");
         else if (a == "--only") opt.captureOnly = next("");
         else if (a == "--view") opt.benchmarkView = std::atoi(next("-1"));
+        else if (a == "--drive") opt.benchmarkDrive = true;
         else if (a == "--record") opt.recordDir = next("");
         else if (a == "--keytest") { opt.keytest = true; opt.capture = true; }
         else if (a == "--look") { opt.looks.push_back(next("")); opt.capture = true; }
