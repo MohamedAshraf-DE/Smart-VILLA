@@ -10,6 +10,7 @@
 //                          GPU-pass, CPU, RAM and VRAM statistics to benchmark/
 //   --width W --height H, --fullscreen, --vsync, --gldebug
 #include "anim/Animator.h"
+#include "audio/EngineSound.h"
 #include "core/Input.h"
 #include "core/Timer.h"
 #include "diag/Profiler.h"
@@ -40,6 +41,9 @@ struct AppOptions {
     int benchmarkView = -1;
     bool benchmarkDrive = false;   // --drive: benchmark while the car laps the loop road (autopilot)
     std::string recordDir;
+    bool garageTest = false;          // --garage: scripted drive in, door cycle, obstruction, reverse out (log + exit, or --record)
+    bool noInterp = false;
+    std::string engineSweep;           // --engine-sweep OUT.wav: render a scripted rev sweep (audio check) and exit            // --no-interp: no render interpolation of the car (diagnostics)
     bool keytest = false;             // --keytest: scripted key presses through the GLUT callbacks
     std::vector<std::string> looks;   // --look "ex,ey,ez;tx,ty,tz;fov;phase;name" (repeatable): quick shots
     int quality = -1;                 // --quality low|medium|high|ultra (default High)            // --record DIR: offline walkthrough frames (JPEG, 30 fps)           // --view N: benchmark a fixed viewpoint instead of the tour          // --only <text>: capture just the shots whose name contains it
@@ -160,12 +164,22 @@ private:
     bool m_captureOverlay = false;   // show the UI in this capture shot
     std::string m_captureDir;
     int m_recordFrame = -1;
+    std::vector<audio::EngineControl> m_engineTrack;   // --record: engine state per frame -> engine.wav
     double m_recordTime = 0.0;
 
     // benchmark
     double m_benchTime = 0.0;
     int m_autoWaypoint = 0;
     void stepAutopilot();
+    // --garage: scripted garage test / demo (Phase 6)
+    void stepGarage(double dt);
+    int m_garagePhase = 0;
+    double m_garageClock = 0.0, m_garagePhaseTime = 0.0;
+    glm::vec3 m_garageRef{0.0f};
+    float m_garageMaxDisp[3] = {0.0f, 0.0f, 0.0f};   // car displacement during: door close, door open, obstructed close
+    int m_obstructions = 0;
+    struct Smooth { glm::vec3 p[2]{}; int n = 0; double sum2 = 0.0; float max = 0.0f; int samples = 0; void add(const glm::vec3& x); };
+    Smooth m_carSmooth, m_camSmooth, m_carVert;
     FrameStats m_benchFrames;
     std::vector<std::vector<GpuProfiler::Result>> m_benchGpu;
     std::vector<SystemSnapshot> m_benchSys;

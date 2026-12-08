@@ -339,6 +339,10 @@ void Application::shutdown() {
     // Release GPU resources while the context is still current.
     m_overlay.reset();
     if (m_audio) audio::shutdown();
+    // --record: the engine soundtrack of the recorded frames (encode_video.py muxes it)
+    if (!m_opt.recordDir.empty() && !m_engineTrack.empty() &&
+        std::any_of(m_engineTrack.begin(), m_engineTrack.end(), [](const audio::EngineControl& c) { return c.on; }))
+        audio::renderEngineTrack(m_engineTrack, 30.0f, paths::asset("audio"), m_opt.recordDir + "/engine.wav");
     m_physics.shutdown();
     m_scene.root = SceneNode("root");
     m_renderer.reset();
@@ -638,9 +642,16 @@ void Application::update(float dt) {
     if (!m_driving) m_camera.update(camIn, dt, m_scene);
     m_animator.update(dt, m_scene);
     if (m_physics.ready()) {
-        m_physics.syncKinematic(m_animator, dt);
-        m_car.update(dt, m_in, m_driving, m_scene);
+        // a door or gate that would sweep into the car stops (opening) or reopens (closing)
+        for (int i : m_physics.syncKinematic(m_animator, dt)) {
+            const std::string& name = m_animator.items()[i].name;
+            toast(name + (m_animator.obstructed(i) ? ": obstruction - reopening" : ": stopped - the car is in the way"));
+            LOG_INFO("obstruction: %s blocked by the car", name.c_str());
+            ++m_obstructions;
+        }
+        m_car.control(dt, m_in, m_driving);
         m_physics.step(dt);
+        m_car.pose(m_scene, m_driving);   // interpolated between the last two physics steps
         if (m_driving) m_car.updateCamera(dt, m_in, m_camera, m_scene);
     }
     syncSwitches();
@@ -659,11 +670,13 @@ void Application::frame() {
     double dt = m_clock.tick();
     dt = std::min(dt, 0.1);   // avoid huge steps after a stall (window drag, breakpoint)
     if (m_opt.capture || m_opt.benchmarkSeconds > 0.0) dt = m_opt.capture ? 1.0 / 60.0 : dt;
+    if (m_opt.garageTest) dt = 1.0 / 90.0;          // garage test: a 90 Hz display against 60 Hz physics (exposes judder)
     if (!m_opt.recordDir.empty()) dt = 1.0 / 30.0;   // offline video: fixed 30 fps time step
     m_time += dt;
     if (!m_opt.recordDir.empty()) stepRecording();
 
     if (m_opt.benchmarkSeconds > 0.0) stepBenchmark(dt);
+    if (m_opt.garageTest) stepGarage(dt);
     update(static_cast<float>(dt));
 
     m_renderer->render(m_scene, m_camera, static_cast<float>(dt), static_cast<float>(m_time));
@@ -671,6 +684,7 @@ void Application::frame() {
         char name[32];
         std::snprintf(name, sizeof(name), "f%05d.jpg", m_recordFrame++);
         m_renderer->saveScreenshot(m_opt.recordDir + "/" + name);
+        m_engineTrack.push_back({m_driving, m_car.rpm(), m_driving ? m_car.throttle() : 0.0f, m_car.speed()});
     }
     {
         GpuScope s(m_renderer->gpuProfiler(), "Overlay");
@@ -1155,6 +1169,10 @@ void Application::writeValidationReport() {
 // ---------------------------------------------------------------------------------
 void Application::stepRecording() {
     m_recordTime += 1.0 / 30.0;
+    if (m_opt.garageTest) {   // --record DIR --garage: stepGarage drives the scene and ends the program
+        if (m_recordFrame < 0 && m_recordTime >= 1.5) { std::filesystem::create_directories(m_opt.recordDir); m_recordFrame = 0; }
+        return;
+    }
     if (m_opt.benchmarkDrive) {   // --record DIR --drive: driving demo at sunset (gate remote, then a lap and a half)
         const double warmup = 1.5, length = 48.0;
         if (m_recordFrame < 0 && m_recordTime >= warmup && m_car.bound()) {
@@ -1189,6 +1207,128 @@ void Application::stepRecording() {
     if (t >= length) {
         LOG_INFO("recorded %d frames to %s", m_recordFrame, m_opt.recordDir.c_str());
         glutLeaveMainLoop();
+    }
+}
+
+// ---------------------------------------------------------------------------------
+// --garage (Phase 6): the manual garage workflow as a repeatable script. The car starts on
+// the driveway facing the open garage, drives in and parks; the door closes and reopens
+// with the car inside (the Phase 5 door lifted it); the car reverses until it straddles the
+// door line and the door is closed on it (it must stop and reopen); then it reverses out.
+// Logged: the car's displacement during each door cycle and the frame-to-frame smoothness
+// of the rendered car and chase camera (RMS of the second difference of position, i.e. the
+// visible judder; constant-velocity motion gives 0).
+// ---------------------------------------------------------------------------------
+void Application::Smooth::add(const glm::vec3& x) {
+    if (n >= 2) {
+        glm::vec3 a = x - 2.0f * p[1] + p[0];
+        float m = glm::length(a);
+        sum2 += static_cast<double>(m) * m;
+        max = std::max(max, m);
+        ++samples;
+    }
+    p[0] = p[1];
+    p[1] = x;
+    n = std::min(n + 1, 2);
+}
+
+void Application::stepGarage(double dt) {
+    m_garageClock += dt;
+    m_garagePhaseTime += dt;
+    if (!m_car.bound()) return;
+    auto phase = [&](int p, const char* what) {
+        m_garagePhase = p;
+        m_garagePhaseTime = 0.0;
+        glm::vec3 c = m_car.position();
+        LOG_INFO("garage %d: %s (car %.3f, %.3f, %.3f)", p, what, c.x, c.y, c.z);
+    };
+    const float laneX = 13.25f;
+    glm::vec3 c = m_car.position();
+    float v = m_car.speed();
+    // steer along the garage axis (x = 13.25), towards a point 5 m ahead in the travel direction
+    auto steerTo = [&](float dir) {
+        glm::vec3 f3 = m_car.forward();
+        glm::vec2 f = glm::normalize(glm::vec2(f3.x, f3.z)), p{c.x, c.z};
+        glm::vec2 d = glm::normalize(glm::vec2(laneX, c.z + 5.0f * dir) - p);
+        float ang = std::atan2(f.x * d.y - f.y * d.x, glm::dot(f, d));
+        return std::clamp(ang * 2.0f, -1.0f, 1.0f) * (dir > 0.0f ? 1.0f : 0.0f);   // reversing: wheels straight
+    };
+    auto hold = [&]() { m_car.setAutopilot(true, 0.0f, 0.0f, 1.0f); };
+    auto doorMoving = [&]() { Interactive* g = m_animator.find("garage"); return g && g->moving(); };
+    auto track = [&](int slot) { m_garageMaxDisp[slot] = std::max(m_garageMaxDisp[slot], glm::length(c - m_garageRef)); };
+    bool drivingPhase = m_garagePhase == 1 || m_garagePhase == 5 || m_garagePhase == 7;
+    if (!drivingPhase) m_carSmooth.n = m_camSmooth.n = m_carVert.n = 0;   // no differences across a pause
+    if (drivingPhase) {
+        m_carSmooth.add(c);
+        m_carVert.add(glm::vec3(0.0f, c.y, 0.0f));
+        m_camSmooth.add(m_camera.position());
+    }
+    switch (m_garagePhase) {
+        case 0:
+            if (m_garageClock < 1.0) break;
+            m_physics.setInterpolation(!m_opt.noInterp);
+            m_car.park({laneX, 0.0f, -17.0f}, 0.0f);   // on the driveway, nose (+Z) towards the garage
+            m_animator.set("garage", true, true);
+            enterCar();
+            m_car.setLights(true);
+            phase(1, "drive in");
+            break;
+        case 1: {   // in at walking pace; stop with the car's centre at z = -2.6 (tail 1 m inside the door line)
+            float stop = -2.6f - v * v / 6.0f;
+            if (c.z < stop) m_car.setAutopilot(true, v < 2.2f ? 0.6f : v > 2.8f ? -1.0f : 0.0f, steerTo(1.0f));
+            else hold();
+            if (c.z > -3.5f && std::abs(v) < 0.04f && m_garagePhaseTime > 2.0) { hold(); phase(2, "parked inside"); }
+            break;
+        }
+        case 2:
+            hold();
+            if (m_garagePhaseTime > 1.0) { m_garageRef = c; m_animator.set("garage", false); phase(3, "close the door"); }
+            break;
+        case 3:
+            hold(); track(0);
+            if (!doorMoving() && m_garagePhaseTime > 4.5) { m_animator.set("garage", true); phase(4, "reopen the door"); }
+            break;
+        case 4:
+            hold(); track(1);
+            if (!doorMoving() && m_garagePhaseTime > 4.5) phase(5, "reverse until the car straddles the door line");
+            break;
+        case 5: {   // reverse to z = -4.9: the tail 1.3 m out of the garage
+            if (c.z > -4.9f + v * v / 6.0f) m_car.setAutopilot(true, v > -1.6f ? -1.0f : v < -2.2f ? 1.0f : 0.0f, 0.0f);
+            else hold();
+            if (c.z < -4.4f && std::abs(v) < 0.04f && m_garagePhaseTime > 2.0) {
+                hold();
+                m_garageRef = c;
+                m_obstructions = 0;
+                m_animator.set("garage", false);
+                phase(6, "close the door on the car (must stop and reopen)");
+            }
+            break;
+        }
+        case 6:
+            hold(); track(2);
+            if (!doorMoving() && m_garagePhaseTime > 4.5) phase(7, "reverse out");
+            break;
+        case 7: {
+            if (c.z > -16.0f + v * v / 6.0f) m_car.setAutopilot(true, v > -2.2f ? -1.0f : v < -2.8f ? 1.0f : 0.0f, 0.0f);
+            else hold();
+            if (c.z < -15.0f && std::abs(v) < 0.04f && m_garagePhaseTime > 2.0) { hold(); phase(8, "out and stopped"); }
+            break;
+        }
+        case 8:
+            if (m_garagePhaseTime < 1.0) { hold(); break; }
+            {
+                auto rms = [](const Smooth& s) { return s.samples ? 1000.0 * std::sqrt(s.sum2 / s.samples) : 0.0; };
+                Interactive* g = m_animator.find("garage");
+                LOG_INFO("garage result: car moved %.1f mm while the door closed, %.1f mm while it reopened, %.1f mm when it closed on the car",
+                         m_garageMaxDisp[0] * 1000.0f, m_garageMaxDisp[1] * 1000.0f, m_garageMaxDisp[2] * 1000.0f);
+                LOG_INFO("garage result: obstruction stops %d, door finally %s", m_obstructions, g && g->open() ? "open" : "closed");
+                LOG_INFO("garage result: judder (RMS / max 2nd difference per frame) car %.2f / %.2f mm, vertical %.2f / %.2f mm, chase camera %.2f / %.2f mm (%s)",
+                         rms(m_carSmooth), m_carSmooth.max * 1000.0f, rms(m_carVert), m_carVert.max * 1000.0f, rms(m_camSmooth), m_camSmooth.max * 1000.0f,
+                         m_opt.noInterp ? "no interpolation" : "interpolated");
+            }
+            glutLeaveMainLoop();
+            break;
+        default: break;
     }
 }
 
@@ -1236,10 +1376,11 @@ void Application::stepAutopilot() {
         turn = std::max(turn, std::abs(std::atan2(f.x * dk.y - f.y * dk.x, glm::dot(f, dk))));
     }
     float v = m_car.speed(), want = glm::mix(14.0f, 4.5f, std::clamp(turn / 1.2f, 0.0f, 1.0f));
-    float fwd = v < want ? 1.0f : v > want + 1.5f ? -1.0f : 0.0f;   // -1 while rolling forwards = brake
+    // proportional throttle (the gearbox short-shifts on a light pedal), brake when well over
+    float fwd = v < want ? std::clamp(0.25f + (want - v) * 0.3f, 0.0f, 1.0f) : v > want + 1.5f ? -1.0f : 0.0f;
     m_car.setAutopilot(true, fwd, steer);
     static int frames = 0;
-    if (++frames % 240 == 0) LOG_INFO("autopilot: car (%.1f, %.1f, %.1f) %.0f km/h waypoint %d", p3.x, p3.y, p3.z, v * 3.6f, m_autoWaypoint);
+    if (++frames % 60 == 0) LOG_INFO("autopilot: car (%.1f, %.1f, %.1f) %.0f km/h gear %d %.0f rpm waypoint %d", p3.x, p3.y, p3.z, v * 3.6f, m_car.gear(), m_car.rpm(), m_autoWaypoint);
 }
 
 // ---------------------------------------------------------------------------------

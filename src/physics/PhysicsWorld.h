@@ -35,6 +35,8 @@ struct VehicleParams {
     float mass = 2045.0f;                 // Mercedes-AMG GT 63 4MATIC+ (kg)
     glm::vec3 halfExtents{0.93f, 0.38f, 2.42f};   // body collision box (model space)
     glm::vec3 boxCenter{0.0f, 0.78f, 0.0f};
+    glm::vec3 cabinHalf{0.70f, 0.14f, 1.10f};      // glasshouse: waistline to roof (1.14-1.42 m)
+    glm::vec3 cabinCenter{0.0f, 1.28f, -0.30f};
     float comHeight = 0.52f;              // centre of mass above the ground
     float wheelRadius = 0.37f, wheelWidth = 0.28f;
     glm::vec3 wheelPos[4];                // wheel centres at rest (model space): FL FR RL RR
@@ -65,7 +67,9 @@ public:
     void buildStatic(const Scene& scene, const Animator& animator, const std::function<float(float, float)>& terrain);
     // Kinematic boxes for animated objects that carry a collision box (doors, gates).
     void buildKinematic(Animator& animator);
-    void syncKinematic(Animator& animator, float dt);
+    // Moves the kinematic boxes to their animated poses. Returns the items that could not
+    // move because their new pose would hit the car (the caller stops or reverses them).
+    std::vector<int> syncKinematic(Animator& animator, float dt);
     void step(float dt);
 
     // ---- walker (first-person camera) ---------------------------------------------
@@ -77,7 +81,8 @@ public:
     // ---- car -----------------------------------------------------------------------
     bool createVehicle(const VehicleParams& p, const glm::vec3& pos, float yawDeg);
     void setVehicleInput(float forward, float right, float brake, float handBrake);
-    VehicleState vehicleState() const;
+    VehicleState vehicleState() const;            // interpolated between the last two fixed steps
+    void setInterpolation(bool on);
     void resetVehicle(const glm::vec3& pos, float yawDeg);
     bool vehicleUpsideDown() const;
 

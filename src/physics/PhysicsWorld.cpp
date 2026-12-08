@@ -6,11 +6,16 @@
 #include "anim/Animator.h"
 #include "core/Log.h"
 
+#include <glm/gtc/matrix_transform.hpp>
+
 #include <Jolt/Jolt.h>
 #include <Jolt/Core/Factory.h>
 #include <Jolt/Core/JobSystemThreadPool.h>
 #include <Jolt/Core/TempAllocator.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/Body/BodyFilter.h>
+#include <Jolt/Physics/Collision/CollideShape.h>
+#include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Character/CharacterVirtual.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
@@ -110,7 +115,32 @@ struct PhysicsWorld::Impl {
     Ref<VehicleCollisionTester> tester;
     float accumulator = 0.0f;
     int restFrames = 0;
+    // render interpolation: the vehicle state after the last two fixed steps; vehicleState()
+    // blends them by how far the frame time is into the next step, so the car (and the
+    // chase camera that follows it) move smoothly at any frame rate instead of in 60 Hz jumps
+    VehicleState prev, cur;
+    bool haveState = false, interpolate = true;
+    VehicleState sample() const;
+    // Phase 6 gearbox: Jolt's transmission in manual mode, shifted here like the AMG MCT
+    struct Gearbox { int gear = 0; float switchLeft = 0.0f, releaseLeft = 0.0f, latency = 0.0f; } gearbox;
+    float inputForward = 0.0f, inputBrake = 0.0f, brakeRpm = 0.0f, traction = 1.0f;   // brakeRpm > 0: engine rpm to show after the step
+    void shift(float dt);
 };
+
+namespace {
+// Body pose + wheel frames blended between two physics steps (translation lerp, rotation slerp).
+glm::mat4 blendRigid(const glm::mat4& a, const glm::mat4& b, float t) {
+    glm::quat qa = glm::quat_cast(glm::mat3(a)), qb = glm::quat_cast(glm::mat3(b));
+    glm::mat4 r = glm::mat4_cast(glm::slerp(qa, qb, t));
+    r[3] = glm::vec4(glm::mix(glm::vec3(a[3]), glm::vec3(b[3]), t), 1.0f);
+    return r;
+}
+struct OnlyBody final : public BodyFilter {
+    BodyID id;
+    explicit OnlyBody(BodyID b) : id(b) {}
+    bool ShouldCollide(const BodyID& b) const override { return b == id; }
+};
+} // namespace
 
 PhysicsWorld::PhysicsWorld() : m(std::make_unique<Impl>()) {}
 PhysicsWorld::~PhysicsWorld() { shutdown(); }
@@ -230,8 +260,9 @@ void PhysicsWorld::buildKinematic(Animator& animator) {
     LOG_INFO("jolt: %zu kinematic bodies (doors, sliders, gates)", m->kinematic.size());
 }
 
-void PhysicsWorld::syncKinematic(Animator& animator, float dt) {
-    if (!ready()) return;
+std::vector<int> PhysicsWorld::syncKinematic(Animator& animator, float dt) {
+    std::vector<int> blocked;
+    if (!ready()) return blocked;
     BodyInterface& bi = m->system->GetBodyInterface();
     for (Impl::Kin& k : m->kinematic) {
         Interactive& it = animator.items()[k.item];
@@ -240,10 +271,26 @@ void PhysicsWorld::syncKinematic(Animator& animator, float dt) {
         if (w == k.last) continue;
         glm::vec3 c = glm::vec3(w * glm::vec4(k.localCenter, 1.0f));
         glm::quat q = glm::normalize(glm::quat_cast(glm::mat3(w)));
-        if (dt <= 0.0f || k.last == glm::mat4(0.0f)) bi.SetPositionAndRotation(k.body, RVec3(J(c)), J(q), EActivation::DontActivate);
+        bool first = dt <= 0.0f || k.last == glm::mat4(0.0f);
+        // Obstruction: a moving leaf may not sweep into the car. A kinematic body has
+        // infinite mass, so moving it there would shove the 2 t car aside or lift it. The
+        // leaf is tested at its new pose against the car body (3 cm margin); if it would
+        // touch, the body stays where it was and the item is reported, so the animation
+        // stops or reverses like a real door's safety edge.
+        if (!first && m->car) {
+            CollideShapeSettings cs;
+            cs.mMaxSeparationDistance = 0.03f;
+            AnyHitCollisionCollector<CollideShapeCollector> hit;
+            OnlyBody only(m->car->GetID());
+            m->system->GetNarrowPhaseQuery().CollideShape(bi.GetShape(k.body), Vec3::sReplicate(1.0f), RMat44::sRotationTranslation(J(q), RVec3(J(c))),
+                                                          cs, RVec3::sZero(), hit, {}, {}, only);
+            if (hit.HadHit()) { blocked.push_back(k.item); continue; }
+        }
+        if (first) bi.SetPositionAndRotation(k.body, RVec3(J(c)), J(q), EActivation::DontActivate);
         else bi.MoveKinematic(k.body, RVec3(J(c)), J(q), dt);
         k.last = w;
     }
+    return blocked;
 }
 
 void PhysicsWorld::step(float dt) {
@@ -251,8 +298,16 @@ void PhysicsWorld::step(float dt) {
     // fixed 60 Hz steps (stable suspension at any frame rate), at most 4 per frame
     m->accumulator = std::min(m->accumulator + dt, 4.0f / 60.0f);
     while (m->accumulator >= 1.0f / 60.0f) {
+        if (m->vehicle) m->shift(1.0f / 60.0f);
         m->system->Update(1.0f / 60.0f, 1, m->temp.get(), m->jobs.get());
+        if (m->vehicle && m->brakeRpm > 0.0f)
+            static_cast<WheeledVehicleController*>(m->vehicle->GetController())->GetEngine().SetCurrentRPM(m->brakeRpm);
         m->accumulator -= 1.0f / 60.0f;
+        if (m->vehicle) {
+            m->prev = m->haveState ? m->cur : m->sample();
+            m->cur = m->sample();
+            m->haveState = true;
+        }
     }
 }
 
@@ -309,8 +364,13 @@ glm::vec3 PhysicsWorld::moveCharacter(const glm::vec3& v, float dt) {
 bool PhysicsWorld::createVehicle(const VehicleParams& p, const glm::vec3& pos, float yawDeg) {
     if (!ready()) return false;
     BodyInterface& bi = m->system->GetBodyInterface();
-    RefConst<Shape> box = new RotatedTranslatedShape(J(p.boxCenter), Quat::sIdentity(), boxShape(p.halfExtents));
-    RefConst<Shape> shape = OffsetCenterOfMassShapeSettings(Vec3(0, p.comHeight - p.boxCenter.y, 0), box).Create().Get();
+    // collision: the body (sills to waistline) plus the glasshouse up to the roof, so doors,
+    // the garage ceiling and the obstruction test see the car's real height (1.42 m)
+    StaticCompoundShapeSettings carShape;
+    carShape.AddShape(J(p.boxCenter), Quat::sIdentity(), boxShape(p.halfExtents));
+    carShape.AddShape(J(p.cabinCenter), Quat::sIdentity(), boxShape(p.cabinHalf));
+    RefConst<Shape> box = carShape.Create().Get();
+    RefConst<Shape> shape = OffsetCenterOfMassShapeSettings(Vec3(0, p.comHeight, 0) - box->GetCenterOfMass(), box).Create().Get();
     Quat rot = Quat::sRotation(Vec3::sAxisY(), DegreesToRadians(yawDeg));
     BodyCreationSettings bs(shape, RVec3(J(pos)), rot, EMotionType::Dynamic, Layers::MOVING);
     bs.mOverrideMassProperties = EOverrideMassProperties::CalculateInertia;
@@ -348,12 +408,26 @@ bool PhysicsWorld::createVehicle(const VehicleParams& p, const glm::vec3& pos, f
     ctl->mEngine.mMaxTorque = p.maxTorque;
     ctl->mEngine.mMaxRPM = p.maxRPM;
     ctl->mEngine.mMinRPM = p.minRPM;
-    ctl->mTransmission.mMode = ETransmissionMode::Auto;
-    ctl->mTransmission.mShiftUpRPM = 5800.0f;
-    ctl->mTransmission.mShiftDownRPM = 2200.0f;
+    // Phase 6: the GT 63's drivetrain instead of Jolt's 5-speed defaults. M177 4.0 V8 biturbo:
+    // 900 Nm from 2,500 to 4,500 rpm, falling to ~78 % at the 6,500 rpm power peak; AMG
+    // Speedshift MCT 9-speed with quick (wet clutch) shifts; final drive 2.82.
+    ctl->mEngine.mNormalizedTorque.Clear();
+    for (auto [r, t] : {std::pair{0.0f, 0.55f}, {1000.0f / 7000.0f, 0.62f}, {2500.0f / 7000.0f, 1.0f}, {4500.0f / 7000.0f, 1.0f},
+                        {6500.0f / 7000.0f, 0.78f}, {1.0f, 0.66f}})
+        ctl->mEngine.mNormalizedTorque.AddPoint(r, t);
+    ctl->mEngine.mInertia = 0.25f;                      // a free-revving engine: quick blips on downshifts
+    ctl->mTransmission.mMode = ETransmissionMode::Manual;   // shifted by Impl::shift (MCT logic)
+    ctl->mTransmission.mGearRatios = {5.35f, 3.24f, 2.25f, 1.64f, 1.21f, 1.00f, 0.87f, 0.72f, 0.60f};
+    ctl->mTransmission.mReverseGearRatios = {-4.80f};
+    ctl->mTransmission.mSwitchTime = 0.15f;
+    ctl->mTransmission.mClutchReleaseTime = 0.12f;
+    ctl->mTransmission.mSwitchLatency = 0.35f;
+    ctl->mTransmission.mShiftUpRPM = 6200.0f;
+    ctl->mTransmission.mShiftDownRPM = 2000.0f;
     ctl->mDifferentials.resize(2);   // 4MATIC+: fully variable AWD, rear-biased
     ctl->mDifferentials[0].mLeftWheel = 0; ctl->mDifferentials[0].mRightWheel = 1; ctl->mDifferentials[0].mEngineTorqueRatio = 0.4f;
     ctl->mDifferentials[1].mLeftWheel = 2; ctl->mDifferentials[1].mRightWheel = 3; ctl->mDifferentials[1].mEngineTorqueRatio = 0.6f;
+    for (auto& d : ctl->mDifferentials) d.mDifferentialRatio = 2.82f;
     ctl->mDifferentialLimitedSlipRatio = 1.4f;
     vs.mController = ctl;
 
@@ -370,6 +444,8 @@ void PhysicsWorld::setVehicleInput(float forward, float right, float brake, floa
     if (!m->vehicle) return;
     auto* ctl = static_cast<WheeledVehicleController*>(m->vehicle->GetController());
     ctl->SetDriverInput(forward, right, brake, handBrake);
+    m->inputForward = forward;
+    m->inputBrake = brake;
     BodyInterface& bi = m->system->GetBodyInterface();
     bool parked = forward == 0.0f && right == 0.0f && brake >= 1.0f && handBrake >= 1.0f;
     if (parked) {
@@ -385,21 +461,102 @@ void PhysicsWorld::setVehicleInput(float forward, float right, float brake, floa
 }
 
 VehicleState PhysicsWorld::vehicleState() const {
+    if (!m->vehicle || !m->car) return VehicleState{};
+    if (!m->haveState) return m->sample();
+    if (!m->interpolate) return m->cur;
+    // blend factor: how far the frame is into the next fixed step
+    float a = std::clamp(m->accumulator * 60.0f, 0.0f, 1.0f);
+    VehicleState s = m->cur;
+    glm::mat4 body = blendRigid(glm::translate(glm::mat4(1.0f), m->prev.position) * glm::mat4_cast(m->prev.rotation),
+                                glm::translate(glm::mat4(1.0f), m->cur.position) * glm::mat4_cast(m->cur.rotation), a);
+    s.position = glm::vec3(body[3]);
+    s.rotation = glm::normalize(glm::quat_cast(glm::mat3(body)));
+    for (int i = 0; i < 4; ++i) s.wheelLocal[i] = blendRigid(m->prev.wheelLocal[i], m->cur.wheelLocal[i], a);
+    s.speed = glm::mix(m->prev.speed, m->cur.speed, a);
+    s.steer = glm::mix(m->prev.steer, m->cur.steer, a);
+    return s;
+}
+
+void PhysicsWorld::setInterpolation(bool on) { m->interpolate = on; }
+
+// Automatic shifting for the 9-speed MCT. Jolt's own auto mode drops to neutral whenever
+// the throttle is released below the downshift rpm, so a coasting or braking car idled at
+// 900 rpm and re-engaged with a jump. Here the car stays in gear (engine braking, blips on
+// downshifts), shifts on the rpm the road speed implies, kicks down under load, and the
+// clutch slips progressively in 1st / reverse at low speed: a launch holds ~3,000 rpm
+// instead of flaring to the limiter. Only when rolling to a stop without throttle does it
+// decouple to idle.
+void PhysicsWorld::Impl::shift(float dt) {
+    auto* ctl = static_cast<WheeledVehicleController*>(vehicle->GetController());
+    VehicleTransmission& tr = ctl->GetTransmission();
+    const auto& ratios = tr.mGearRatios;
+    const float finalDrive = 2.82f, r = vehicle->GetWheel(0)->GetSettings()->mRadius;
+    float v = (car->GetRotation().Conjugated() * car->GetLinearVelocity()).GetZ();
+    float wheelRpm = v / (2.0f * JPH_PI * r) * 60.0f;
+    auto gearRpm = [&](int g) { return g > 0 ? wheelRpm * ratios[g - 1] * finalDrive : g < 0 ? -wheelRpm * 4.8f * finalDrive : 0.0f; };
+    Gearbox& b = gearbox;
+    int want = b.gear;
+    if (inputForward < 0.0f && v < 1.0f) want = -1;                              // reverse selected (car about stopped)
+    else if (inputForward > 0.0f && b.gear <= 0 && v > -1.0f) want = 1;          // drive from neutral / reverse
+    else if (b.gear == 0 && v > 2.0f) {                                          // rolling in N: engage the gear that fits
+        want = 1;
+        while (want < static_cast<int>(ratios.size()) && gearRpm(want) > 3000.0f) ++want;
+    }
+    if (want == b.gear && b.gear > 0 && b.latency <= 0.0f) {
+        float rpm = gearRpm(b.gear);
+        // shift map: light throttle short-shifts at ~2,300 rpm, full throttle runs to 6,200;
+        // kickdown when the pedal is pressed hard below ~3,000 rpm
+        float t = std::clamp(inputForward, 0.0f, 1.0f);
+        float up = 2300.0f + 3900.0f * t * t;
+        float down = t > 0.6f ? 3000.0f : 1250.0f + 1750.0f * t;
+        if (rpm > up && b.gear < static_cast<int>(ratios.size()) && gearRpm(b.gear + 1) > 1300.0f) want = b.gear + 1;
+        else if (b.gear > 1 && rpm < down && gearRpm(b.gear - 1) < std::max(up, 4500.0f)) want = b.gear - 1;
+    }
+    if (want != b.gear) {
+        b.switchLeft = b.gear != 0 ? 0.15f : 0.0f;
+        b.releaseLeft = 0.12f;
+        b.latency = 0.35f;
+        b.gear = want;
+    }
+    float friction = 1.0f;
+    if (b.switchLeft > 0.0f) { b.switchLeft = std::max(0.0f, b.switchLeft - dt); friction = 0.0f; }
+    else if (b.releaseLeft > 0.0f) { b.releaseLeft = std::max(0.0f, b.releaseLeft - dt); friction = 1.0f - b.releaseLeft / 0.12f; }
+    b.latency = std::max(0.0f, b.latency - dt);
+    if (std::abs(b.gear) == 1) friction = std::min(friction, 0.18f + std::abs(v) * 3.6f / 10.0f);   // launch slip
+    if (inputForward == 0.0f && std::abs(v) < 1.5f) friction = 0.0f;                                 // stopping: idle
+    // braking: Jolt's brake briefly locks the wheel angular velocity inside the step, which a
+    // coupled engine follows down to idle. Decouple while braking and report the rpm the road
+    // speed implies in the current gear instead (what the tachometer and the audio use).
+    brakeRpm = 0.0f;
+    if (inputBrake > 0.0f && inputForward == 0.0f && std::abs(v) > 1.5f && b.gear != 0) {
+        friction = 0.0f;
+        brakeRpm = std::clamp(std::abs(gearRpm(b.gear)), 900.0f, 7000.0f);
+    }
+    tr.Set(b.gear, std::clamp(friction, 0.0f, 1.0f));
+    // traction control: 900 Nm through 1st (15:1 overall) is ~2x what the tyres can take.
+    // Cut the throttle while a driven wheel slips more than ~12 %, restore it gradually.
+    float slip = 0.0f;
+    for (int i = 0; i < 4; ++i)
+        slip = std::max(slip, std::abs(static_cast<const WheelWV*>(vehicle->GetWheel(i))->mLongitudinalSlip));
+    traction = slip > 0.12f ? std::max(0.2f, traction - 5.0f * dt) : std::min(1.0f, traction + 1.5f * dt);
+    if (inputForward != 0.0f) ctl->SetForwardInput(inputForward * traction);
+}
+
+VehicleState PhysicsWorld::Impl::sample() const {
     VehicleState s;
-    if (!m->vehicle || !m->car) return s;
-    s.position = G(Vec3(m->car->GetPosition()));
-    s.rotation = G(m->car->GetRotation());
-    Vec3 local = m->car->GetRotation().Conjugated() * m->car->GetLinearVelocity();
+    s.position = G(Vec3(car->GetPosition()));
+    s.rotation = G(car->GetRotation());
+    Vec3 local = car->GetRotation().Conjugated() * car->GetLinearVelocity();
     s.speed = local.GetZ();
-    auto* ctl = static_cast<const WheeledVehicleController*>(m->vehicle->GetController());
+    auto* ctl = static_cast<const WheeledVehicleController*>(vehicle->GetController());
     s.rpm = ctl->GetEngine().GetCurrentRPM();
     s.gear = ctl->GetTransmission().GetCurrentGear();
-    s.steer = m->vehicle->GetWheel(0)->GetSteerAngle();
+    s.steer = vehicle->GetWheel(0)->GetSteerAngle();
     for (uint i = 0; i < 4; ++i) {
         // wheelRight = the wheel model's right axis. Each wheel of this car model is authored in
         // place (the left ones already mirrored), so all four use the car's right, model -X;
         // +X turns them 180 degrees and shows the back of the rim
-        Mat44 t = m->vehicle->GetWheelLocalTransform(i, -Vec3::sAxisX(), Vec3::sAxisY());
+        Mat44 t = vehicle->GetWheelLocalTransform(i, -Vec3::sAxisX(), Vec3::sAxisY());
         glm::mat4 g;
         for (int c = 0; c < 4; ++c)
             for (int r = 0; r < 4; ++r) g[c][r] = t(r, c);
@@ -413,6 +570,10 @@ void PhysicsWorld::resetVehicle(const glm::vec3& pos, float yawDeg) {
     BodyInterface& bi = m->system->GetBodyInterface();
     bi.SetPositionAndRotation(m->car->GetID(), RVec3(J(pos)), Quat::sRotation(Vec3::sAxisY(), DegreesToRadians(yawDeg)), EActivation::Activate);
     bi.SetLinearAndAngularVelocity(m->car->GetID(), Vec3::sZero(), Vec3::sZero());
+    m->cur = m->prev = m->sample();   // teleport: no blending from the old pose
+    m->gearbox = Impl::Gearbox{};
+    m->traction = 1.0f;
+    m->haveState = true;
 }
 
 bool PhysicsWorld::vehicleUpsideDown() const {

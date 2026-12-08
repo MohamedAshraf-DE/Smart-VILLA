@@ -130,7 +130,7 @@ void CarController::park(const glm::vec3& pos, float yawDeg) {
     m_state = m_phys->vehicleState();
 }
 
-void CarController::update(float dt, const Input& in, bool driving, Scene& scene) {
+void CarController::control(float dt, const Input& in, bool driving) {
     if (!m_car) return;
     float fwd = 0.0f, right = 0.0f, brake = 0.0f, hand = 0.0f;
     if (driving) {
@@ -152,6 +152,7 @@ void CarController::update(float dt, const Input& in, bool driving, Scene& scene
             else m_prevForward = fwd;
         }
         if (in.key(' ')) hand = 1.0f;
+        if (m_auto && m_autoHand > 0.0f) { hand = 1.0f; brake = 1.0f; fwd = 0.0f; }   // script: hold = all brakes
         if (fwd < 0.0f) fwd *= 0.6f;   // reverse is gentle
     } else {   // parked: all four wheels braked
         m_steer *= std::exp(-dt * 3.0f);
@@ -159,7 +160,13 @@ void CarController::update(float dt, const Input& in, bool driving, Scene& scene
         if (std::abs(m_steer) < 0.01f) { m_steer = 0.0f; brake = 1.0f; }
     }
     m_brake = std::max(brake, hand > 0.0f && driving ? 1.0f : 0.0f);
+    m_fwd = fwd;
     m_phys->setVehicleInput(fwd, right, brake, hand);
+}
+
+void CarController::pose(Scene& scene, bool driving) {
+    if (!m_car) return;
+    const float fwd = m_fwd;
     m_state = m_phys->vehicleState();
 
     // body pose -> scene node, wheels -> their nodes
@@ -193,7 +200,7 @@ void CarController::update(float dt, const Input& in, bool driving, Scene& scene
 
     if (driving) {
         float load = std::clamp(std::abs(fwd), 0.0f, 1.0f);
-        audio::setEngine(true, m_state.rpm, load);
+        audio::setEngine(true, m_state.rpm, load, m_state.speed);
     }
 }
 

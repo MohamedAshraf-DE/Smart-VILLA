@@ -21,6 +21,7 @@ struct Interactive {
     std::string key;             // short id used by hotkeys / capture scripts
     SceneNode*  node = nullptr;
     float t = 0.0f, target = 0.0f;
+    float prevT = 0.0f;          // progress before this frame's step (obstruction: step back)
     float duration = 1.2f;       // seconds for a full open/close
     std::function<void(SceneNode&, float eased)> apply;
     AABB  pickBox;               // world-space box used for "look at + E" interaction
@@ -57,6 +58,10 @@ public:
     void set(const std::string& key, bool open, bool instant = false);
     // returns true while any object is moving
     bool update(float dt, Scene& scene);
+    // The item's new pose was obstructed (physics): undo this frame's step. A closing item
+    // reverses and opens again (safety edge); an opening one stops where it is.
+    // Returns true if it reversed.
+    bool obstructed(int index);
     // nearest interactive hit by the ray within maxDist (or -1)
     int pick(const glm::vec3& origin, const glm::vec3& dir, float maxDist, const std::vector<Collider>* occluders = nullptr) const;
 

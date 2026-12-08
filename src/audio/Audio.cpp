@@ -1,6 +1,8 @@
 #include "audio/Audio.h"
+#include "audio/EngineSound.h"
 
 #include "core/Log.h"
+#include "core/Paths.h"
 
 #include <windows.h>
 #include <mmsystem.h>
@@ -32,7 +34,8 @@ struct State {
     std::mutex lock;
     std::vector<Voice> voices;
     std::array<std::vector<float>, static_cast<size_t>(Sfx::Count)> sfx;
-    std::atomic<float> engineTarget{0.0f}, rpm{800.0f}, load{0.0f}, water{0.0f};
+    std::atomic<float> engineTarget{0.0f}, rpm{800.0f}, load{0.0f}, water{0.0f}, speed{0.0f};
+    EngineSound sampled;   // Phase 6: the recorded AMG V8 (falls back to the synthesis below)
     float engineGain = 0.0f, waterGain = 0.0f, phase = 0.0f, lp = 0.0f, wl1 = 0.0f, wl2 = 0.0f;
     std::mt19937 rng{7};
 };
@@ -139,8 +142,10 @@ void mix(short* out) {
     // engine: V8 firing frequency with harmonics; brightness and roughness follow the load
     const float rpm = g->rpm.load(), load = g->load.load(), target = g->engineTarget.load(), wt = g->water.load();
     const float fire = rpm / 60.0f * 4.0f;
+    const bool sampled = g->sampled.loaded();
+    if (sampled) g->sampled.render(acc.data(), kFrames, EngineControl{target > 0.5f, rpm, load, g->speed.load()});
     for (int i = 0; i < kFrames; ++i) {
-        g->engineGain += (target - g->engineGain) * 0.0004f;
+        g->engineGain += ((sampled ? 0.0f : target) - g->engineGain) * 0.0004f;
         g->waterGain += (wt - g->waterGain) * 0.0004f;
         float e = 0.0f;
         if (g->engineGain > 1e-4f) {
@@ -184,6 +189,7 @@ void threadMain() {
 bool init() {
     if (g) return true;
     g = new State();
+    g->sampled.load(paths::asset("audio"));
     WAVEFORMATEX fmt{};
     fmt.wFormatTag = WAVE_FORMAT_PCM;
     fmt.nChannels = 2;
@@ -235,11 +241,12 @@ void play(Sfx s, float gain) {
     if (g->voices.size() < 16) g->voices.push_back({&g->sfx[static_cast<size_t>(s)], 0, gain});
 }
 
-void setEngine(bool on, float rpm, float load) {
+void setEngine(bool on, float rpm, float load, float speed) {
     if (!g) return;
     g->engineTarget = on ? 1.0f : 0.0f;
     g->rpm = std::clamp(rpm, 500.0f, 7500.0f);
     g->load = std::clamp(load, 0.0f, 1.0f);
+    g->speed = std::abs(speed);
 }
 
 void setWater(float gain) {

@@ -2,6 +2,9 @@
 Blender's built-in FFmpeg (no separate encoder download).
 
   blender -b --factory-startup --python tools/blender/encode_video.py -- <frames dir> <out.mp4> [fps]
+
+If the frames dir holds engine.wav (written by --record when the car was driven), it is
+muxed as an AAC stereo soundtrack starting at frame 1.
 """
 import bpy, os, sys
 
@@ -26,6 +29,10 @@ for f in frames[1:]:
     strip.elements.append(f)
 strip.colorspace_settings.name = "sRGB"
 scene.view_settings.view_transform = "Standard"                       # frames are already tone mapped
+wav = os.path.join(src, "engine.wav")
+if os.path.exists(wav):
+    snd = strips.new_sound("engine", wav, channel=2, frame_start=1)
+    print("SOUNDTRACK", wav)
 
 r = scene.render
 r.image_settings.media_type = "VIDEO" if hasattr(r.image_settings, "media_type") else None
@@ -35,6 +42,11 @@ r.ffmpeg.codec = "H264"
 r.ffmpeg.constant_rate_factor = "HIGH"
 r.ffmpeg.ffmpeg_preset = "GOOD"
 r.ffmpeg.gopsize = fps
+if os.path.exists(wav):
+    r.ffmpeg.audio_codec = "AAC"
+    r.ffmpeg.audio_bitrate = 192
+    r.ffmpeg.audio_channels = "STEREO"
+    r.ffmpeg.audio_mixrate = 44100
 r.filepath = out
 bpy.ops.render.render(animation=True)
 print("ENCODED", out, len(frames), "frames at", fps, "fps")
