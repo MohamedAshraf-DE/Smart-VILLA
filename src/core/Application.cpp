@@ -446,17 +446,28 @@ void Application::exitCar() {
 }
 
 void Application::remoteOpen() {
+    // Which door the remote drives (refinement pass): the gate and the garage are 31 m apart,
+    // so "the nearest one" picked the gate from most of the driveway, and in the car the gate
+    // always won within 45 m. Now: the one in front of the view (within 50 deg of the camera's
+    // heading, the nearer if both), so walking or driving towards the garage drives the garage
+    // and sitting in the car facing the gate drives the gate; if neither is ahead, the nearer.
     glm::vec3 p = m_driving ? m_car.position() : m_camera.position();
-    const char* best = nullptr;
-    float bestD = 40.0f;
+    glm::vec3 f = m_camera.forward();
+    glm::vec2 view = glm::length(glm::vec2(f.x, f.z)) > 1e-3f ? glm::normalize(glm::vec2(f.x, f.z)) : glm::vec2(0.0f, -1.0f);
+    const char* nearest = nullptr; const char* faced = nullptr;
+    float nearD = 60.0f, facedD = 60.0f;
     for (const char* k : {"gate", "garage"}) {
         Interactive* it = m_animator.find(k);
         if (!it) continue;
         glm::vec3 c = (it->pickBox.min + it->pickBox.max) * 0.5f;
-        float d = glm::length(glm::vec2(c.x - p.x, c.z - p.z));
-        if (m_driving && std::string(k) == "gate" && d < 45.0f) d = 0.0f;   // in the car the remote is the gate's
-        if (d < bestD) { bestD = d; best = k; }
+        glm::vec2 to(c.x - p.x, c.z - p.z);
+        float d = glm::length(to);
+        if (d < nearD) { nearD = d; nearest = k; }
+        if (d > 1e-3f && glm::dot(to / d, view) > std::cos(glm::radians(50.0f)) && d < facedD) { facedD = d; faced = k; }
     }
+    const char* best = faced ? faced : nearest;
+    LOG_INFO("remote (%s): %s (ahead: %s, nearest: %s %.1f m)", m_driving ? "driving" : "walking", best ? best : "none",
+             faced ? faced : "none", nearest ? nearest : "none", nearD);
     if (!best) { toast("Remote: no gate or garage door in range"); return; }
     audio::play(audio::Sfx::Beep);
     toggleInteractive(best);
@@ -1186,6 +1197,9 @@ void Application::buildKeyTest() {
     step("k34_u_panel", [=] { press('u'); }, 20);
     step("k35_panel_enter", [=] { press(13); }, 20);
     step("k36_panel_close", [=] { press('u'); }, 10);
+    // the garage remote on foot: walking up the driveway towards the garage, then facing away
+    step("k37_walk_remote_garage", [=] { pose({13.2f, 1.65f, -24.0f}, 180.0f, -5.0f); press('r'); }, 270);
+    step("k38_walk_remote_close", [=] { press('r'); }, 270);
     // the car: walk to the driver's door, get in, open the gate, drive out, brake, get out
     step("k40_at_car", [=] { pose({11.35f, 1.65f, -11.0f}, 90.0f, -10.0f); }, 30);
     step("k41_e_get_in", [=] { press('e'); }, 60);
@@ -1304,7 +1318,7 @@ void Application::Smooth::add(const glm::vec3& x) {
 // to the ground step, the peak vertical acceleration and the frames with a wheel in the air.
 void Application::stepEdge(double) {
     if (!m_car.bound()) return;
-    struct Run { const char* name; glm::vec3 start; float yaw; float distance; };
+    struct Run { const char* name; glm::vec3 start; float yaw; float distance; float speed = 5.0f; };
     static const Run runs[] = {
         {"forecourt north edge -> lawn (x 6)", {6.0f, 0.0f, -11.0f}, 180.0f, 8.0f},
         {"lawn -> forecourt north edge (x 6)", {6.0f, 0.0f, -19.0f}, 0.0f, 8.0f},
@@ -1312,11 +1326,17 @@ void Application::stepEdge(double) {
         {"driveway west edge -> lawn (z -20)", {13.5f, 0.0f, -20.0f}, -90.0f, 7.0f},
         {"forecourt east edge -> lawn (z -9)", {12.0f, 0.0f, -9.0f}, 90.0f, 8.0f},
         {"driveway north end, along (x 13.5)", {13.5f, 0.0f, -16.0f}, 180.0f, 14.0f},
+        // refinement pass: off road on the grass outside the road loop, at driving speeds
+        {"off road east, northwards (x 48)", {48.0f, 0.0f, -40.0f}, 0.0f, 70.0f, 12.0f},
+        {"off road west, southwards (x -52)", {-52.0f, 0.0f, 30.0f}, 180.0f, 70.0f, 12.0f},
+        {"off road north of the gate, eastwards (z -62)", {-30.0f, 0.0f, -62.0f}, 90.0f, 60.0f, 12.0f},
+        {"off road far east, northwards (x 95)", {95.0f, 0.0f, -60.0f}, 0.0f, 80.0f, 15.0f},
     };
     const int nRuns = static_cast<int>(sizeof(runs) / sizeof(runs[0]));
     static glm::vec3 lastV{0.0f};
     static float dist = 0.0f;
     static glm::vec3 lastP{0.0f};
+    static float edgeFieldErr = 0.0f;   // largest |physics contact height - height function| on the terrain
     if (m_edgeRun < 0) {
         if (++m_edgeFrame < 60) return;   // let the world settle
         m_physics.setInterpolation(false);
@@ -1326,19 +1346,40 @@ void Application::stepEdge(double) {
     if (m_edgeRun >= nRuns) { glutLeaveMainLoop(); return; }
     const Run& r = runs[m_edgeRun];
     if (m_edgeFrame == -1) {
-        m_car.park({r.start.x, m_scene.terrainHeight ? m_scene.terrainHeight(r.start.x, r.start.z) : 0.0f, r.start.z}, r.yaw);   // on the ground
+        float y0 = m_scene.terrainHeight ? m_scene.terrainHeight(r.start.x, r.start.z) : 0.0f;
+        if (r.speed > 5.0f && m_scene.terrainHeight)   // off road, on slopes: just above the highest ground under the car
+            for (float u : {-2.4f, 0.0f, 2.4f})
+                for (float w : {-1.0f, 1.0f}) {
+                    float sy = std::sin(glm::radians(r.yaw)), cy = std::cos(glm::radians(r.yaw));
+                    y0 = std::max(y0, m_scene.terrainHeight(r.start.x + sy * u + cy * w, r.start.z + cy * u - sy * w) + 0.05f);
+                }
+        m_car.park({r.start.x, y0, r.start.z}, r.yaw);   // on the ground
         if (!m_driving) enterCar();
         m_car.setAutopilot(true, 0.0f, 0.0f, 1.0f);
         m_edge = EdgeStats{};
+        edgeFieldErr = 0.0f;
         m_edgeFrame = 0;
+        if (m_scene.terrainHeight) {   // the ground along the path: slope and curvature at 5 cm
+            glm::vec2 d(std::sin(glm::radians(r.yaw)), std::cos(glm::radians(r.yaw)));   // yaw 0 drives +z, 90 drives +x
+            float maxK = 0.0f, atK = 0.0f, maxS = 0.0f;
+            const float hs = 0.05f;
+            for (float t = hs; t < r.distance + 10.0f; t += hs) {
+                auto H = [&](float u) { glm::vec2 q = glm::vec2(r.start.x, r.start.z) + d * u; return m_scene.terrainHeight(q.x, q.y); };
+                float k = (H(t + hs) - 2.0f * H(t) + H(t - hs)) / (hs * hs);
+                float sl = (H(t + hs) - H(t - hs)) / (2.0f * hs);
+                if (std::abs(k) > maxK) { maxK = std::abs(k); atK = t; }
+                maxS = std::max(maxS, std::abs(sl));
+            }
+            LOG_INFO("edge %d ground profile: max slope %.1f %%, max curvature %.2f 1/m at %.1f m", m_edgeRun, maxS * 100.0f, maxK, atK);
+        }
         dist = 0.0f;
         return;
     }
     const VehicleState& s = m_car.vehicle();
     ++m_edgeFrame;
-    if (m_edgeFrame < 45) { m_car.setAutopilot(true, 0.0f, 0.0f, 1.0f); lastP = s.position; lastV = s.velocity; m_edge.y0 = s.position.y; return; }   // settle on the springs
+    if (m_edgeFrame < (r.speed > 5.0f ? 150 : 45)) { m_car.setAutopilot(true, 0.0f, 0.0f, 1.0f); lastP = s.position; lastV = s.velocity; m_edge.y0 = s.position.y; return; }   // settle on the springs
     float v = m_car.speed();
-    float want = 5.0f;
+    float want = r.speed;
     float thr = dist < r.distance ? (v < want ? std::clamp(0.3f + (want - v) * 0.3f, 0.0f, 1.0f) : 0.0f) : 0.0f;
     if (dist >= r.distance) m_car.setAutopilot(true, 0.0f, 0.0f, 1.0f); else m_car.setAutopilot(true, thr, 0.0f);
     dist += glm::length(glm::vec2(s.position.x - lastP.x, s.position.z - lastP.z));
@@ -1356,6 +1397,8 @@ void Application::stepEdge(double) {
     m_edge.minY = std::min(m_edge.minY, s.position.y);
     m_edge.maxY = std::max(m_edge.maxY, s.position.y);
     m_edge.airFrames += air > 0;
+    for (int i = 0; i < 4 && m_scene.terrainHeight; ++i)   // physics ground vs the height function at the contact
+        if (s.contact[i] && !s.paved[i]) edgeFieldErr = std::max(edgeFieldErr, std::abs(s.contactPoint[i].y - m_scene.terrainHeight(s.contactPoint[i].x, s.contactPoint[i].z)));
     if (m_edgeFrame % 3 == 0 || air > 0)
         LOG_INFO("edge %d f%3d pos (%.2f %.3f %.2f) v %.2f vy %+.2f ay %+6.1f pitch %+5.1f roll %+5.1f | susp %.3f %.3f %.3f %.3f | contact %d%d%d%d | ground %+.3f %+.3f %+.3f %+.3f | paved %d%d%d%d gear %d slip %.2f (long %.2f %.2f %.2f %.2f lat %.2f %.2f %.2f %.2f)",
                  m_edgeRun, m_edgeFrame, s.position.x, s.position.y, s.position.z, v, s.velocity.y, acc.y, pitch, roll,
@@ -1363,10 +1406,10 @@ void Application::stepEdge(double) {
                  s.contactPoint[0].y, s.contactPoint[1].y, s.contactPoint[2].y, s.contactPoint[3].y,
                  s.paved[0], s.paved[1], s.paved[2], s.paved[3], s.gear, m_car.audioControl().slip,
                  s.slip[0], s.slip[1], s.slip[2], s.slip[3], s.lateralSlip[0], s.lateralSlip[1], s.lateralSlip[2], s.lateralSlip[3]);
-    if (dist >= r.distance && std::abs(v) < 0.05f && m_edgeFrame > 120) {
+    if (dist >= r.distance && std::abs(v) < 0.05f && m_edgeFrame > 120 || m_edgeFrame > 2400) {
         float g0 = m_scene.terrainHeight ? m_scene.terrainHeight(r.start.x, r.start.z) : 0.0f;
-        LOG_INFO("edge result %d \"%s\": body y %.3f -> %.3f (min %.3f max %.3f), min vy %.2f m/s, peak |ay| %.1f m/s2, max pitch %.1f roll %.1f deg, frames with a wheel airborne %d (terrain at start %.3f)",
-                 m_edgeRun, r.name, m_edge.y0, s.position.y, m_edge.minY, m_edge.maxY, m_edge.minVy, m_edge.maxAcc, m_edge.maxPitch, m_edge.maxRoll, m_edge.airFrames, g0);
+        LOG_INFO("edge result %d \"%s\": body y %.3f -> %.3f (min %.3f max %.3f), min vy %.2f m/s, peak |ay| %.1f m/s2, max pitch %.1f roll %.1f deg, frames with a wheel airborne %d (terrain at start %.3f), height field vs function %.1f mm",
+                 m_edgeRun, r.name, m_edge.y0, s.position.y, m_edge.minY, m_edge.maxY, m_edge.minVy, m_edge.maxAcc, m_edge.maxPitch, m_edge.maxRoll, m_edge.airFrames, g0, edgeFieldErr * 1000.0f);
         ++m_edgeRun;
         m_edgeFrame = -1;
     }

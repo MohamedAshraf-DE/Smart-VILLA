@@ -7,6 +7,7 @@
 //   special : glass (thin, tinted transmission), water (waves, refraction, absorption,
 //             Fresnel reflection), pool caustics, fabric sheen, clear-coat car paint,
 //             foliage translucency, procedural fireplace flame
+#include "common/lodfade.glsl"
 #include "common/frame.glsl"
 #include "common/brdf.glsl"
 #include "common/material.glsl"
@@ -20,6 +21,7 @@ in VS_OUT {
     vec4 tangent;
     vec2 uv;
 } fs;
+flat in float vLodFade;
 
 // Dual-source blending (transparent pass, glBlendFunc(ONE, SRC1_COLOR)):
 //   final = outColor + background * outTransmit
@@ -152,6 +154,7 @@ vec3 seaNormal(vec2 p, float t, float px, out float lostSlope) {
 }
 
 void main() {
+    if (lodDiscard(vLodFade)) discard;
     vec2 uv = materialUV(fs.uv);
     vec4 albedoSample = texture(uAlbedoMap, uv);
     vec4 base = albedoSample * uBaseColor;

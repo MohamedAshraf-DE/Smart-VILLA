@@ -133,6 +133,7 @@ private:
         AABB bounds;
         float distance;
         bool dynamic;
+        float lodFade = 1.0f;   // dithered LOD cross-fade code, see shaders/common/lodfade.glsl
     };
     struct Batch {
         const Mesh* mesh;
