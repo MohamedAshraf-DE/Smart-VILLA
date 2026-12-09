@@ -1,0 +1,2 @@
+# engine start clip (Freesound 360451, Galarne, CC0, 2.55-4.0 s): scale_to_grain_rms catch_s handover_s fade_s
+6.2003 0.67 1.00 0.45

@@ -366,17 +366,32 @@ bool Renderer::loadEnvironment(Scene& scene) {
 void Renderer::buildDrawList(Scene& scene, const glm::vec3& eye) {
     m_items.clear();
     scene.root.updateWorld(glm::mat4(1.0f));
-    struct Entry { const SceneNode* node; bool dynamic; };
-    std::vector<Entry> stack{{&scene.root, false}};
+    struct Entry { const SceneNode* node; bool dynamic; float fade; };
+    std::vector<Entry> stack{{&scene.root, false, 1.0f}};
     while (!stack.empty()) {
         Entry e = stack.back();
         stack.pop_back();
         const SceneNode* n = e.node;
         if (!n->visible) continue;
         const bool dyn = e.dynamic || n->dynamic;
+        float fade = e.fade;
         if (n->hasLod()) {   // distance band of this LOD level, measured to the node origin
+            // Refinement pass: instead of a hard switch at each band edge B, both levels are drawn
+            // over a fade zone of width w(B) = clamp(0.15 B, 1.5, 8) m centred on B, with
+            // complementary screen-space dither (incoming fraction f = (d - B + w/2) / w), so the
+            // silhouette, density and shading of trees and hedges blend instead of popping.
             float d = glm::length(glm::vec3(n->world()[3]) - eye) / std::max(settings.lodBias, 0.1f);
-            if (d < n->lodMin || d >= n->lodMax) continue;
+            auto width = [](float b) { return std::clamp(0.15f * b, 1.5f, 8.0f); };
+            const bool hasIn = n->lodMin > 0.0f, hasOut = n->lodMax < 1e8f;
+            float wIn = hasIn ? width(n->lodMin) : 0.0f, wOut = hasOut ? width(n->lodMax) : 0.0f;
+            if (d < n->lodMin - 0.5f * wIn || d >= n->lodMax + 0.5f * wOut) continue;
+            if (hasOut && d > n->lodMax - 0.5f * wOut) {                 // fading out: keeps the pixels the next level leaves
+                float f = std::clamp((d - (n->lodMax - 0.5f * wOut)) / wOut, 0.0f, 1.0f);
+                fade = -1.0f - f;
+            } else if (hasIn && d < n->lodMin + 0.5f * wIn) {          // fading in
+                float f = std::clamp((d - (n->lodMin - 0.5f * wIn)) / wIn, 0.0f, 0.999f);
+                fade = f;
+            }
         }
         for (const MeshDraw& d : n->draws()) {
             DrawItem it;
@@ -386,9 +401,10 @@ void Renderer::buildDrawList(Scene& scene, const glm::vec3& eye) {
             it.bounds = d.mesh->bounds().transformed(it.model);
             it.distance = glm::length(it.bounds.center() - eye);
             it.dynamic = dyn;
+            it.lodFade = fade;
             m_items.push_back(it);
         }
-        for (auto& c : n->children()) stack.push_back({c.get(), dyn});
+        for (auto& c : n->children()) stack.push_back({c.get(), dyn, fade});
     }
 }
 
@@ -443,6 +459,7 @@ void Renderer::collect(const glm::mat4& viewProj, Filter f, bool skipGlass, cons
         const DrawItem& it = m_items[m_scratchIdx[k]];
         m_instanceScratch[k].model = it.model;
         m_instanceScratch[k].normalMat = glm::mat4(glm::inverseTranspose(glm::mat3(it.model)));
+        m_instanceScratch[k].normalMat[3][3] = it.lodFade;   // LOD cross-fade code (unused element of the 3x3 normal matrix)
         const DrawItem* prev = k > 0 ? &m_items[m_scratchIdx[k - 1]] : nullptr;
         if (prev && prev->mesh == it.mesh && prev->material == it.material && f != Filter::Transparent) {
             out.back().count++;

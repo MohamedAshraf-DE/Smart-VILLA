@@ -1,5 +1,5 @@
 # granular V8 engine (tools/audio/build_engine_grains.py) - one engine cycle per line:
-# bank centre_sample rpm cycle_samples local_rms segment. Sources (Freesound): 505321 S63 AMG V8 Engine Revs, marcelweiss, CC0; 360451 Corvette C5 INOX 2001, Galarne, CC0; 339703 Audi V8 Acceleration Sound, FFKoenigsegg20012017, CC0; 455926 Acceleration sounds of Ford V8 5 Liter engine, noiseloop, CC BY 3.0; 384059 ford mustang v8 rear 3.wav, pastori666, CC BY 4.0; 384056 ford mustang v8 rear 4.wav, pastori666, CC BY 4.0 - see docs/ASSETS.md
+# bank centre_sample rpm cycle_samples local_rms segment. Sources (Freesound): 505321 S63 AMG V8 Engine Revs, marcelweiss, CC0; 360451 Corvette C5 INOX 2001, Galarne, CC0; 339703 Audi V8 Acceleration Sound, FFKoenigsegg20012017, CC0; 455926 Acceleration sounds of Ford V8 5 Liter engine, noiseloop, CC BY 3.0; 384059 ford mustang v8 rear.wav, pastori666, CC BY 4.0; 384056 ford mustang v8 rear 4.wav, pastori666, CC BY 4.0 - see docs/ASSETS.md
 off 6036 891.8 5933.84 0.16297 0
 off 24899 765.2 6915.87 0.13476 1
 off 32155 708.0 7474.56 0.14633 1

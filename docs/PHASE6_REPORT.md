@@ -333,3 +333,46 @@ the architecture, textures, lighting, landscaping or renderer beyond the camera-
   obstruction stop, door ends open. Chase-camera judder 0.18 mm RMS.
 - `--engine-sweep`: spectrogram follows rpm/15, 1.0 % median error.
 - These fixes have not been signed off. They are waiting for the manual review.
+
+## 14. Refinements after review
+
+A targeted pass on the approved build (6834ef0). No change to the architecture, assets or
+the approved lighting.
+
+- **Engine loudness and start crackle.**
+  - The vehicle bus is 6 dB quieter, with a 9 kHz low-pass, a gentle compressor (2:1 above
+    -26 dBFS, soft knee) and a soft limiter, and the master stage has a soft knee instead
+    of a hard clip.
+  - Live peak is now -11.9 dBFS (was -2.6) and rms -27.7 dBFS (was -16.3). Above 6 kHz the
+    level is about 14 dB lower; pops and grass swish are quieter.
+  - The crackle at start was the synthesised start sound: a sine multiplied by white noise,
+    sample by sample. It is replaced by the real start of the CC0 Corvette recording, with
+    the cranking low-passed and the granular idle faded in under the flare.
+- **Garage remote on foot.**
+  - R chose the nearer of the gate and the garage. From most of the driveway that is the
+    gate, and from the car the gate always won within 45 m.
+  - Now R drives the one you face (within 50 degrees), otherwise the nearer one.
+  - Checked in the `--keytest` steps k37 and k38.
+- **Off-road terrain.**
+  - The physics height field matched the visual terrain to within 1 mm. The bounce came
+    from the height function itself:
+    - bilinear noise interpolation put slope kinks (up to 4 %) on every 4 m grid line;
+    - 13-28 m FBM hummocks gave v^2 h'' of about 7 m/s^2 at 12-15 m/s.
+  - Now Catmull-Rom (C1) noise interpolation, and within about 140 m of the estate the
+    relief comes from the noise field low-passed with a 6 m Gaussian. The hills, slopes and
+    distant landscape are unchanged.
+  - `--edgetest` runs 6-9 (12-15 m/s on the grass beyond the road): peak vertical
+    acceleration 0.3-1.2 m/s^2 (was 5.5-13) and no wheel airborne (was 23-127 frames). The
+    paving edges and `--garage` are unchanged.
+- **Clouds.** A procedural distant cloud deck in `shaders/sky.frag`:
+  - one layer at 1.8 km, domain-warped FBM, self-shadowed;
+  - lit by the HDRI's own sky near the sun and at the zenith, so it follows day, sunset and
+    night;
+  - background only: probe captures and the lighting cube maps are cloud-free, so the
+    lighting is unchanged.
+- **Vegetation LOD.**
+  - Each LOD switch is now a dithered cross-fade over w = clamp(0.15 B, 1.5, 8) m around
+    the switch distance B. Both levels are drawn with complementary screen-space masks (the
+    same in the depth pre-pass and the shading pass), and shadows switch at the middle of
+    the fade.
+  - Applies to the trees, the hedges and the shrubs, at every quality level.

@@ -12,9 +12,11 @@ out VS_OUT {
     vec4 tangent;
     vec2 uv;
 } vs;
+flat out float vLodFade;
 
 void main() {
     InstanceData inst = uInstances[uInstanceBase + gl_InstanceID];
+    vLodFade = inst.normalMat[3][3];
     vec4 world = inst.model * vec4(aPosition, 1.0);
     vs.uv = aUV;
     vs.worldPos = world.xyz;

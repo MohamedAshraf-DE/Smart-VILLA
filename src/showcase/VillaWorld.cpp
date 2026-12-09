@@ -45,15 +45,41 @@ float hash2(float x, float z) {
 constexpr int kN = 1024;
 constexpr float kStep = 4.0f, kOrigin = -2048.0f;
 std::vector<float> g_noise;
+std::vector<float> g_noiseSmooth;   // the same field without its short wavelengths (drivable surroundings)
 
-float noiseAt(float x, float z) {
-    if (g_noise.empty()) return 0.0f;
-    float fx = std::clamp((x - kOrigin) / kStep, 0.0f, kN - 1.001f), fz = std::clamp((z - kOrigin) / kStep, 0.0f, kN - 1.001f);
+// Refinement pass: bicubic Catmull-Rom instead of bilinear. Bilinear interpolation is only
+// C0: the slope jumped at every 4 m grid line (up to ~4 %), invisible on the 4 m render mesh
+// but a kick of v * 4 % to every wheel - a continuous 3-4 Hz bounce off road. Catmull-Rom
+// passes through the same samples (the hills are unchanged) and is C1: the slope is
+// continuous, so the ground under the wheels is as smooth as it looks.
+float sampleGrid(const std::vector<float>& g, float x, float z) {
+    float fx = std::clamp((x - kOrigin) / kStep, 1.0f, kN - 2.001f), fz = std::clamp((z - kOrigin) / kStep, 1.0f, kN - 2.001f);
     int ix = static_cast<int>(fx), iz = static_cast<int>(fz);
     float tx = fx - ix, tz = fz - iz;
-    const float* r0 = &g_noise[static_cast<size_t>(iz) * kN + ix];
-    const float* r1 = r0 + kN;
-    return (r0[0] * (1 - tx) + r0[1] * tx) * (1 - tz) + (r1[0] * (1 - tx) + r1[1] * tx) * tz;
+    auto cr = [](float p0, float p1, float p2, float p3, float t) {
+        return p1 + 0.5f * t * (p2 - p0 + t * (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3 + t * (3.0f * (p1 - p2) + p3 - p0)));
+    };
+    float row[4];
+    for (int j = 0; j < 4; ++j) {
+        const float* r = &g[static_cast<size_t>(iz - 1 + j) * kN + ix - 1];
+        row[j] = cr(r[0], r[1], r[2], r[3], tx);
+    }
+    return cr(row[0], row[1], row[2], row[3], tz);
+}
+
+// Refinement pass: within ~140 m of the estate (the ground a car can reach) the relief comes
+// from the field low-passed by a Gaussian of sigma 6 m. FBm's top octaves (13 and 28 m
+// wavelengths) made hummocks of 10-30 cm that read as flat lawn under the grass but, at
+// 12-15 m/s, drove the body at v^2 h'' ~ 7 m/s^2 and over the crests off its springs. The
+// filter keeps 82 % of the 59 m octave and 95 % of the longer ones (hills and natural slopes
+// stay), 40 % of the 28 m octave and 1.5 % of the 13 m one; full detail returns by 260 m,
+// beyond the drivable ground, where the hills and the coast are seen from afar.
+float noiseAt(float x, float z) {
+    if (g_noise.empty()) return 0.0f;
+    float w = smoothstep(140.0f, 260.0f, std::sqrt(x * x + z * z));
+    if (w >= 1.0f || g_noiseSmooth.empty()) return sampleGrid(g_noise, x, z);
+    float sm = sampleGrid(g_noiseSmooth, x, z);
+    return w <= 0.0f ? sm : sm + (sampleGrid(g_noise, x, z) - sm) * w;
 }
 
 // ---- road loop: rounded rectangle centreline --------------------------------------------
@@ -137,6 +163,25 @@ void initLandscape() {
     for (float& v : g_noise) v *= norm;
     fnDeleteNodeRef(fbm);
     fnDeleteNodeRef(simplex);
+    {   // separable Gaussian, sigma 1.5 cells (6 m), radius 5 cells
+        float k[11], ks = 0.0f;
+        for (int i = -5; i <= 5; ++i) ks += k[i + 5] = std::exp(-0.5f * (i / 1.5f) * (i / 1.5f));
+        for (float& v : k) v /= ks;
+        std::vector<float> tmp(g_noise.size());
+        g_noiseSmooth.resize(g_noise.size());
+        for (int z = 0; z < kN; ++z)
+            for (int x = 0; x < kN; ++x) {
+                float a = 0.0f;
+                for (int i = -5; i <= 5; ++i) a += k[i + 5] * g_noise[static_cast<size_t>(z) * kN + std::clamp(x + i, 0, kN - 1)];
+                tmp[static_cast<size_t>(z) * kN + x] = a;
+            }
+        for (int z = 0; z < kN; ++z)
+            for (int x = 0; x < kN; ++x) {
+                float a = 0.0f;
+                for (int i = -5; i <= 5; ++i) a += k[i + 5] * tmp[static_cast<size_t>(std::clamp(z + i, 0, kN - 1)) * kN + x];
+                g_noiseSmooth[static_cast<size_t>(z) * kN + x] = a;
+            }
+    }
     LOG_INFO("landscape: FastNoise2 FBm(OpenSimplex2) %dx%d grid at %.0f m in %.1f ms (range %.2f..%.2f, SIMD level %u)", kN, kN, kStep,
              t.elapsed() * 1000.0, mm[0], mm[1], 0u);
 }

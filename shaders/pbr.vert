@@ -23,9 +23,11 @@ out VS_OUT {
     vec4 tangent;
     vec2 uv;
 } vs;
+flat out float vLodFade;   // dithered LOD cross-fade code (common/lodfade.glsl)
 
 void main() {
     InstanceData inst = uInstances[uInstanceBase + gl_InstanceID];
+    vLodFade = inst.normalMat[3][3];
     if (uFade.w == 1.0) {   // ---- lawn blade (Phase 6) -------------------------------------
         vec3 root = (inst.model * vec4(aNormal.x, 0.0, aNormal.y, 1.0)).xyz;
         vec2 gm = grassMapAt(root.xz);

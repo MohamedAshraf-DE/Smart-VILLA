@@ -263,3 +263,30 @@ for bk in ("on", "off", "int"):
     rp = np.array([m[2] for m in marks if m[0] == bk])
     if len(rp): print(f"bank {bk:3s}: {len(rp):5d} cycles  rpm {rp.min():5.0f}..{rp.max():5.0f}  per 500 rpm: {np.histogram(rp, bins=np.arange(500, 8001, 500))[0].tolist()}")
 print(f"pack {len(y) / SR:.1f} s")
+
+# Engine start (refinement pass): the Corvette's real cold start from the same CC0 recording,
+# 2.55-4.0 s = starter whine, catch at 0.67 s, flare to ~1,450 rpm. The runtime fades the
+# granular idle in over the last 0.45 s, where this clip fades out (equal power), with the
+# flare continuing as an rpm decay to idle. The clip is stored at a -1 dBFS peak; the scale
+# that brings its settled part (3.6-3.85 s, before the fade) to rms 1 - the level of a
+# runtime grain - is written to v8_start.txt, so it joins the engine bus like a grain.
+x = load("360451")
+st = x[int(2.55 * SR):int(4.0 * SR)].copy()
+n_in, n_out = int(0.03 * SR), int(0.45 * SR)
+st[:n_in] *= np.sin(np.linspace(0, np.pi / 2, n_in)) ** 2
+st[-n_out:] *= np.cos(np.linspace(0, np.pi / 2, n_out))
+st = signal.sosfilt(signal.butter(2, 9000 / (SR / 2), output="sos"), st)
+# the cranking (before the catch at 0.67 s) carries starter-gear ticks above 3 kHz that read as
+# crackle on small speakers: crank through a 2.5 kHz low-pass, cross-faded to full band at the catch
+lp = signal.sosfiltfilt(signal.butter(4, 2500 / (SR / 2), output="sos"), st)
+k = np.clip((np.arange(len(st)) / SR - 0.60) / 0.10, 0, 1)
+st = lp * (1 - k) + st * k
+st *= 0.89 / np.max(np.abs(st))
+ref = st[int((3.6 - 2.55) * SR):int((3.85 - 2.55) * SR)]
+scale = 1.0 / (np.sqrt(np.mean(ref ** 2)) + 1e-9)
+o = wave.open(f"{out_dir}/v8_start.wav", "wb"); o.setnchannels(1); o.setsampwidth(2); o.setframerate(SR)
+o.writeframes((st * 32767).astype(np.int16).tobytes()); o.close()
+with open(f"{out_dir}/v8_start.txt", "w", newline="\n") as fo:
+    fo.write("# engine start clip (Freesound 360451, Galarne, CC0, 2.55-4.0 s): scale_to_grain_rms catch_s handover_s fade_s\n")
+    fo.write(f"{scale:.4f} 0.67 1.00 0.45\n")
+print(f"start clip {len(st) / SR:.2f} s, scale to grain rms {scale:.2f} (flare peak {20 * np.log10(0.89 * scale):.1f} dB over a grain's rms)")

@@ -175,7 +175,12 @@ void mix(short* out) {
         acc[2 * i] += e + w;
         acc[2 * i + 1] += e * 0.96f + w * 1.03f;
     }
-    for (int i = 0; i < kFrames * 2; ++i) out[i] = static_cast<short>(std::clamp(acc[i], -1.0f, 1.0f) * 30000.0f);
+    // master: soft knee above -3 dBFS instead of a hard clip (refinement pass)
+    for (int i = 0; i < kFrames * 2; ++i) {
+        float x = acc[i], ax = std::abs(x);
+        if (ax > 0.7f) x = std::copysign(0.7f + 0.3f * std::tanh((ax - 0.7f) / 0.3f), x);
+        out[i] = static_cast<short>(x * 32000.0f);
+    }
 }
 
 void threadMain() {
@@ -244,6 +249,7 @@ bool active() { return g != nullptr; }
 void play(Sfx s, float gain) {
     if (!g) return;
     std::lock_guard<std::mutex> l(g->lock);
+    if (s == Sfx::EngineStart && g->sampled.hasStart()) return;   // the recorded start plays in the engine
     if (g->voices.size() < 16) g->voices.push_back({&g->sfx[static_cast<size_t>(s)], 0, gain});
 }
 

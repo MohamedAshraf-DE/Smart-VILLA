@@ -2,6 +2,7 @@
 // reflections and the water refraction depth.
 #include "common/frame.glsl"
 #include "common/material.glsl"
+#include "common/lodfade.glsl"
 
 in VS_OUT {
     vec3 worldPos;
@@ -9,10 +10,12 @@ in VS_OUT {
     vec4 tangent;
     vec2 uv;
 } fs;
+flat in float vLodFade;
 
 layout(location = 0) out vec4 outNormal;
 
 void main() {
+    if (lodDiscard(vLodFade)) discard;
     float coverage = 1.0;
     if (uModes.x == 1) {
         float a = materialAlpha(fs.uv);

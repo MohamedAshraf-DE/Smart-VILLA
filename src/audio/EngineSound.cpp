@@ -89,6 +89,14 @@ bool EngineSound::load(const std::string& dir) {
         b->lo = b->marks[b->byRpm[b->byRpm.size() * 3 / 100]].rpm;
         b->hi = b->marks[b->byRpm[b->byRpm.size() * 97 / 100]].rpm;
     }
+    // recorded engine start (optional)
+    std::ifstream st(dir + "/v8_start.txt");
+    for (std::string line; st && std::getline(st, line);) {
+        if (line.empty() || line[0] == '#') continue;
+        std::istringstream ss(line);
+        if (ss >> m_startScale >> m_startCatch >> m_startHand >> m_startFade && !readWav(dir + "/v8_start.wav", m_start)) m_start.clear();
+        break;
+    }
     // decimated copy (4-sample means) for the alignment search
     m_pack4.resize(m_pack.size() / 4);
     for (size_t i = 0; i < m_pack4.size(); ++i)
@@ -229,6 +237,10 @@ void EngineSound::render(float* out, int frames, const EngineControl& c) {
         }
         m_gear = c.gear;
     }
+    // engine start: the recorded crank, catch and flare; the granular idle fades in under it
+    if (c.on && !m_wasOn && hasStart()) m_startT = 0.0f;
+    if (!c.on) m_startT = -1.0f;
+    m_wasOn = c.on;
     const float aRoad = onePole(380.0f), aRoad2 = onePole(170.0f), aGrass = onePole(120.0f), aGrassHp = onePole(2500.0f);
     const float aWind = onePole(1600.0f), aWind2 = onePole(400.0f), aHp = onePole(900.0f), aOff = onePole(1800.0f);
     const float aCab = onePole(650.0f), aCabB = onePole(90.0f), aInt = onePole(2400.0f);
@@ -259,8 +271,21 @@ void EngineSound::render(float* out, int frames, const EngineControl& c) {
         }
         if (thrTarget > 0.1f) m_popTime = 0.0f;
 
+        // --- engine start: the clip, the hand-over gain of the granular engine, the flare
+        float startClip = 0.0f, engIn = 1.0f, flareRpm = 0.0f;
+        if (m_startT >= 0.0f) {
+            if (thrTarget > 0.1f && m_startT < m_startHand) m_startT = m_startHand;   // throttle: hand over at once
+            size_t at = static_cast<size_t>(m_startT * kRate);
+            if (at < m_start.size()) startClip = m_start[at] * m_startScale;
+            float u = std::clamp((m_startT - m_startHand) / m_startFade, 0.0f, 1.0f);
+            engIn = std::sin(0.5f * kPi * u);                                           // equal power with the clip's cos fade
+            if (m_startT > m_startCatch) flareRpm = 900.0f + 800.0f * std::exp(-(m_startT - m_startCatch) / 0.8f);
+            m_startT += dt;
+            if (m_startT > 5.0f) m_startT = -1.0f;
+        }
+
         // --- the granular engine
-        const float R = m_rpm, L = m_thr;
+        const float R = std::max(m_rpm, flareRpm), L = m_thr;
         const float covOn = smoothstep(m_on.lo - 700.0f, m_on.lo + 150.0f, R);     // real on-load cycles available
         const float covOffHi = smoothstep(m_off.hi - 150.0f, m_off.hi + 600.0f, R); // above the recorded overrun
         const float covInt = smoothstep(m_int.lo - 700.0f, m_int.lo + 100.0f, R) * (1.0f - smoothstep(m_int.hi + 700.0f, m_int.hi + 1600.0f, R));
@@ -273,13 +298,14 @@ void EngineSound::render(float* out, int frames, const EngineControl& c) {
         // below the on-load recordings: the off-load cycle brightened (+~6 dB above 900 Hz:
         // combustion under load); above the overrun recordings: the on-load cycle dulled
         m_hpLoad += aHp * (sOff - m_hpLoad);
-        float offLoaded = sOff + 1.1f * (sOff - m_hpLoad);
+        float offLoaded = sOff + 0.7f * (sOff - m_hpLoad);
         m_lpOff += aOff * (sOn - m_lpOff);
         float onExt = covOn * sOn + (1.0f - covOn) * offLoaded;
         float offExt = (1.0f - covOffHi) * sOff + covOffHi * m_lpOff * 0.8f;
         // loudness: rises with rpm, and with load by ~9 dB from a closed to a wide-open throttle
         float level = (0.55f + 0.45f * smoothstep(800.0f, 6200.0f, R)) * (0.6f + 0.8f * L);
-        float ext = (onExt * wOn * 1.0f + offExt * wOff * 0.6f) * level;
+        float idleLevel = 0.55f * 0.6f * 0.6f;                                     // level x off weight at idle, closed throttle
+        float ext = (onExt * wOn * 1.0f + offExt * wOff * 0.6f) * level * engIn + startClip * idleLevel;
 
         // interior: the exterior heard through the body (low-pass ~650 Hz + low boost), with
         // the recorded in-cabin pulls on load
@@ -290,7 +316,17 @@ void EngineSound::render(float* out, int frames, const EngineControl& c) {
         float cabin = m_cab2 * 1.2f + m_cabB * 0.6f;
         float intOn = covInt * wOn * 0.85f;
         float interior = cabin * (1.0f - intOn) + m_intLp * level * intOn;
-        float eng = (ext * (1.0f - m_cockpit) + interior * 0.85f * m_cockpit) * 0.22f;
+        // engine bus (refinement pass): -6 dB against the first version, a 9 kHz low-pass
+        // (MP3 hash and combustion fizz above it only tire the ear), then a gentle RMS
+        // compressor: 2:1 above -26 dBFS with a 6 dB soft knee, 10 ms attack, 250 ms release
+        float eng = (ext * (1.0f - m_cockpit) + interior * 0.85f * m_cockpit) * 0.105f;
+        {   // RBJ low-pass biquad, 9 kHz, Q 0.707 (transposed direct form II)
+            static const float b0 = 0.2132f, b1 = 0.4264f, b2 = 0.2132f, a1 = -0.3393f, a2 = 0.1918f;
+            float y0 = b0 * eng + m_lpZ1;
+            m_lpZ1 = b1 * eng - a1 * y0 + m_lpZ2;
+            m_lpZ2 = b2 * eng - a2 * y0;
+            eng = y0;
+        }
 
         // exhaust cracks (overrun burble, shift blat): short noise bursts with a body thump
         if (m_popTime > 0.0f) {
@@ -299,9 +335,16 @@ void EngineSound::render(float* out, int frames, const EngineControl& c) {
         }
         m_pop *= 0.9968f;
         m_popThump *= 0.9986f;
-        m_popLp += 0.22f * (uni(m_rng) * m_pop - m_popLp);
+        m_popLp += 0.14f * (uni(m_rng) * m_pop - m_popLp);
         m_thumpPhase += 75.0f * dt;
-        eng += (m_popLp * 0.8f + std::sin(2.0f * kPi * m_thumpPhase) * m_popThump * 0.45f) * 0.09f * (1.0f - 0.5f * m_cockpit);
+        eng += (m_popLp * 0.8f + std::sin(2.0f * kPi * m_thumpPhase) * m_popThump * 0.45f) * 0.03f * (1.0f - 0.5f * m_cockpit);
+        {
+            float e2 = eng * eng;
+            m_compEnv += (e2 - m_compEnv) * (e2 > m_compEnv ? 0.0023f : 0.00009f);
+            float lev = 10.0f * std::log10(m_compEnv + 1e-12f), over = lev + 26.0f;       // dB over the threshold
+            float red = over <= -3.0f ? 0.0f : over >= 3.0f ? 0.5f * over : 0.5f * (over + 3.0f) * (over + 3.0f) / 12.0f;
+            eng *= std::pow(10.0f, -red / 20.0f);
+        }
 
         // --- tyres and road (from the Jolt wheel telemetry)
         const float sp = m_speed, gr = m_ground;
@@ -314,7 +357,7 @@ void EngineSound::render(float* out, int frames, const EngineControl& c) {
         m_grass1 += aGrass * (n - m_grass1);
         m_grassHp += aGrassHp * (n - m_grassHp);
         m_grassEnv += 0.0008f * (std::abs(uni(m_rng)) - m_grassEnv);
-        float grass = ((n - m_grassHp) * 0.05f * (0.4f + 1.6f * m_grassEnv) + m_grass1 * 0.25f) * std::min(sp / 8.0f, 1.5f) * (1.0f - m_paved) * gr;
+        float grass = ((n - m_grassHp) * 0.025f * (0.4f + 1.6f * m_grassEnv) + m_grass1 * 0.25f) * std::min(sp / 8.0f, 1.5f) * (1.0f - m_paved) * gr;
         // squeal: two resonances of the tread (state-variable band-passes) on wandering
         // pitch, once the combined slip passes ~10 %
         float sq = smoothstep(0.10f, 0.35f, m_slip) * smoothstep(1.5f, 5.0f, sp) * m_paved * gr;
@@ -338,9 +381,13 @@ void EngineSound::render(float* out, int frames, const EngineControl& c) {
         float wind = (m_wind1 - m_wind2) * 0.05f * (sp / 40.0f) * (sp / 40.0f);
         float tyres = (road * 0.45f + grass) * (1.0f + 0.3f * m_cockpit) + (squeal + wind) * (1.0f - 0.45f * m_cockpit);
 
-        float y = std::tanh(1.2f * eng * m_gain) / 1.2f + tyres * m_gain;
+        // soft limiter on the whole vehicle bus: linear to -10 dBFS, then a tanh knee that
+        // never exceeds -4.4 dBFS (no hard clipping in the mixer)
+        float y = (eng + tyres * 0.4f) * m_gain;
+        float ay = std::abs(y);
+        if (ay > 0.316f) y = std::copysign(0.316f + 0.284f * std::tanh((ay - 0.316f) / 0.284f), y);
         out[2 * s] += y;
-        out[2 * s + 1] += y * 0.97f + (squeal + grass) * 0.02f;
+        out[2 * s + 1] += y * 0.97f + (squeal + grass) * 0.008f * m_gain;
     }
 }
 
@@ -360,7 +407,12 @@ bool renderEngineTrack(const std::vector<EngineControl>& frames, float fps, cons
         written += n;
     }
     float peak = 1e-6f;
-    for (float v : buf) peak = std::max(peak, std::abs(v));
+    double sq = 0.0;
+    size_t hot = 0;
+    for (float v : buf) { peak = std::max(peak, std::abs(v)); sq += double(v) * v; hot += std::abs(v) > 0.9f; }
+    // the live mixer plays these values as they are (x 30000 into 16 bit): report its level
+    LOG_INFO("engine soundtrack (live level): peak %.1f dBFS, rms %.1f dBFS, %.3f %% of samples above -1 dBFS",
+             20.0 * std::log10(peak), 10.0 * std::log10(sq / buf.size() + 1e-20), 100.0 * hot / buf.size());
     const float norm = std::min(0.8f / peak, 2.5f);   // video soundtrack: peak at -2 dBFS (at most +8 dB)
     std::vector<int16_t> pcm(buf.size());
     for (size_t i = 0; i < buf.size(); ++i) pcm[i] = static_cast<int16_t>(std::clamp(buf[i] * norm, -1.0f, 1.0f) * 32767.0f);

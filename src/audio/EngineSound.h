@@ -41,6 +41,7 @@ class EngineSound {
 public:
     bool load(const std::string& dir);   // assets/audio: v8_grains.wav + v8_grains.txt
     bool loaded() const { return !m_pack.empty(); }
+    bool hasStart() const { return !m_start.empty(); }   // the recorded engine start replaces the synthesised one
     // adds `frames` interleaved stereo samples at 44.1 kHz to out
     void render(float* out, int frames, const EngineControl& c);
 
@@ -64,6 +65,13 @@ private:
     double align(int j, const GrainVoice& v) const;
 
     std::vector<float> m_pack, m_pack4;   // the grain recordings; low-passed copy at 1/4 rate
+    // recorded engine start (refinement pass): clip, scale to grain rms, catch / hand-over /
+    // fade times (s); m_startT < 0 = not starting
+    std::vector<float> m_start;
+    float m_startScale = 1.0f, m_startCatch = 0.67f, m_startHand = 1.0f, m_startFade = 0.45f, m_startT = -1.0f;
+    bool m_wasOn = false;
+    // gain staging (refinement pass): engine-bus compressor envelope, 9 kHz low-pass biquad
+    float m_compEnv = 0.0f, m_lpZ1 = 0.0f, m_lpZ2 = 0.0f;
     Bank m_on, m_off, m_int;
     GrainVoice m_vOn, m_vOff, m_vInt;
 
