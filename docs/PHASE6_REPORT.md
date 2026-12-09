@@ -16,7 +16,7 @@ cameras, and changes that looked worse were reverted.
 | Lawn | Texture plus 5,639 clump meshes that shrank away at 5–8.5 m: a visible circle of grass around the camera | Procedural blades (576/m², 3 LODs, 1/d² density): no circle, wind gusts, bending under feet and wheels, mowing stripes |
 | Car judder | 28.7 mm RMS frame-to-frame (60 Hz physics at 90 fps) | 0.42 mm RMS (render interpolation) |
 | Gearbox | Jolt automatic: dropped to neutral when coasting, rpm sat at idle under braking | 9-speed MCT-style shifting, launch slip, traction control, rev-matched braking |
-| Engine sound | Synthesised | Four loops from a CC0 AMG V8 recording, crossfaded by rpm and load, plus overrun, road and wind |
+| Engine sound | Synthesised | Granular resynthesis from 887 recorded V8 engine cycles (on load, off load, in-cabin), shifts, overrun, tyres and road from the Jolt telemetry (hotfix, section 13) |
 | Garage door | Swung into the bay and could lift or drag the car | Retracts under the ceiling; safety edge stops and reopens it on the car (0.0 mm car movement) |
 | Living-room TV | Did not switch on from its own prompt | Fixed |
 | Bath | No tub filler or drain | Floor-standing filler and a brushed-metal slotted drain (authored) |
@@ -241,15 +241,14 @@ on the same machine.
 | Driving loop, High (60 s) | 93.7 fps, 1 % low 46.5 | 91.2 fps, 1 % low 48.8 | 10.45 → 10.83 |
 | View 0 (all lawn), High | 57.2 fps | 53.7 fps | |
 | View 3 (house), High | 98.9 fps | 99.1 fps | |
-PERF_EXTRA
-
 The blades cost about 0.3 ms on average, and up to 1.1 ms when the lawn fills the screen.
 Everything stays above 60 fps on average at High, with the 1 % lows slightly better than
 Phase 5.
 
 ## 10. Licensing
 
-All new third-party content is CC0 (the engine recording). The tub filler, drain and lawn
+All new third-party content is the engine recordings: four CC0 and three **CC BY** (noiseloop,
+CC BY 3.0; pastori666, CC BY 4.0), credited in `docs/ASSETS.md`. The tub filler, drain and lawn
 blades are authored in this project. No assets were purchased, no download restrictions were
 bypassed, and no SDKs, drivers or proprietary GPU dependencies were added. See
 `docs/ASSETS.md` → "Phase 6 assets".
@@ -260,10 +259,14 @@ bypassed, and no SDKs, drivers or proprietary GPU dependencies were added. See
   - Blades don't cast shadow-map shadows. At 1–4 cm per shadow texel they would alias; the
     turf AO and the lawn's received shadows carry the look.
   - The benders are 3 points (feet, two axles), not a trail: blades spring back at once.
-- **Engine audio:**
-  - The single 6.2 s source has no sustained high-rpm, on-load section. Above about 3000 rpm
-    the load layer is pitched up (band-limited) with a quiet order-synthesis layer.
-  - It is convincing, but not a multi-microphone dyno recording.
+- **Engine audio (after the hotfix):**
+  - No free, licence-clean, multi-layer recording of the AMG V8 exists. The bank combines
+    four V8 engines; the AMG itself provides idle and rev cycles.
+  - Real on-load cycles cover 3,600-5,000 rpm, and in the cabin 3,200-4,700. Elsewhere the
+    neighbouring bank fills in, filtered towards load or overrun.
+  - Above 5,000 rpm the on-load cycles are resampled by up to 1.3x.
+  - A licensed multi-microphone dyno pack would improve this, but it would have to be
+    purchased (not done without approval).
 - **Garage:** the safety edge tests the car only, not the walking player (the character
   controller is pushed aside, as in Phase 5).
 - **Textures:** no BC7 / NVTT pipeline (see section 3).
@@ -275,10 +278,58 @@ directory and asset paths are already set up. Phase 6 modes:
 
 ```
 SmartVilla.exe --garage [--no-interp]                  # garage door + judder test (log)
-SmartVilla.exe --engine-sweep out.wav                  # engine sound check
+SmartVilla.exe --engine-sweep out.wav                  # engine sound check (drive cycle)
+SmartVilla.exe --edgetest                              # paving-edge crossings (log)
+SmartVilla.exe --entrytest                             # first frames after getting in (screenshots)
 SmartVilla.exe --width 1920 --height 1080 --record DIR [--drive|--garage]
 blender -b --factory-startup --python tools/blender/encode_video.py -- DIR out.mp4 30   # muxes DIR/engine.wav
 tools/render_compare_views.sh <exe> <prefix> [high|ultra] [view ...]                     # comparison cameras
 ```
 
 Controls are unchanged from Phase 5 (README section 3).
+
+## 13. Targeted vehicle hotfix
+
+Three issues from the manual review of Phase 6 were fixed. Nothing else changed: no change to
+the architecture, textures, lighting, landscaping or renderer beyond the camera-cut flag.
+
+**1. Engine audio.**
+- Cause: one 6.2 s stationary rev clip, cut into four loops and pitch-shifted up to about
+  3.5x, plus a synthetic order layer. The result was repetitive and buzzy, with no real
+  load.
+- Now: granular resynthesis from 887 single engine cycles of six licensed recordings
+  (`docs/GRAPHICS_MATH.md` section 32, `docs/ASSETS.md`):
+  - real exterior on-load pulls, real overrun decays and real idles;
+  - an in-cabin bank for the driver's seat;
+  - each cycle resampled by only a few percent, never looped;
+  - ignition-cut upshifts with an exhaust crack, overrun crackle;
+  - tyre roll and squeal, paving vs lawn, and wind, from the Jolt wheel telemetry.
+- No game audio was used. The research found no free, game-ready, multi-rpm AMG pack, and
+  nothing was purchased.
+
+**2. First frame in the car.**
+- Cause: the chase camera started 6.3 m behind the car, inside the garage under the door
+  header. It had no collision, and its state was never reset on entry.
+- Now:
+  - Jolt sphere-cast camera collision, plus the garage bay as a camera-only volume;
+  - the camera is computed from the car's transform in the entry frame;
+  - an SSR history and exposure cut on camera switches.
+- Section 33 has the details. No fade or black frame is used.
+
+**3. Drops at the paving edges.**
+- Cause: a hidden 15-18 cm step from the paving down to the lawn, larger than the 8.6 cm
+  wheel droop.
+- Now:
+  - the terrain is brought flush (1.5 cm lip) within 0.3 m of the paving and feathered over
+    2.5 m;
+  - the suspension is unchanged.
+- Section 34 has the details. Gravity, collision and the vehicle model are untouched.
+
+**Verification.**
+- `--edgetest`: peak vertical acceleration 3.7-6.9 m/s^2 at the edges (was up to 25).
+- `--entrytest`: correct first frames.
+- `--garage`: the parked car moves 1.4 / 0.6 / 2.9 mm (door closing / reopening / closing
+  on the car; this is settling, and was 0.0 / 0.0 / 2.4 mm before the hotfix). One
+  obstruction stop, door ends open. Chase-camera judder 0.18 mm RMS.
+- `--engine-sweep`: spectrogram follows rpm/15, 1.0 % median error.
+- These fixes have not been signed off. They are waiting for the manual review.

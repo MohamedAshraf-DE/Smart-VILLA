@@ -12,6 +12,7 @@
 //   local = P^-1 * W_i * T(-c_i) * P * M0
 // W_i = Jolt's wheel transform in body space, c_i = wheel centre in the model at rest,
 // P = parent-of-wheel -> model space, M0 = the node's original local matrix.
+#include "audio/EngineSound.h"
 #include "core/Input.h"
 #include "physics/PhysicsWorld.h"
 #include "render/Material.h"
@@ -36,7 +37,9 @@ public:
     void update(float dt, const Input& in, bool driving, Scene& scene) { control(dt, in, driving); pose(scene, driving); }
     // chase (default) or driver's-seat camera; mouse drag looks around briefly
     void updateCamera(float dt, const Input& in, Camera& cam, const Scene& scene);
-    void toggleView() { m_cockpit = !m_cockpit; }
+    void toggleView() { m_cockpit = !m_cockpit; m_camInit = false; }
+    // Phase 6 hotfix: the next chase-camera frame starts from the car's current transform
+    void resetCamera() { m_camInit = false; m_lookYaw = m_lookPitch = 0.0f; }
     bool cockpit() const { return m_cockpit; }
 
     glm::vec3 position() const;
@@ -44,6 +47,7 @@ public:
     float speedKmh() const { return m_state.speed * 3.6f; }
     int gear() const { return m_state.gear; }
     float rpm() const { return m_state.rpm; }
+    const audio::EngineControl& audioControl() const { return m_audio; }   // last telemetry sent to the audio
     float throttle() const { return m_fwd < 0.0f ? -m_fwd : m_fwd; }   // pedal 0..1 (forward or reverse)
     // where the driver stands when getting out (beside the driver's door, model +X side)
     glm::vec3 exitPoint() const;
@@ -56,6 +60,7 @@ public:
     // benchmark / demo: throttle (-1..1) and steering (-1..1) replace the keys while on
     void setAutopilot(bool on, float fwd = 0.0f, float steer = 0.0f, float hand = 0.0f) { m_auto = on; m_autoFwd = fwd; m_autoSteer = steer; m_autoHand = hand; }
     float speed() const { return m_state.speed; }
+    const VehicleState& vehicle() const { return m_state; }
 
 private:
     struct WheelNode { SceneNode* node = nullptr; glm::mat4 rest{1.0f}, toModel{1.0f}; glm::vec3 centre{0.0f}; int wheel = 0; bool spin = true; };
@@ -68,6 +73,7 @@ private:
     float m_steer = 0.0f, m_prevForward = 1.0f;
     float m_brake = 0.0f, m_fwd = 0.0f;
     bool m_cockpit = false, m_lightsOn = false;
+    audio::EngineControl m_audio;
     glm::vec3 m_camPos{0.0f};
     float m_lookYaw = 0.0f, m_lookPitch = 0.0f;
     bool m_camInit = false;

@@ -232,10 +232,24 @@ has no alpha channel, so its leaf cards rendered as squares.
 
 | Asset | Type | Source | Author | Licence | Use / modifications |
 |---|---|---|---|---|---|
-| [S63 AMG V8 Engine Revs](https://freesound.org/s/505321/) (Freesound #505321) | audio | Freesound | marcelweiss | CC0-1.0 | decoded with `tools/audio/decode_audio.py`; four seamless, pitch-flattened loops cut by `tools/audio/build_engine_layers.py` -> `assets/audio/amg_v8_{idle,idle_hi,cruise,load}.wav` (+ `amg_v8_layers.txt`: reference rpm, load, level). The original download is not redistributed. |
+| [S63 AMG V8 Engine Revs](https://freesound.org/s/505321/) (Freesound #505321) | audio | Freesound | marcelweiss | CC0-1.0 | idle, sustained-throttle and falling-rev engine cycles -> granular bank (see below) |
+| [Corvette C5 INOX 2001](https://freesound.org/s/360451/) (Freesound #360451) | audio | Freesound | Galarne | CC0-1.0 | idle and free-rev decay (overrun) engine cycles -> granular bank |
+| [Audi V8 Acceleration Sound](https://freesound.org/s/339703/) (Freesound #339703) | audio | Freesound | FFKoenigsegg20012017 | CC0-1.0 | full-load gear pulls, 3,600-5,000 rpm -> granular bank (exterior on load) |
+| [Acceleration sounds of Ford V8 5 Liter engine](https://freesound.org/s/455926/) (Freesound #455926) | audio | Freesound | noiseloop | **CC BY 3.0** | in-cabin gear pulls -> granular bank (interior on load) |
+| [ford mustang v8 rear.wav](https://freesound.org/s/384059/) (Freesound #384059) | audio | Freesound | pastori666 | **CC BY 4.0** | idle engine cycles -> granular bank |
+| [ford mustang v8 rear 4.wav](https://freesound.org/s/384056/) (Freesound #384056) | audio | Freesound | pastori666 | **CC BY 4.0** | idle engine cycles -> granular bank |
+| `assets/audio/v8_grains.wav` + `v8_grains.txt` (Phase 6 hotfix) | audio (derived) | built by `tools/audio/build_engine_grains.py` | this project, from the six recordings above | CC BY 4.0 / CC BY 3.0 / CC0 parts, attribution below | Freesound previews decoded with `tools/audio/decode_audio.py`; segments cut, equalised (1/3 octave, +-6 dB towards each bank's mean spectrum), level-normalised and concatenated; one line per engine cycle (bank, position, rpm, length, rms). Replaces the Phase 6 `amg_v8_*.wav` loops. The original downloads are not redistributed. |
 | `tub_filler.glb` (floor-standing tub filler, 1.02 m, brushed nickel) | model | authored | this project (`tools/blender/author_furniture.py`) | project | bath: faucet beside the freestanding tub |
 | `tub_drain.glb` (72 mm slotted drain cap, brushed metal) | model | authored | this project (`tools/blender/author_furniture.py`) | project | bath: drain in the tub floor |
 | Lawn blades | procedural | generated in C++ / GLSL | this project | project | 2,304-blade tile mesh + turf/height map (`VillaSite.cpp`, `shaders/common/grass.glsl`); replaces the BlenderKit `grass_clump.glb` instances on the lawn (the asset itself stays listed above, it is no longer placed) |
+
+**Attribution (CC BY).** The Smart Villa engine sound contains material from
+"Acceleration sounds of Ford V8 5 Liter engine" by noiseloop (https://freesound.org/s/455926/,
+CC BY 3.0, https://creativecommons.org/licenses/by/3.0/) and from "ford mustang v8 rear.wav"
+and "ford mustang v8 rear 4.wav" by pastori666 (https://freesound.org/s/384059/,
+https://freesound.org/s/384056/, CC BY 4.0, https://creativecommons.org/licenses/by/4.0/).
+Changes: cut into single engine cycles, equalised, level-normalised, and resynthesised at
+runtime by granular playback.
 
 CC0 needs no attribution; the author is credited here anyway. Only licensed audio is used: no
 recordings from games, films or manufacturer material. Every other Phase 6 change is a

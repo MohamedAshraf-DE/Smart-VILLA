@@ -647,31 +647,84 @@ tested at the new pose against the car body (Jolt `CollideShape`, 3 cm margin).
 Results: the car moves 0.0 mm while the door closes or reopens, and 2.4 mm (settling) when the
 door closes onto it. The door makes one obstruction stop and ends open.
 
-## 32. Engine sound from one licensed recording
+## 32. Engine sound: granular resynthesis of recorded engine cycles (Phase 6 hotfix)
 
-The source is a 6.2 s CC0 recording of an AMG V8 (Freesound #505321). A V8 fires 4 times per
-revolution, so the firing frequency is `f = rpm / 15`.
+The first Phase 6 engine played four loops cut from ONE 6.2 s stationary rev clip, pitch
+shifted by up to ~3.5x, plus a synthetic order layer. That is why it sounded synthetic: one
+short loop was audibly repeated, stretched pitch moved the exhaust resonances (formants)
+with it, the "load" layer was not an on-load recording, and the order layer buzzed. It is
+replaced by the method production vehicle audio uses (Crankcase REV, Wwise / Unreal
+granular engines): resynthesis from many recorded engine cycles.
 
-**Offline** (`tools/audio/build_engine_layers.py`), for each of four sections (idle 889,
-raised idle 1136, cruise 2031, load 1946 rpm):
-1. Track the firing-frequency ridge `f(t)` with Viterbi over the harmonic salience
-   `S(f) + 0.7 S(2f) + 0.5 S(3f)`, inside a band (a whole-spectrum search locked onto a
-   50–60 Hz rumble).
-2. Resample along the time warp `dp/dn = f_ref / f(p)` to flatten the pitch to `f_ref`.
-3. Close the loop with a 60 ms equal-power crossfade.
+**Engine orders.** A four-stroke V8 fires 4 times per crankshaft revolution, so the firing
+frequency is `f = rpm / 15` Hz. One engine cycle (every cylinder fires once) is two
+revolutions, `T = 120 / rpm` s. A cross-plane V8's exhaust also carries the half orders
+(multiples of `rpm / 120`): the burble.
 
-**At runtime** (`src/audio/EngineSound.cpp`, in the existing mixer thread):
-- Each layer plays at `rate = rpm / rpm_ref` with linear interpolation.
-- Above 1.4× its rate, a layer blends into a copy low-passed by a 63-tap Blackman-windowed
-  sinc (cut-off 0.15 fs), so pitching up does not alias.
-- Layers crossfade with equal power, `(cos, sin)` of the position in log-rpm:
-  - off-load: idle → raised idle → cruise;
-  - on-load: raised idle → load;
-  - off-load and on-load are mixed by `√throttle`.
-- A quiet order-synthesis layer fills in above the recorded rpm.
-- Level: `(0.30 + 0.70 · smoothstep(700, 6500, rpm)) · (0.55 + 0.45 · load)`.
-- Overrun pops on lift-off above 3000 rpm; road and wind noise rise with speed; a `tanh`
-  soft clip.
+**Offline** (`tools/audio/build_engine_grains.py`), from six CC0 / CC BY recordings of four V8
+engines (AMG S63, Corvette C5, Audi V8, Ford 5.0 V8 inside and behind the car;
+`docs/ASSETS.md`):
+1. Track the firing frequency of each usable segment with Viterbi over a salience map:
+   - a comb of equally spaced lines, `mean_k S(k d) - mean_k S((k + 1/2) d)`, where `d` is
+     the 1st order (`f / 4`) or the half order (`f / 8`) depending on the source; the
+     second term rejects the sub-harmonic, so it cannot drop an octave; or
+   - the firing line `S(f) + 0.7 S(2f) + 0.5 S(3f)`; or
+   - a +-10 % search around firing-frequency anchors measured from the spectrum (for the
+     fast free-rev decays).
+   Which order the visible lines are was identified per source from physical constraints:
+   idle speed, gear-shift ratios, a plausible redline.
+2. Integrate the cycle phase, `phi(t) = integral of rpm(t) / 120 dt`. Every whole cycle gives
+   a mark: centre, rpm, cycle length and local rms.
+3. Sort the marks into banks:
+   - `on`: full-load pulls and sustained throttle;
+   - `off`: idle and closed-throttle decays (the rpm slope separates them in free revs);
+   - `int`: the in-cabin pulls.
+4. Equalise each source towards its bank's mean 1/3-octave spectrum (limited to +-6 dB), so
+   that cycles from different recordings sit together.
+
+Result: 887 cycles from 700 to 5,000 rpm.
+
+**Runtime (`GrainVoice`, `src/audio/EngineSound.cpp`).** Each cycle of the target rpm:
+1. **Choose a grain.** If the next recorded cycle of the previous grain is within 3.5 % of
+   the target rpm, play it (92 %). The recording then plays on with its natural
+   cycle-to-cycle variation. Otherwise pick at random among the 8 nearest cycles in rpm,
+   excluding the last 6 used, so there is no loop to recognise.
+2. **Align it (WSOLA).** Choose the offset `d` (+-1/4 cycle) that maximises the normalised
+   cross-correlation between the new grain's first half and the previous grain's natural
+   continuation in its own recording. Search on a 1/4-rate copy, then refine +-3 samples at
+   the full rate. Overlapping grains are then in phase, so there is no comb filtering.
+3. **Play it.** Two recorded cycles under a Hann window, resampled by
+   `rate = T_rec / T_target`, which is typically 1 +- 3 %. Hop by one target cycle.
+4. **Normalised overlap-add.** `y = sum(w_i g_i s_i) / max(sum w_i, 0.35)`. The Hann windows
+   sum to 1 at a steady rpm; the division keeps the level steady while the hop changes.
+   `g_i = 1 / rms_i` removes the recording levels, so loudness belongs to the mixer.
+
+**Mixer.**
+- On and off load: equal power, `sqrt(L)` and `sqrt(1 - L)` of the smoothed throttle.
+- Outside a bank's recorded rpm range, the neighbouring bank fills in:
+  - below the on-load recordings, the off-load cycle is brightened (`x + 1.1 (x - LP_900(x))`,
+    about +6 dB above 900 Hz: combustion under load);
+  - above the overrun recordings, the on-load cycle is dulled (`LP_1800`).
+- Loudness: `(0.55 + 0.45 smoothstep(800, 6200, rpm)) (0.6 + 0.8 L)`, which is about 9 dB
+  from a closed to a wide-open throttle.
+- Interior (driver's seat camera): the exterior through the body (two one-pole low-passes at
+  650 Hz plus a 90 Hz boost), with the in-cabin on-load cycles mixed in on load.
+- Shifts: an upshift under load cuts the ignition for 110 ms (the load is forced to 0) with an
+  exhaust crack. Downshifts and lift-offs above 3,000 rpm bring overrun crackle.
+- Tyres and road, from the Jolt wheel telemetry:
+  - rolling roar `~ (v / 30)^1.3`, deeper on the lawn, plus grass swish;
+  - paving vs lawn from the contact body (the static box compound vs the height field);
+  - squeal from the combined slip `hypot(longitudinal ratio, 1.2 x slip angle)` above about
+    0.1, using two state-variable band-passes at 1.2 and 2.15 kHz;
+  - wind `~ v^2`.
+
+**Verification** (`--engine-sweep out.wav`, a drive cycle with launch, three gears, overrun,
+cockpit, lawn and a slide):
+- The spectrogram's harmonics follow `rpm / 15` through every phase, with a median
+  firing-frequency error of 1.0 %.
+- Levels: idle about -27 dBFS, full-load pulls about -11, the 110 ms ignition cut dips about
+  8 dB, and the cabin removes about 25 dB in the 0.9-3 kHz band.
+- The whole mix costs about 1 % of one core.
 
 **Gearbox.** Jolt's automatic transmission went to neutral when coasting, so the box is
 manual, shifted in code like a 9-speed MCT:
@@ -682,3 +735,66 @@ manual, shifted in code like a 9-speed MCT:
 So the rpm, and with it the pitch, rises and falls through the gears. `--engine-sweep
 out.wav` renders a scripted sweep, and `--record` writes the engine track next to the frames
 (`engine.wav`), which `encode_video.py` muxes into the video.
+
+## 33. Chase camera collision and the first frame in the car (Phase 6 hotfix)
+
+**Symptom.** On the first entry, the chase camera started 6.3 m behind the parked car. That
+is inside the garage (the car stands nose-out in front of the door), under the door header,
+and the view showed the dark inside of the garage. The camera then sprang out over the next
+second. `m_camInit` was never reset, so later entries sprang in from a stale position.
+
+**Fix.**
+- **Collision.** Each frame a 0.3 m sphere is swept with Jolt `CastShape` from a pivot 1.55 m
+  above the car to the spring position, against everything but the car body (walls, the
+  kinematic doors and gates, terrain from below with back faces on). The camera goes to
+  `pivot + seg * max(0, hit * |seg| - 0.05) / |seg|`:
+  - the pull-in is immediate, so there is never a frame inside geometry;
+  - the spring keeps the free position, so the camera eases back out when the obstacle is
+    passed.
+- **Camera-only volume.** The garage bay is a camera-only volume while the car is outside it:
+  through the open door the camera would otherwise sit under the header. The test is a
+  segment against an AABB grown by the sphere radius (slab test, entry fraction `t0`). It is
+  skipped when the pivot is inside the grown box, i.e. the car is at or in the door.
+- **Entry.** Getting in resets the chase state and computes the camera from the car's
+  current transform in the same frame (`updateCamera(0)`), so the first driving frame
+  already has the correct view.
+- **History.** `Renderer::cameraCut()` invalidates the screen-space-reflection history for
+  one frame: `prevViewProj` is a matrix that maps every point to `x = 10`, off screen, so
+  SSR finds no reprojected sample. It also resets the eye adaptation. This is a film cut,
+  not a fade.
+- Exiting the car and toggling the cockpit view use the same cut.
+
+**Verification** (`--entrytest`, frame by frame after pressing E):
+- Car on the driveway, door closed: the first frame is behind the car, clear of the house.
+- Door open: the camera stops in front of the bay.
+- Car parked inside: the camera starts outside the open door, looking into the bay.
+- `--garage`: chase-camera judder 0.18 mm RMS. The camera pulls in only while the door
+  closes between it and the car.
+
+## 34. Paving edges: terrain flush with the paving (Phase 6 hotfix)
+
+**Symptom.** Driving off the paved forecourt or driveway, the car dropped hard.
+
+**Cause.** The cause is the visible ground, not the physics:
+- The forecourt and entrance court are paved at y = 0, but the estate lawn beside them lies
+  at -0.15 m. That is a 15-18 cm vertical step hidden by the grass.
+- The suspension could droop only `g / (2 pi f)^2 = 0.086 m` at 1.7 Hz.
+- So the wheels hung in the air and the body free-fell (vy -0.68 m/s), then struck the
+  lawn (16-25 m/s^2).
+
+**Fix.** Within 0.3 m of any paved rectangle (entrance court, forecourt, driveway),
+`worldHeight` lifts the terrain to 1.5 cm below the paving: a realistic turf edge. It then
+feathers back to the natural ground by `1 - smoothstep(0.3, 2.8, d)`, a grade of about 6 %.
+Render mesh, Jolt height field, grass and object placement all read this one function.
+
+The vehicle is unchanged. A longer droop travel (+6 cm with a matching negative preload) was
+tried. It helped the edges only marginally, and it changed how the parked car reacts when the
+garage door closes onto it (66 mm instead of 3 mm), so it was reverted.
+
+**Verification** (`--edgetest`, six scripted crossings at 5 m/s, gravity and collisions
+untouched):
+- Off the forecourt: min vy -0.24 m/s (was -0.68), peak 3.7 m/s^2.
+- Lawn back up onto the forecourt: peak 4.7 m/s^2 (was 25.1).
+- Driveway edges: 5.0-6.9 m/s^2.
+- The few remaining frames with one wheel at full droop are on the gently undulating lawn
+  (+-2 cm), not at an edge.

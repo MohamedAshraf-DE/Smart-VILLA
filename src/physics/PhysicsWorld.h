@@ -52,6 +52,14 @@ struct VehicleState {
     float rpm = 0.0f;
     int gear = 0;
     float steer = 0.0f;                   // radians, front wheels
+    // Phase 6 hotfix: wheel contact (tyre noise, kerb test) and body velocity
+    bool contact[4]{};
+    float suspension[4]{};                // suspension length (m), 0.04 .. 0.34
+    glm::vec3 contactPoint[4]{};
+    glm::vec3 velocity{0.0f};             // body linear velocity (world)
+    float slip[4]{};                      // longitudinal slip ratio per wheel
+    float lateralSlip[4]{};               // slip angle per wheel (rad)
+    bool paved[4]{};                      // contact on the paving / floors (static boxes), not the terrain
 };
 
 class PhysicsWorld {
@@ -85,6 +93,9 @@ public:
     void setInterpolation(bool on);
     void resetVehicle(const glm::vec3& pos, float yawDeg);
     bool vehicleUpsideDown() const;
+    // Phase 6 hotfix: sweeps a sphere from 'from' to 'to' against the world (walls, doors,
+    // gates, terrain; not the car) and returns the free fraction of the path, 0..1.
+    float sweepSphere(const glm::vec3& from, const glm::vec3& to, float radius) const;
 
 private:
     struct Impl;

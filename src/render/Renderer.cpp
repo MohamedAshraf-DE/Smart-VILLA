@@ -579,6 +579,11 @@ void Renderer::uploadFrame(const Scene& scene, const glm::mat4& view, const glm:
     f.invView = glm::inverse(view);
     f.invProj = glm::inverse(proj);
     f.prevViewProj = m_prevViewProj;
+    if (m_cameraCut) {   // every point projects off screen (x = 10) -> SSR finds no history this frame
+        f.prevViewProj = glm::mat4(0.0f);
+        f.prevViewProj[3] = glm::vec4(10.0f, 0.0f, 0.0f, 1.0f);
+        if (!capture) m_cameraCut = false;
+    }
     f.camPos = glm::vec4(eye, time);
     f.screen = glm::vec4(w, h, 1.0f / w, 1.0f / h);
     f.features = glm::vec4(settings.shadows, settings.ssao && !capture, settings.normalMaps, settings.ibl);

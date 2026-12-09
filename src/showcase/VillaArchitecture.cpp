@@ -169,6 +169,7 @@ void buildArchitecture(Ctx& c, SceneNode* root) {
     a.box(m.garageFloor, {GX0 + 0.0f, -0.05f, GZ0 + 0.3f}, {GX1 - 0.3f, 0.0f, GZ1 - 0.3f}, arch::Walk);
     a.box(m.ceiling, {GX0, GH - 0.05f, GZ0 + 0.3f}, {GX1 - 0.3f, GH, GZ1 - 0.3f});
     a.box(m.garageFloor, {11.0f, -0.05f, GZ0}, {15.5f, 0.0f, GZ0 + 0.3f}, arch::Walk);
+    c.scene.cameraBlockers.push_back(AABB{{GX0, -1.0f, GZ0 - 0.1f}, {GX1, GH + 0.5f, GZ1}});   // Phase 6 hotfix: chase camera
     a.box(m.frame, {10.95f, 0.0f, -6.06f}, {11.0f, 2.65f, -5.94f});
     a.box(m.frame, {15.5f, 0.0f, -6.06f}, {15.55f, 2.65f, -5.94f});
     a.box(m.frame, {10.95f, 2.6f, -6.06f}, {15.55f, 2.65f, -5.94f});

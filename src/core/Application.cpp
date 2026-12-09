@@ -419,6 +419,9 @@ void Application::enterCar() {
     m_driving = true;
     m_showHelp = false;
     m_camera.setMode(Camera::Mode::Follow);
+    m_car.resetCamera();                                  // chase camera from the car's current pose
+    m_car.updateCamera(0.0f, m_in, m_camera, m_scene);   // this frame already renders the driving view
+    m_renderer->cameraCut();
     m_car.setLights(m_villa.phase() != DayPhase::Day);
     audio::play(audio::Sfx::CarDoor);
     audio::play(audio::Sfx::EngineStart, 0.8f);
@@ -436,6 +439,7 @@ void Application::exitCar() {
     m_camera.setMode(Camera::Mode::FirstPerson);
     m_camera.setFov(62.0f);
     m_camera.setPose({p.x, ground + m_camera.eyeHeight, p.z}, glm::degrees(std::atan2(f.x, -f.z)) - 60.0f, -8.0f);
+    m_renderer->cameraCut();
     audio::setEngine(false, 800.0f, 0.0f);
     audio::play(audio::Sfx::CarDoor);
     toast("Parked. E near the driver's door to drive again");
@@ -482,7 +486,7 @@ void Application::onKey(unsigned char k) {
     auto onoff = [](bool b) { return b ? "on" : "off"; };
     if (m_driving) {   // while driving these keys belong to the car
         switch (k) {
-            case 'c': case 'v': m_car.toggleView(); toast(m_car.cockpit() ? "Driver's seat view" : "Chase camera"); return;
+            case 'c': case 'v': m_car.toggleView(); m_renderer->cameraCut(); toast(m_car.cockpit() ? "Driver's seat view" : "Chase camera"); return;
             case 'l': m_car.setLights(!m_car.lightsOn()); toast(std::string("Headlights: ") + onoff(m_car.lightsOn())); return;
             case 'r': remoteOpen(); return;
             case 'b': case 'n': case '\t': case '1': case '2': case '3': case '4': case '5': case '6': return;
@@ -682,6 +686,7 @@ void Application::frame() {
     double dt = m_clock.tick();
     dt = std::min(dt, 0.1);   // avoid huge steps after a stall (window drag, breakpoint)
     if (m_opt.capture || m_opt.benchmarkSeconds > 0.0) dt = m_opt.capture ? 1.0 / 60.0 : dt;
+    if (m_opt.edgeTest) dt = 1.0 / 60.0;            // edge test: one physics step per frame
     if (m_opt.garageTest) dt = 1.0 / 90.0;          // garage test: a 90 Hz display against 60 Hz physics (exposes judder)
     if (!m_opt.recordDir.empty()) dt = 1.0 / 30.0;   // offline video: fixed 30 fps time step
     m_time += dt;
@@ -689,6 +694,7 @@ void Application::frame() {
 
     if (m_opt.benchmarkSeconds > 0.0) stepBenchmark(dt);
     if (m_opt.garageTest) stepGarage(dt);
+    if (m_opt.edgeTest) stepEdge(dt);
     update(static_cast<float>(dt));
 
     m_renderer->render(m_scene, m_camera, static_cast<float>(dt), static_cast<float>(m_time));
@@ -696,7 +702,11 @@ void Application::frame() {
         char name[32];
         std::snprintf(name, sizeof(name), "f%05d.jpg", m_recordFrame++);
         m_renderer->saveScreenshot(m_opt.recordDir + "/" + name);
-        m_engineTrack.push_back({m_driving, m_car.rpm(), m_driving ? m_car.throttle() : 0.0f, m_car.speed()});
+        {   // Phase 6 hotfix: the full telemetry (gear, camera, slip, surface)
+            audio::EngineControl c = m_car.audioControl();
+            c.on = m_driving; c.rpm = m_car.rpm(); c.throttle = m_driving ? m_car.throttle() : 0.0f; c.speed = m_car.speed();
+            m_engineTrack.push_back(c);
+        }
     }
     {
         GpuScope s(m_renderer->gpuProfiler(), "Overlay");
@@ -994,6 +1004,7 @@ void Application::buildCaptureScript() {
     };
 
     if (m_opt.keytest) { buildKeyTest(); return; }
+    if (m_opt.entryTest) { buildEntryTest(); return; }
 
     // --- quick shots from the command line: --look "ex,ey,ez;tx,ty,tz;fov;phase;name"
     if (!m_opt.looks.empty()) {
@@ -1070,6 +1081,48 @@ void Application::buildCaptureScript() {
 // Only the OS delivery is skipped. Every step logs the resulting state and saves a frame
 // with the overlay (help panel, toasts, hover prompt) to screenshots/phase4/keytest/.
 // ---------------------------------------------------------------------------------
+// --entrytest (Phase 6 hotfix): walk up to the parked car as the session starts (garage
+// closed), press E, and save the first frames of the driving camera one by one, then the
+// same after driving into the open garage, getting out and back in (camera behind the car
+// in the open bay), to screenshots/phase4/entrytest/. The camera pose is logged per frame.
+void Application::buildEntryTest() {
+    m_captureDir = paths::output("screenshots") + "phase4/entrytest/";
+    std::filesystem::create_directories(m_captureDir);
+    auto press = [](unsigned char k) { Win32Keyboard::msgVk = 0x10000; sKeyDown(k, 0, 0); sKeyUp(k, 0, 0); };
+    auto shot = [this](const std::string& name, std::function<void()> act, int frames) {
+        m_shots.push_back({name, [this, act] { m_captureOverlay = true; if (act) act(); }, frames});
+        m_shots.push_back({"__log_" + name, [this, name] {
+            glm::vec3 p = m_camera.position(), c = m_car.position();
+            LOG_INFO("entry %-10s cam (%.2f, %.2f, %.2f) yaw %.1f pitch %.1f | car (%.2f, %.2f, %.2f) | %s", name.c_str(), p.x, p.y, p.z,
+                     m_camera.yawDeg(), m_camera.pitchDeg(), c.x, c.y, c.z, m_driving ? "driving" : "walking");
+        }, 1});
+    };
+    auto pose = [this](glm::vec3 p, float yaw, float pitch) {
+        m_camera.setMode(Camera::Mode::FirstPerson); m_camera.noclip = false;
+        m_camera.setPose(p, yaw, pitch); m_camera.flyTo(CameraBookmark{"", p, yaw, pitch, 62.0f}, 0.001f);
+    };
+    for (int set = 0; set < 3; ++set) {
+        std::string s = set == 0 ? "a" : set == 1 ? "b" : "c";
+        if (set == 0) shot("a00_walk", [=] { pose({11.35f, 1.65f, -11.0f}, 90.0f, -10.0f); }, 60);
+        else if (set == 2) {   // car parked inside the open garage (nose in), walker beside it
+            shot("c00_park", [=] { m_car.park({13.25f, 0.0f, -2.6f}, 0.0f); }, 60);
+            shot("c00_walk", [=] { pose({14.95f, 1.65f, -2.4f}, -90.0f, -10.0f); }, 60);
+        } else {   // garage open, car parked nose-out just inside the door line, walker beside it
+            shot("b00_walk", [=] {   // garage open: the camera behind the car would be in the bay
+                m_animator.set("garage", true, true);
+                pose({11.35f, 1.65f, -11.0f}, 90.0f, -10.0f);
+            }, 90);
+        }
+        shot(s + "01_e", [=] { press('e'); }, 1);
+        for (int i = 2; i <= 12; ++i) shot(s + (i < 10 ? "0" : "") + std::to_string(i), nullptr, 1);
+        shot(s + "20", nullptr, 8);
+        shot(s + "40", nullptr, 20);
+        shot(s + "90", nullptr, 50);
+        shot(s + "99_out", [=] { press('e'); }, 30);
+    }
+    m_shots.push_back({"__done", [this] { glutLeaveMainLoop(); }, 1});
+}
+
 void Application::buildKeyTest() {
     m_captureDir = paths::output("screenshots") + "phase4/keytest/";
     std::filesystem::create_directories(m_captureDir);
@@ -1242,6 +1295,81 @@ void Application::Smooth::add(const glm::vec3& x) {
     p[0] = p[1];
     p[1] = x;
     n = std::min(n + 1, 2);
+}
+
+// --edgetest (Phase 6 hotfix): the car is driven straight at 18 km/h off (and back onto)
+// each edge of the paving, one physics step per frame, logging the body's height, vertical
+// speed and acceleration, pitch / roll and wheel contact / suspension length, next to the
+// height of the ground under each wheel. Summary per run: how far the body fell relative
+// to the ground step, the peak vertical acceleration and the frames with a wheel in the air.
+void Application::stepEdge(double) {
+    if (!m_car.bound()) return;
+    struct Run { const char* name; glm::vec3 start; float yaw; float distance; };
+    static const Run runs[] = {
+        {"forecourt north edge -> lawn (x 6)", {6.0f, 0.0f, -11.0f}, 180.0f, 8.0f},
+        {"lawn -> forecourt north edge (x 6)", {6.0f, 0.0f, -19.0f}, 0.0f, 8.0f},
+        {"driveway east edge -> verge (z -25)", {13.5f, 0.0f, -25.0f}, 90.0f, 6.0f},
+        {"driveway west edge -> lawn (z -20)", {13.5f, 0.0f, -20.0f}, -90.0f, 7.0f},
+        {"forecourt east edge -> lawn (z -9)", {12.0f, 0.0f, -9.0f}, 90.0f, 8.0f},
+        {"driveway north end, along (x 13.5)", {13.5f, 0.0f, -16.0f}, 180.0f, 14.0f},
+    };
+    const int nRuns = static_cast<int>(sizeof(runs) / sizeof(runs[0]));
+    static glm::vec3 lastV{0.0f};
+    static float dist = 0.0f;
+    static glm::vec3 lastP{0.0f};
+    if (m_edgeRun < 0) {
+        if (++m_edgeFrame < 60) return;   // let the world settle
+        m_physics.setInterpolation(false);
+        m_edgeRun = 0;
+        m_edgeFrame = -1;
+    }
+    if (m_edgeRun >= nRuns) { glutLeaveMainLoop(); return; }
+    const Run& r = runs[m_edgeRun];
+    if (m_edgeFrame == -1) {
+        m_car.park({r.start.x, m_scene.terrainHeight ? m_scene.terrainHeight(r.start.x, r.start.z) : 0.0f, r.start.z}, r.yaw);   // on the ground
+        if (!m_driving) enterCar();
+        m_car.setAutopilot(true, 0.0f, 0.0f, 1.0f);
+        m_edge = EdgeStats{};
+        m_edgeFrame = 0;
+        dist = 0.0f;
+        return;
+    }
+    const VehicleState& s = m_car.vehicle();
+    ++m_edgeFrame;
+    if (m_edgeFrame < 45) { m_car.setAutopilot(true, 0.0f, 0.0f, 1.0f); lastP = s.position; lastV = s.velocity; m_edge.y0 = s.position.y; return; }   // settle on the springs
+    float v = m_car.speed();
+    float want = 5.0f;
+    float thr = dist < r.distance ? (v < want ? std::clamp(0.3f + (want - v) * 0.3f, 0.0f, 1.0f) : 0.0f) : 0.0f;
+    if (dist >= r.distance) m_car.setAutopilot(true, 0.0f, 0.0f, 1.0f); else m_car.setAutopilot(true, thr, 0.0f);
+    dist += glm::length(glm::vec2(s.position.x - lastP.x, s.position.z - lastP.z));
+    lastP = s.position;
+    glm::vec3 acc = (s.velocity - lastV) * 60.0f;
+    lastV = s.velocity;
+    glm::vec3 f = s.rotation * glm::vec3(0, 0, 1), rt = s.rotation * glm::vec3(1, 0, 0);
+    float pitch = glm::degrees(std::asin(std::clamp(f.y, -1.0f, 1.0f))), roll = glm::degrees(std::asin(std::clamp(rt.y, -1.0f, 1.0f)));
+    int air = 0;
+    for (bool c : s.contact) air += c ? 0 : 1;
+    m_edge.minVy = std::min(m_edge.minVy, s.velocity.y);
+    m_edge.maxAcc = std::max(m_edge.maxAcc, std::abs(acc.y));
+    m_edge.maxPitch = std::max(m_edge.maxPitch, std::abs(pitch));
+    m_edge.maxRoll = std::max(m_edge.maxRoll, std::abs(roll));
+    m_edge.minY = std::min(m_edge.minY, s.position.y);
+    m_edge.maxY = std::max(m_edge.maxY, s.position.y);
+    m_edge.airFrames += air > 0;
+    if (m_edgeFrame % 3 == 0 || air > 0)
+        LOG_INFO("edge %d f%3d pos (%.2f %.3f %.2f) v %.2f vy %+.2f ay %+6.1f pitch %+5.1f roll %+5.1f | susp %.3f %.3f %.3f %.3f | contact %d%d%d%d | ground %+.3f %+.3f %+.3f %+.3f | paved %d%d%d%d gear %d slip %.2f (long %.2f %.2f %.2f %.2f lat %.2f %.2f %.2f %.2f)",
+                 m_edgeRun, m_edgeFrame, s.position.x, s.position.y, s.position.z, v, s.velocity.y, acc.y, pitch, roll,
+                 s.suspension[0], s.suspension[1], s.suspension[2], s.suspension[3], s.contact[0], s.contact[1], s.contact[2], s.contact[3],
+                 s.contactPoint[0].y, s.contactPoint[1].y, s.contactPoint[2].y, s.contactPoint[3].y,
+                 s.paved[0], s.paved[1], s.paved[2], s.paved[3], s.gear, m_car.audioControl().slip,
+                 s.slip[0], s.slip[1], s.slip[2], s.slip[3], s.lateralSlip[0], s.lateralSlip[1], s.lateralSlip[2], s.lateralSlip[3]);
+    if (dist >= r.distance && std::abs(v) < 0.05f && m_edgeFrame > 120) {
+        float g0 = m_scene.terrainHeight ? m_scene.terrainHeight(r.start.x, r.start.z) : 0.0f;
+        LOG_INFO("edge result %d \"%s\": body y %.3f -> %.3f (min %.3f max %.3f), min vy %.2f m/s, peak |ay| %.1f m/s2, max pitch %.1f roll %.1f deg, frames with a wheel airborne %d (terrain at start %.3f)",
+                 m_edgeRun, r.name, m_edge.y0, s.position.y, m_edge.minY, m_edge.maxY, m_edge.minVy, m_edge.maxAcc, m_edge.maxPitch, m_edge.maxRoll, m_edge.airFrames, g0);
+        ++m_edgeRun;
+        m_edgeFrame = -1;
+    }
 }
 
 void Application::stepGarage(double dt) {

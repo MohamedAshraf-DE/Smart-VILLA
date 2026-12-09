@@ -1,6 +1,7 @@
 #include "showcase/Car.h"
 
 #include "audio/Audio.h"
+#include "audio/EngineSound.h"
 #include "core/Log.h"
 
 #include <GL/freeglut.h>
@@ -199,8 +200,26 @@ void CarController::pose(Scene& scene, bool driving) {
     if (m_lightGroup >= 0 && m_lightsOn != scene.groups[m_lightGroup].on) scene.setGroup(m_lightGroup, m_lightsOn);
 
     if (driving) {
-        float load = std::clamp(std::abs(fwd), 0.0f, 1.0f);
-        audio::setEngine(true, m_state.rpm, load, m_state.speed);
+        // Phase 6 hotfix: the engine and tyre sound follow the Jolt telemetry
+        audio::EngineControl ac;
+        ac.on = true;
+        ac.rpm = m_state.rpm;
+        ac.throttle = std::clamp(std::abs(fwd), 0.0f, 1.0f);
+        ac.speed = m_state.speed;
+        ac.gear = m_state.gear;
+        ac.cockpit = m_cockpit;
+        int grounded = 0, paved = 0;
+        for (int i = 0; i < 4; ++i) {
+            if (!m_state.contact[i]) continue;
+            ++grounded;
+            paved += m_state.paved[i] ? 1 : 0;
+            // combined slip: longitudinal ratio and slip angle (rad), ~0.1 each is the onset of squeal
+            ac.slip = std::max(ac.slip, std::hypot(std::clamp(m_state.slip[i], -1.0f, 1.0f), m_state.lateralSlip[i] * 1.2f));
+        }
+        ac.grounded = grounded / 4.0f;
+        ac.paved = grounded > 0 ? paved / static_cast<float>(grounded) : 1.0f;
+        audio::setVehicle(ac);
+        m_audio = ac;
     }
 }
 
@@ -237,6 +256,38 @@ void CarController::updateCamera(float dt, const Input& in, Camera& cam, const S
     if (scene.terrainHeight) want.y = std::max(want.y, scene.terrainHeight(want.x, want.z) + 0.6f);
     if (!m_camInit) { m_camPos = want; m_camInit = true; }
     m_camPos += (want - m_camPos) * (1.0f - std::exp(-dt * 6.0f));
+    // Phase 6 hotfix: camera collision. A 0.3 m sphere is swept from a pivot just above the
+    // roof to the spring position; anything in between (garage door and walls, the house,
+    // gates, terrain) stops it short, so the view is never inside or behind geometry. The
+    // pull-in is immediate (no frame inside a wall); m_camPos keeps springing towards the
+    // free position, so when the obstacle is passed the camera eases back out.
+    glm::vec3 pivot = m_state.position + glm::vec3(0.0f, 1.55f, 0.0f);
+    if (m_phys) {
+        float free = m_phys->sweepSphere(pivot, m_camPos, 0.3f);
+        // camera-only volumes (garage bay) the pivot is not inside: segment vs box grown by
+        // the sphere radius (slab test), entry fraction
+        for (const AABB& b : scene.cameraBlockers) {
+            glm::vec3 lo = b.min - glm::vec3(0.3f), hi = b.max + glm::vec3(0.3f);
+            if (glm::all(glm::greaterThanEqual(pivot, lo)) && glm::all(glm::lessThanEqual(pivot, hi))) continue;   // car at / in the door
+            glm::vec3 d = m_camPos - pivot;
+            float t0 = 0.0f, t1 = 1.0f;
+            bool hit = true;
+            for (int k = 0; k < 3 && hit; ++k) {
+                if (std::abs(d[k]) < 1e-6f) { hit = pivot[k] >= lo[k] && pivot[k] <= hi[k]; continue; }
+                float ta = (lo[k] - pivot[k]) / d[k], tb = (hi[k] - pivot[k]) / d[k];
+                t0 = std::max(t0, std::min(ta, tb));
+                t1 = std::min(t1, std::max(ta, tb));
+                hit = t0 <= t1;
+            }
+            if (hit) free = std::min(free, t0);
+        }
+        if (free < 1.0f) {
+            glm::vec3 seg = m_camPos - pivot;
+            float len = glm::length(seg);
+            float keep = std::max(0.0f, free * len - 0.05f);   // 5 cm in front of the hit
+            m_camPos = pivot + seg * (len > 1e-4f ? keep / len : 0.0f);
+        }
+    }
     glm::vec3 target = m_state.position + glm::vec3(0, 1.15f, 0) + dir * 2.0f;
     glm::vec3 look = glm::normalize(target - m_camPos);
     cam.setPose(m_camPos, yawOf(look), pitchOf(look));

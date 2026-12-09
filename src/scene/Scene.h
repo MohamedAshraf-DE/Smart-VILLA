@@ -96,6 +96,9 @@ public:
     std::vector<CameraBookmark> bookmarks;
     EnvironmentSettings environment;
     GrassField grass;
+    // Phase 6 hotfix: volumes the chase camera stays out of while the car is outside them
+    // (the garage bay: through the open door the camera would sit under the header)
+    std::vector<AABB> cameraBlockers;
     AABB shadowBounds;             // fine sun-shadow cascade: house + terrace
     AABB siteBounds;               // coarse cascade: whole site (garden, trees, boundary)
     bool sunOverride = false;      // true: the application sets scene.sun itself

@@ -41,9 +41,11 @@ struct AppOptions {
     int benchmarkView = -1;
     bool benchmarkDrive = false;   // --drive: benchmark while the car laps the loop road (autopilot)
     std::string recordDir;
+    bool edgeTest = false;            // --edgetest (Phase 6 hotfix): drive off / onto the paving edges, log the suspension
     bool garageTest = false;          // --garage: scripted drive in, door cycle, obstruction, reverse out (log + exit, or --record)
     bool noInterp = false;
     std::string engineSweep;           // --engine-sweep OUT.wav: render a scripted rev sweep (audio check) and exit            // --no-interp: no render interpolation of the car (diagnostics)
+    bool entryTest = false;           // --entrytest (Phase 6 hotfix): frames right after getting into the car
     bool keytest = false;             // --keytest: scripted key presses through the GLUT callbacks
     std::vector<std::string> looks;   // --look "ex,ey,ez;tx,ty,tz;fov;phase;name" (repeatable): quick shots
     int quality = -1;                 // --quality low|medium|high|ultra (default High)            // --record DIR: offline walkthrough frames (JPEG, 30 fps)           // --view N: benchmark a fixed viewpoint instead of the tour          // --only <text>: capture just the shots whose name contains it
@@ -105,6 +107,7 @@ private:
     };
     void buildCaptureScript();
     void buildKeyTest();
+    void buildEntryTest();
     void stepCapture();
     void stepBenchmark(double dt);
     void writeBenchmark();
@@ -173,6 +176,9 @@ private:
     void stepAutopilot();
     // --garage: scripted garage test / demo (Phase 6)
     void stepGarage(double dt);
+    void stepEdge(double dt);
+    int m_edgeRun = -1, m_edgeFrame = 0;
+    struct EdgeStats { float minVy = 0, maxAcc = 0, maxPitch = 0, maxRoll = 0, y0 = 0, minY = 1e9f, maxY = -1e9f; int airFrames = 0; } m_edge;
     int m_garagePhase = 0;
     double m_garageClock = 0.0, m_garagePhaseTime = 0.0;
     glm::vec3 m_garageRef{0.0f};
