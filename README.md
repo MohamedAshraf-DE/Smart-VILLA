@@ -1,4 +1,4 @@
-# Smart Villa — Phase 6: Final Polish, Photorealism and Physical Realism (OpenGL 4.5 + FreeGLUT)
+# Smart Villa — Phase 7: Final Immersive Experience (OpenGL 4.5 + FreeGLUT)
 
 A real-time architectural visualisation of a two-storey luxury villa on a coastal estate. It is
 written in C++20 with **OpenGL 4.5 core profile + FreeGLUT**:
@@ -12,7 +12,29 @@ The renderer is the project's own, extended since Phase 2.
 The building, site, boundary, road and coast are generated in code; furniture, vegetation and
 the car are licensed assets (see `docs/ASSETS.md`).
 
-**Phase 6** polishes Phase 5 without redesigning it (details in `docs/PHASE6_REPORT.md`):
+**Phase 7** makes it an experience (details in `docs/PHASE7_REPORT.md`):
+
+* **You wake up in the master bedroom.** The program opens fullscreen at the display's native
+  resolution, with eyes closed, on the bed. The eyes blink open, you sit up, swing your legs
+  out and stand beside the bed (about 7 s; Space, Enter, E, a movement key or a click skips).
+  It always renders at Ultra quality; the quality presets and their key are gone.
+* **The bedside clock radio plays** John Denver's *Take Me Home, Country Roads* from 1:42. It
+  is heard from the nightstand: spatial, quieter and duller outside the room. **E** at the
+  radio (or the Smart Home panel) switches it on and off.
+* **A car stereo.** While driving, **1 2 3 4** play the four songs in the `Music` folder
+  (John Denver from 1:42, ABD from 1:27, the others from the start), cross-faded, and **M**
+  pauses and resumes. A small line above the dashboard shows the song, play / pause state
+  and time. The engine, tyres and wind duck by ~4.5 dB under the music. The music is clear
+  in the driver's seat and muffled from the chase camera.
+  The songs are your own local files. They are decoded at run time by Windows Media
+  Foundation, seeking to the start time without ever modifying the files. `Music/` is
+  git-ignored and never redistributed.
+* **Rain (Q).** Falling streaks blow with the wind and slant with your own motion, with rain
+  sound. Exposed ground, terraces and roofs get wet and glossy, with puddles and ripple rings;
+  the pool and sea ripple. The sky goes overcast and the sun fades. Rain never falls indoors
+  or in the garage, and the weather eases in and out.
+
+**Phase 6** polished Phase 5 without redesigning it (details in `docs/PHASE6_REPORT.md`):
 
 * **The lawn.** Procedural grass blades after GPU Gems ch. 7 (576 blades/m², 1/d² density
   falloff over three LODs, so there is no visible circle). Wind gusts roll across the lawn, the
@@ -48,6 +70,7 @@ Phase 5 added:
 
 | Document | Contents |
 |---|---|
+| `docs/PHASE7_REPORT.md` | Phase 7 report: Ultra-only fullscreen start, wake-up sequence, bedside radio, car stereo and mixing, rain, verification |
 | `docs/PHASE6_REPORT.md` | Phase 6 completion report: lawn, materials, car stability, gearbox and engine audio, garage door, fixes, before/after, performance, limitations |
 | `docs/PHASE5_REPORT.md` | Phase 5 completion report: physics, doors, smart home, car, coast and road, rooftop, performance, requirements map |
 | `docs/PHASE4_REPORT.md` | Phase 4 completion report: assets, car, pool and water, landscaping, TV, interiors, controls verification, performance, deliverables |
@@ -116,38 +139,44 @@ The keys work on any keyboard layout (English, Arabic, ...): they are read by ph
 |---|---|
 | W A S D | walk (Shift = run, Ctrl = slow); you collide with walls, furniture and closed doors (Jolt character); stairs and terrain are followed |
 | mouse drag, arrow keys, or **M** to capture the mouse | look around |
-| **E** or left click | what the prompt shows: open / close a door, slider, drawer, fridge, curtains, the gate; switch lights, TV, oven, hob, tap or shower |
+| at start-up: Space, Enter, E, W A S D, an arrow or a click | skip the wake-up sequence |
+| **E** or left click | what the prompt shows: open / close a door, slider, drawer, fridge, curtains, the gate; switch lights, TV, the bedside radio, oven, hob, tap or shower |
 | **U** | Smart Home panel: every room's lights and devices (↑ ↓ select, Enter or click toggles) |
 | **E** at the car's driver door | get in; **E** again (stopped) gets out |
 | **R** | remote: opens / closes the main gate (or the garage, whichever is nearer) |
 | while driving: W / S, A / D, Space | throttle / brake then reverse, steer, hand brake |
 | while driving: C, L | chase ⇄ driver's-seat camera, headlights |
+| while driving: 1 2 3 4, M | music: play song 1-4 (each from its start time), music on / off (pause keeps the position) |
 | Tab, N | orbit camera; free fly without collision (Space up, C down) |
 | V / B | next of 12 viewpoints / cinematic walkthrough |
-| 1 2 3 4 5 6 | entrance pivot / dining sliders / curtains / garage / balcony slider / bedroom door |
+| 1 2 3 4 5 6 (on foot) | entrance pivot / dining sliders / curtains / garage / balcony slider / bedroom door |
 | K | time of day: afternoon → sunset → blue hour → night (blended transition) |
 | L O P F T | all interior lights / exterior / pool / fireplace / TV |
-| Q | quality preset: Low / Medium / High / Ultra |
+| Q | rain on / off (eases in and out; surfaces dry over about a minute) |
 | F2 | performance overlay (FPS, per-pass GPU times, draw calls, RAM, VRAM) |
 | F3 F4 F5 F6 F7 F8 | shadows / SSAO / image-based light / interior probes / bloom / normal maps |
 | F9 / F10 | tone mapper / MSAA |
 | ` then G or R | developer mode, then debug views / reload shaders |
 | X, + / − | auto exposure on/off, exposure compensation |
-| H or F1 / F11 / F12 / Esc | controls panel / fullscreen / screenshot / quit |
+| H or F1 / F11 / F12 / Esc | controls panel / leave or re-enter fullscreen / screenshot / quit |
 
 ## 4. Automated modes
 
 ```
 SmartVilla.exe --capture [--only TEXT]         # every viewpoint in every day phase + comparisons -> screenshots/phase4/
-SmartVilla.exe --look "ex,ey,ez;tx,ty,tz;fov;day|sunset|bluehour|night;name[;fridgeL,oven,shower,...]"
+SmartVilla.exe --look "ex,ey,ez;tx,ty,tz;fov;day|sunset|bluehour|night;name[;fridgeL,oven,shower,rain,...]"
                                                # one shot from an exact camera (repeatable) -> screenshots/phase4/name.png
+                                               # ('rain' = full rain on soaked surfaces)
+SmartVilla.exe --look "wake;T;;day;name"       # the wake-up camera at T seconds, with the eyelids (no eyelids if name contains 'nolid')
+SmartVilla.exe --music-test out.wav            # the music decks offline (start times, cross-fade, pause, radio) -> WAV + log
+SmartVilla.exe --windowed                      # interactive session in a window instead of fullscreen
 SmartVilla.exe --keytest                       # controls check (doors, panel, get in, gate, drive, brake, get out):
                                                # keys fed through the GLUT keyboard callbacks,
                                                # state logged + frames in screenshots/phase4/keytest/
-SmartVilla.exe --fullscreen --width 1920 --height 1080 --benchmark 80 --label final [--quality high]
+SmartVilla.exe --fullscreen --width 1920 --height 1080 --benchmark 80 --label final
                                                # cinematic walkthrough, V-Sync off; JSON + CSV in benchmark/
 SmartVilla.exe --benchmark 5 --view 0          # same statistics for one fixed viewpoint (profiling)
-SmartVilla.exe --width 1920 --height 1080 --quality high --benchmark 60 --drive --label drive
+SmartVilla.exe --width 1920 --height 1080 --benchmark 60 --drive --label drive
                                                # driving benchmark: the car laps the loop road on autopilot
 SmartVilla.exe --fullscreen --width 1920 --height 1080 --record DIR
                                                # offline walkthrough (house, roof terrace, coast; day to blue hour), 30 fps JPEG frames

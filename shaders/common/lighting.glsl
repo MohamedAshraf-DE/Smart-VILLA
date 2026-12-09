@@ -176,6 +176,15 @@ void sampleSky(vec3 N, vec3 R, float roughness, out vec3 irr, out vec3 pre) {
         irr = mix(irr, irrB, uSkyMix.x);
         pre = mix(pre, preB, uSkyMix.x);
     }
+    // Phase 7: under rain cloud the reflected sky is an even grey (no sun disc, no blue):
+    // the broadest mip of the reflection map gives its mean brightness around R
+    if (uWeather.x > 0.001 && uFeatures2.w < 0.5) {
+        vec3 wide = textureLod(uSkyPreA, R, uSkyA.z).rgb * uSkyA.w;
+        if (uSkyMix.x > 0.001) wide = mix(wide, textureLod(uSkyPreB, R, uSkyB.z).rgb * uSkyB.w, uSkyMix.x);
+        float lw = dot(wide, vec3(0.2126, 0.7152, 0.0722));
+        pre = mix(pre, vec3(lw) * vec3(0.9, 0.93, 0.98), 0.9 * uWeather.x);
+        irr = mix(irr, vec3(dot(irr, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.92, 0.95, 1.0), 0.5 * uWeather.x);
+    }
     irr *= uSkyTint.rgb;
     pre *= uSkyTint.rgb;
 }

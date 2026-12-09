@@ -32,6 +32,9 @@ namespace sv {
 struct AppOptions {
     int width = 1600, height = 900;
     bool fullscreen = false;
+    bool windowed = false;
+    bool rain = false;                // --rain (Phase 7): start in full rain on wet ground
+    std::string musicTest;            // --music-test OUT.wav (Phase 7): music decks offline check            // Phase 7: interactive sessions start fullscreen unless --windowed
     bool vsync = true;
     bool glDebug = false;
     bool capture = false;
@@ -48,7 +51,7 @@ struct AppOptions {
     bool entryTest = false;           // --entrytest (Phase 6 hotfix): frames right after getting into the car
     bool keytest = false;             // --keytest: scripted key presses through the GLUT callbacks
     std::vector<std::string> looks;   // --look "ex,ey,ez;tx,ty,tz;fov;phase;name" (repeatable): quick shots
-    int quality = -1;                 // --quality low|medium|high|ultra (default High)            // --record DIR: offline walkthrough frames (JPEG, 30 fps)           // --view N: benchmark a fixed viewpoint instead of the tour          // --only <text>: capture just the shots whose name contains it
+               // --record DIR: offline walkthrough frames (JPEG, 30 fps)           // --view N: benchmark a fixed viewpoint instead of the tour          // --only <text>: capture just the shots whose name contains it
 };
 
 class Application {
@@ -98,6 +101,16 @@ private:
     void releaseAllInput();        // focus lost: nothing may stay held
     void stepRecording();
     void shutdown();
+    // Phase 7: wake-up sequence in the master bedroom, the radio and the car stereo
+    void startWake();
+    void updateWake(float dt);
+    void endWake();
+    static void wakePose(float t, glm::vec3& pos, float& yaw, float& pitch);
+    static float wakeLids(float t);
+    void drawWake(TextOverlay& o, float W, float H);
+    void updateMusic();
+    void carMusicKey(int track);
+    bool interactiveSession() const;
 
     // capture / benchmark
     struct Shot {
@@ -133,6 +146,16 @@ private:
     CarController m_car;
     bool m_driving = false;
     bool m_audio = false;
+    float m_wakeT = -1.0f;          // Phase 7: seconds into the wake-up (-1 = not running)
+    bool m_wakeSkip = false;        // skipping: the rest of the sequence plays 8x faster
+    bool m_wakeHold = false;        // capture: hold the pose at m_wakeT
+    bool m_carMusicResume = false;  // the stereo was playing when the driver got out
+    // Phase 7: rain (Q): falling rain eases in / out over ~6 s; the ground wets over ~25 s
+    // and dries over ~60 s after it stops
+    float m_rainTarget = 0.0f, m_rain = 0.0f, m_wet = 0.0f;
+    glm::vec3 m_prevEye{0.0f}, m_eyeVel{0.0f};
+    bool m_havePrevEye = false;
+    void updateWeather(float dt);
     bool m_showPanel = false;
     int m_panelSel = 0;
     struct PanelHit { float y0, y1, x0, x1; int item; };

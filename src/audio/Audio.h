@@ -8,6 +8,8 @@
 // a few harmonics with load-dependent brightness and combustion noise) and running water
 // (shower / taps: filtered noise). Automated runs (capture, benchmark, record) never
 // initialise it, so play() is then a no-op.
+#include <string>
+
 namespace sv::audio {
 
 struct EngineControl;
@@ -27,5 +29,23 @@ void setEngine(bool on, float rpm, float load, float speed = 0.0f);
 void setVehicle(const EngineControl& c);
 // 0 = silent .. 1 = shower close by
 void setWater(float gain);
+
+// Phase 7: music from the user's local Music folder (decoded at run time, never copied).
+// Keys 1-4 in the car = tracks 0-3; every (re)start seeks to the track's start time.
+int musicTrackCount();
+std::string musicTrackTitle(int track);
+void radioSet(bool on);                                  // the bedroom radio (John Denver from 1:42); off = pause
+bool radioOn();
+void radioPlace(float gain, float pan, float muffle);    // per frame: distance gain, pan -1..1, occlusion 0..1
+void carMusicSelect(int track);                          // cross-fades to the track at its start time
+void carMusicToggle();                                   // play / pause (position kept)
+void carMusicPause(bool paused);
+bool carMusicPlaying();
+int carMusicTrack();
+double carMusicPosition();
+void carMusicListener(float present, float cabin);       // in the car 0..1, driver's seat view 0..1
+// Phase 7: rain sound: intensity 0..1, indoor 0..1 (under a roof: muffled), inCar 0..1 (roof patter)
+void setRain(float intensity, float indoor, float inCar);
+void update();                                           // per frame (track ends)
 
 } // namespace sv::audio

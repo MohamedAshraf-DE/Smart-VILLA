@@ -572,6 +572,7 @@ bool VillaScene::build(Scene& scene, Animator& animator, TextureCache& textures)
     groupPool = scene.addGroup("Pool lights", false);
     groupFireplace = scene.addGroup("Fireplace", true);
     groupTV = scene.addGroup("TV", false);
+    groupRadio = scene.addGroup("Radio", false);
     groupRoof = scene.addGroup("Rooftop lights", false);
     groupStreet = scene.addGroup("Street lights", false);
     groupCar = scene.addGroup("Car lights", false);

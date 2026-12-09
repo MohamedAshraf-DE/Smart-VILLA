@@ -1,5 +1,6 @@
 #include "audio/Audio.h"
 #include "audio/EngineSound.h"
+#include "audio/Music.h"
 
 #include "core/Log.h"
 #include "core/Paths.h"
@@ -38,6 +39,12 @@ struct State {
     EngineSound sampled;   // Phase 6: the granular recorded V8 (falls back to the synthesis below)
     EngineControl vehicle; // Phase 6 hotfix: telemetry for it (under lock)
     float engineGain = 0.0f, waterGain = 0.0f, phase = 0.0f, lp = 0.0f, wl1 = 0.0f, wl2 = 0.0f;
+    float duck = 1.0f;   // Phase 7: vehicle sounds under the car music
+    // Phase 7: rain (procedural): controls, smoothed values, filters, drop voices
+    std::atomic<float> rain{0.0f}, rainIndoor{0.0f}, rainCar{0.0f};
+    float rI = 0.0f, rIn = 0.0f, rC = 0.0f;
+    float rHp[2] = {0, 0}, rLp[2] = {0, 0}, rRum = 0.0f, rMf[2] = {0, 0};
+    struct Drop { float amp = 0, phase = 0, freq = 0, decay = 0, pan = 0.5f; } drops[24];
     std::mt19937 rng{7};
 };
 State* g = nullptr;
@@ -144,11 +151,74 @@ void mix(short* out) {
     const float rpm = g->rpm.load(), load = g->load.load(), target = g->engineTarget.load(), wt = g->water.load();
     const float fire = rpm / 60.0f * 4.0f;
     const bool sampled = g->sampled.loaded();
+    std::array<float, kFrames * 2> veh{};   // Phase 7: the vehicle bus, ducked under the car music
     if (sampled) {
         EngineControl c;
         { std::lock_guard<std::mutex> l(g->lock); c = g->vehicle; }
         c.on = target > 0.5f; c.rpm = rpm; c.throttle = load; c.speed = g->speed.load();
-        g->sampled.render(acc.data(), kFrames, c);
+        g->sampled.render(veh.data(), kFrames, c);
+    }
+    // Phase 7: music has priority: engine, tyres and wind go ~4.5 dB under it (acceleration
+    // and shifts stay audible), and come back smoothly over ~1 s when it stops
+    const float musicLevel = music::mix(acc.data(), kFrames);
+    const float duckTarget = 1.0f - 0.40f * std::clamp(musicLevel, 0.0f, 1.0f);
+    for (int i = 0; i < kFrames; ++i) {
+        g->duck += (duckTarget - g->duck) * 0.00006f;
+        acc[2 * i] += veh[2 * i] * g->duck;
+        acc[2 * i + 1] += veh[2 * i + 1] * g->duck;
+    }
+    // Phase 7: rain. A broadband sheet (band-passed noise, decorrelated left / right), a
+    // low rumble, and individual drop impacts (short decaying resonances 1.5-6 kHz at
+    // ~350/s in heavy rain). Under a roof it is muffled (low-pass towards 650 Hz, -9 dB);
+    // in the car the roof patter is closer and duller.
+    {
+        const float tI = g->rain.load(), tIn = g->rainIndoor.load(), tC = g->rainCar.load();
+        std::uniform_real_distribution<float> U(0.0f, 1.0f);
+        const float aHp = 1.0f - std::exp(-2 * kPi * 500.0f / kRate), aLp = 1.0f - std::exp(-2 * kPi * 7000.0f / kRate);
+        const float aRum = 1.0f - std::exp(-2 * kPi * 160.0f / kRate);
+        for (int i = 0; i < kFrames; ++i) {
+            g->rI += (tI - g->rI) * 0.00003f;
+            g->rIn += (tIn - g->rIn) * 0.0002f;
+            g->rC += (tC - g->rC) * 0.0002f;
+            if (g->rI < 1e-4f) continue;
+            float y[2];
+            for (int c = 0; c < 2; ++c) {
+                float n = noise(g->rng);
+                g->rLp[c] += aLp * (n - g->rLp[c]);
+                g->rHp[c] += aHp * (g->rLp[c] - g->rHp[c]);
+                y[c] = (g->rLp[c] - g->rHp[c]) * 0.11f;
+            }
+            g->rRum += aRum * (noise(g->rng) - g->rRum);
+            float rum = g->rRum * 0.35f;
+            // drops
+            float rate = (120.0f + 230.0f * g->rI) * (1.0f + 0.8f * g->rC);
+            if (U(g->rng) < rate / kRate)
+                for (auto& d : g->drops)
+                    if (d.amp < 1e-4f) {
+                        d.amp = 0.03f + 0.09f * U(g->rng) * U(g->rng);
+                        d.freq = (1500.0f + 4500.0f * U(g->rng)) * (1.0f - 0.5f * g->rC);
+                        d.decay = std::exp(-1.0f / ((0.002f + 0.004f * U(g->rng)) * kRate));
+                        d.phase = 0.0f;
+                        d.pan = U(g->rng);
+                        break;
+                    }
+            for (auto& d : g->drops) {
+                if (d.amp < 1e-4f) continue;
+                d.phase += d.freq / kRate;
+                float v = std::sin(2 * kPi * d.phase) * d.amp;
+                d.amp *= d.decay;
+                y[0] += v * (1.0f - d.pan);
+                y[1] += v * d.pan;
+            }
+            float muffle = std::max(g->rIn, 0.75f * g->rC);
+            float cut = 9000.0f * std::pow(650.0f / 9000.0f, muffle);
+            float am = 1.0f - std::exp(-2 * kPi * cut / kRate);
+            float gain = g->rI * (1.0f - 0.65f * g->rIn) * (0.75f + 0.25f * g->duck);
+            for (int c = 0; c < 2; ++c) {
+                g->rMf[c] += am * (y[c] + rum - g->rMf[c]);
+                acc[2 * i + c] += g->rMf[c] * gain;
+            }
+        }
     }
     for (int i = 0; i < kFrames; ++i) {
         g->engineGain += ((sampled ? 0.0f : target) - g->engineGain) * 0.0004f;
@@ -201,6 +271,7 @@ bool init() {
     if (g) return true;
     g = new State();
     g->sampled.load(paths::asset("audio"));
+    music::init(paths::root() + "Music");   // Phase 7: the user's local tracks (optional)
     WAVEFORMATEX fmt{};
     fmt.wFormatTag = WAVE_FORMAT_PCM;
     fmt.nChannels = 2;
@@ -211,6 +282,7 @@ bool init() {
     g->event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     if (waveOutOpen(&g->dev, WAVE_MAPPER, &fmt, reinterpret_cast<DWORD_PTR>(g->event), 0, CALLBACK_EVENT) != MMSYSERR_NOERROR) {
         LOG_WARN("audio: no output device, running silent");
+        music::shutdown();
         CloseHandle(g->event);
         delete g;
         g = nullptr;
@@ -233,6 +305,7 @@ bool init() {
 
 void shutdown() {
     if (!g) return;
+    music::shutdown();
     g->running = false;
     SetEvent(g->event);
     if (g->thread.joinable()) g->thread.join();
@@ -271,5 +344,25 @@ void setVehicle(const EngineControl& c) {
 void setWater(float gain) {
     if (g) g->water = std::clamp(gain, 0.0f, 1.0f);
 }
+
+int musicTrackCount() { return music::trackCount(); }
+std::string musicTrackTitle(int t) { return music::title(t); }
+void radioSet(bool on) { music::radioSet(on); }
+bool radioOn() { return music::radioOn(); }
+void radioPlace(float gain, float pan, float muffle) { music::radioPlace(gain, pan, muffle); }
+void carMusicSelect(int t) { music::carSelect(t); }
+void carMusicToggle() { music::carToggle(); }
+void carMusicPause(bool p) { music::carPause(p); }
+bool carMusicPlaying() { return music::carPlaying(); }
+int carMusicTrack() { return music::carTrack(); }
+double carMusicPosition() { return music::carPosition(); }
+void carMusicListener(float present, float cabin) { music::carListener(present, cabin); }
+void setRain(float intensity, float indoor, float inCar) {
+    if (!g) return;
+    g->rain = std::clamp(intensity, 0.0f, 1.0f);
+    g->rainIndoor = std::clamp(indoor, 0.0f, 1.0f);
+    g->rainCar = std::clamp(inCar, 0.0f, 1.0f);
+}
+void update() { music::update(); }
 
 } // namespace sv::audio

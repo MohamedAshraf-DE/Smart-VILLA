@@ -118,6 +118,7 @@ bool CarController::bind(Scene& scene, SceneNode* car, PhysicsWorld& physics, in
 
 glm::vec3 CarController::position() const { return m_state.position; }
 glm::vec3 CarController::forward() const { return m_state.rotation * glm::vec3(0, 0, 1); }
+glm::mat4 CarController::bodyMatrix() const { return poseMatrix(m_state.position, m_state.rotation); }
 glm::vec3 CarController::exitPoint() const { return m_state.position + m_state.rotation * glm::vec3(1.75f, 0.0f, 0.15f); }
 
 float CarController::doorDistance(const glm::vec3& p) const {

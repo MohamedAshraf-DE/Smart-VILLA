@@ -44,6 +44,7 @@ public:
 
     glm::vec3 position() const;
     glm::vec3 forward() const;          // world nose direction
+    glm::mat4 bodyMatrix() const;       // Phase 7: body frame (x left, y up from the road, z forward)
     float speedKmh() const { return m_state.speed * 3.6f; }
     int gear() const { return m_state.gear; }
     float rpm() const { return m_state.rpm; }

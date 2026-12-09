@@ -17,6 +17,7 @@ uniform vec4  uGrade;             // x contrast, y saturation
 uniform int   uOperator;          // 0 none (clamp), 1 Reinhard, 2 ACES (Hill fit), 3 AgX
 uniform int   uRawDebug;          // 1: debug view, skip exposure / tone curve
 uniform float uVignette;
+uniform vec3  uWake;              // Phase 7 wake-up: x eyelid closure 0..1, y dim 0..1, z blur radius (px)
 in vec2 vUV;
 layout(location = 0) out vec4 outColor;
 
@@ -61,6 +62,15 @@ float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.545
 void main() {
     vec3 c = texture(uHDR, vUV).rgb;
     if (uRawDebug == 1) { outColor = vec4(linearToSRGB(c), 1.0); return; }
+    if (uWake.z > 0.5) {   // waking eyes do not focus yet: a 16-tap golden-angle disc blur
+        vec2 px = 1.0 / vec2(textureSize(uHDR, 0));
+        vec3 acc = c;
+        for (int i = 1; i < 16; ++i) {
+            float r = sqrt(float(i) / 15.0) * uWake.z, a = float(i) * 2.39996;
+            acc += texture(uHDR, vUV + vec2(cos(a), sin(a)) * r * px).rgb;
+        }
+        c = acc / 16.0;
+    }
     c = mix(c, texture(uBloom, vUV).rgb, uBloomStrength);
 
     float exposure = uAutoExposure == 1 ? autoExposure : uManualExposure;
@@ -80,6 +90,17 @@ void main() {
 
     vec2 d = vUV - 0.5;
     c *= mix(1.0, smoothstep(0.85, 0.2, length(d)), uVignette);
+    if (uWake.x > 0.001 || uWake.y > 0.001) {
+        // the open eye is an ellipse, wide (0.85 x the width) and (1 - closure) x 0.75 x the
+        // height tall; its edge fades over the outer 16 % of the radius (soft lids, lashes).
+        // Closed lids are not black in a bright room: a dim, even, warm glow comes through them.
+        vec2 sz = vec2(textureSize(uHDR, 0));
+        vec2 q = (vUV - 0.5) * sz / vec2(0.85 * sz.x, max((1.0 - uWake.x) * 0.75 * sz.y, 1e-3));
+        float open = 1.0 - smoothstep(0.84, 1.0, length(q));
+        if (uWake.x > 0.995) open = 0.0;
+        vec3 lid = vec3(0.010, 0.0035, 0.0025);   // after exposure: the room's light, diffused through skin
+        c = mix(lid, c, open) * (1.0 - uWake.y);
+    }
 
     vec3 s = linearToSRGB(c);
     s += (hash(gl_FragCoord.xy) + hash(gl_FragCoord.xy + 17.0) - 1.0) / 255.0;   // triangular dither

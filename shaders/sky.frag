@@ -52,10 +52,12 @@ float fbm(vec2 p, int octaves) {
 }
 // coverage 0..1 at a point of the deck (uv in units of ~2.5 km)
 float cloudDensity(vec2 uv, int octaves) {
+    // Phase 7: rain lowers the threshold until the deck closes into overcast
     vec2 warp = vec2(fbm(uv * 0.6 + vec2(3.1, 7.7), 3), fbm(uv * 0.6 + vec2(8.3, 1.9), 3));
     float n = fbm(uv * 1.6 + 0.45 * warp, octaves);            // ~1.5 km cells: fair-weather cumulus
     float regional = vnoise(uv * 0.15 + 11.0);                 // clear and cloudier regions
     float cover = mix(0.66, 0.55, regional);                    // threshold: higher = less cloud
+    cover = mix(cover, 0.22, uWeather.x);
     float x = smoothstep(cover, cover + 0.10, n);
     return x * (0.75 + 0.25 * smoothstep(cover + 0.1, cover + 0.3, n));   // denser cores
 }
@@ -63,6 +65,11 @@ float cloudDensity(vec2 uv, int octaves) {
 void main() {
     vec3 d = normalize(vDir);
     vec3 c = skyRadiance(d);
+    float rainSky = uFeatures2.w < 0.5 ? uWeather.x : 0.0;
+    if (rainSky > 0.0) {   // Phase 7: the clear sky between the clouds turns grey too
+        float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        c = mix(c, vec3(l) * vec3(0.92, 0.95, 1.0) * 0.7, 0.75 * rainSky);
+    }
 
     if (uFeatures2.w < 0.5 && d.y > 0.015) {   // the cloud deck (never in probe captures)
         const float H = 1800.0;
@@ -90,10 +97,26 @@ void main() {
             vec3 skyAvg = 0.5 * (zen + c);
             vec3 ambient = mix(vec3(dot(skyAvg, vec3(0.2126, 0.7152, 0.0722))), skyAvg, 0.35);   // grey-blue cloud base
             vec3 col = ambient * (1.15 - 0.3 * dens) + sunLight * sunUp * (1.5 * lit + 1.6 * fwd * (1.0 - 0.7 * dens));
+            // rain clouds: thick, dark grey bases, no silver lining
+            col = mix(col, vec3(dot(ambient, vec3(0.2126, 0.7152, 0.0722))) * vec3(0.9, 0.93, 0.97) * 0.62, 0.85 * rainSky);
             // aerial perspective: distant cloud fades into the horizon sky; thin at grazing angles
             float fade = smoothstep(0.015, 0.12, d.y) * exp(-t / 60000.0);
-            c = mix(c, col, dens * fade * mix(0.6, 0.95, sunUp));   // thinner at night: stars between and through
+            c = mix(c, col, dens * fade * mix(mix(0.6, 0.95, sunUp), 1.0, rainSky));   // thinner at night: stars between and through
         }
+    }
+
+    if (rainSky > 0.0) {
+        // Phase 7: overcast. Rain cloud covers the whole sky down to the horizon: an even grey
+        // of the sky's own mean brightness, a little brighter towards the hidden sun; the HDRI
+        // (and its sun disc) only shows through at the edges of a passing shower.
+        vec3 s = normalize(uSunDir.xyz);
+        vec3 zen = skyRadiance(vec3(0.0, 1.0, 0.0));
+        vec3 hor = skyRadiance(normalize(vec3(s.x, 0.05, s.z) * vec3(-1.0, 1.0, -1.0)));
+        float l = 0.5 * (dot(zen, vec3(0.2126, 0.7152, 0.0722)) + dot(hor, vec3(0.2126, 0.7152, 0.0722)));
+        vec3 overcast = vec3(l) * vec3(0.9, 0.93, 0.98) * 0.85 * (1.0 + 0.6 * pow(max(dot(d, s), 0.0), 4.0));
+        overcast *= mix(0.75, 1.0, smoothstep(-0.2, 0.3, d.y));   // darker low cloud base towards the horizon
+        c = min(c, overcast * 4.0);
+        c = mix(c, overcast, 0.9 * rainSky);
     }
 
     if (uFeatures2.z > 0.0 && d.y < 0.08)   // haze towards the horizon

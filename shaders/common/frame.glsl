@@ -25,6 +25,12 @@ layout(std140, binding = 0) uniform FrameData {
     vec4 uFogColor;        // rgb fog colour, w fog start distance (m)
     vec4 uCluster;         // xy tiles, z slices, w log-depth scale
     vec4 uCluster2;        // x log-depth bias, y near, z far, w tile size (px)
+    // Phase 7: rain
+    mat4 uRainViewProj;    // top-down orthographic view of the static scene (rain cover map)
+    vec4 uWeather;         // x rain 0..1, y surface wetness 0..1, z cover map valid, w time (s)
+    vec4 uWeather2;        // xyz camera velocity (m/s), w cover map depth range (m)
+    mat4 uCarFrame;        // world -> car body frame (x left, y up, z forward; origin at the road)
+    vec4 uCarInfo;         // x 1 = the car is in the scene
 };
 
 // Interior light probes (one per room). Box-shaped influence volumes.
