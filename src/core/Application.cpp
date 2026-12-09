@@ -191,7 +191,22 @@ int Application::run(int argc, char** argv) {
     // Automated runs (capture, tests, benchmark, recording) keep their fixed window size.
     const bool automated = m_opt.capture || m_opt.benchmarkSeconds > 0.0 || !m_opt.recordDir.empty() || m_opt.garageTest ||
                            m_opt.edgeTest || !m_opt.looks.empty() || m_opt.keytest || m_opt.entryTest;
-    if (m_opt.fullscreen || (!automated && !m_opt.windowed)) glutFullScreen();
+    // FreeGLUT applies glutFullScreen() lazily (on the next event pump), so the window is
+    // still at its windowed size right after the call: the renderer and UI used to be built
+    // at 1600x900 and the resize to full screen was lost (no reshape callback yet), leaving a
+    // 1600x900 image in the corner of the screen. Now the callbacks exist first and events
+    // are pumped until the window really covers the screen, before anything is sized.
+    glutDisplayFunc([] {});
+    glutReshapeFunc(sReshape);
+    if (m_opt.fullscreen || (!automated && !m_opt.windowed)) {
+        glutFullScreen();
+        for (int i = 0; i < 100; ++i) {
+            glutMainLoopEvent();
+            if (glutGet(GLUT_WINDOW_WIDTH) == sw && glutGet(GLUT_WINDOW_HEIGHT) == sh) break;
+            Sleep(10);
+        }
+        LOG_INFO("fullscreen: window %dx%d, screen %dx%d", glutGet(GLUT_WINDOW_WIDTH), glutGet(GLUT_WINDOW_HEIGHT), sw, sh);
+    }
 
     if (!initGL()) return 1;
     Win32Keyboard::install();
@@ -915,6 +930,14 @@ void Application::update(float dt) {
 
 void Application::frame() {
     if (!m_running) return;
+    {   // the image always matches the window (fullscreen toggles, missed resize events)
+        int w = glutGet(GLUT_WINDOW_WIDTH), h = glutGet(GLUT_WINDOW_HEIGHT);
+        if (w > 0 && h > 0 && (w != m_renderer->width() || h != m_renderer->height())) {
+            m_winW = w;
+            m_winH = h;
+            m_renderer->resize(w, h);
+        }
+    }
     double dt = m_clock.tick();
     dt = std::min(dt, 0.1);   // avoid huge steps after a stall (window drag, breakpoint)
     if (m_opt.capture || m_opt.benchmarkSeconds > 0.0) dt = m_opt.capture ? 1.0 / 60.0 : dt;
