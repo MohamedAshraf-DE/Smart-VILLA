@@ -49,6 +49,7 @@ public:
     // Light groups. Phase 5: the interior is split into independent room circuits
     // (interiorGroups; groupInterior is the entrance hall circuit, the first of them).
     int groupInterior = -1, groupExterior = -1, groupPool = -1, groupFireplace = -1, groupTV = -1;
+    int groupRadio = -1;   // Phase 7: the bedroom clock radio (its "on" lamp)
     int groupRoof = -1, groupStreet = -1, groupCar = -1, groupFridge = -1, groupOven = -1, groupHob = -1;
     std::vector<int> interiorGroups;
     SceneNode* carNode = nullptr;   // the drivable car (CarController binds to it)

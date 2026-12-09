@@ -13,6 +13,7 @@
 #include "common/material.glsl"
 #include "common/lighting.glsl"
 #include "common/grass.glsl"
+#include "common/weather.glsl"
 uniform vec4 uFade;   // z: ground-normal bend of lawn grass (see pbr.vert)
 
 in VS_OUT {
@@ -196,6 +197,10 @@ void main() {
         float lostSlope;
         vec3 N = sea ? seaNormal(P.xz, uCamPos.w, length(fwidth(P.xz)), lostSlope)
                      : waterNormal(P.xz, uCamPos.w, length(fwidth(P.xz)), lostSlope);
+        if (uWeather.x > 0.001) {   // Phase 7: rain rings on the pool and the sea
+            vec2 rg = rainRipples(P.xz, uCamPos.w, length(fwidth(P.xz))) * uWeather.x * rainExposure(P);
+            N = normalize(N + vec3(-rg.x, 0.0, -rg.y) * 0.22);
+        }
         if (dot(N, V) < 0.05) N = normalize(N + V * (0.05 - dot(N, V)));
         float NdotV = max(dot(N, V), 1e-3);
         float Fw = F_Schlick(NdotV, vec3(0.02)).r;   // water IOR 1.33 -> F0 = 0.02
@@ -309,6 +314,37 @@ void main() {
         vec3 nts = vec3(nxy, sqrt(max(1.0 - dot(nxy, nxy), 0.0)));
         N = normalize(T * nts.x + B * nts.y + Ng * nts.z);
     }
+    bool foliage = uChannels.w == SHADING_FOLIAGE;
+    // ---- Phase 7: wet surfaces ------------------------------------------------------
+    // Only where the rain reaches (cover map): ground, terraces, roofs, walls (less), and
+    // not indoors. Water fills the pores of rough, porous materials, so they darken
+    // (Lagarde 2013: up to ~45 % for porous, little for smooth or metallic ones), and a thin
+    // film makes every wet surface glossier (roughness towards ~0.05 on flat ground, so
+    // screen-space reflections appear). On flat open ground puddles form (noise mask:
+    // darker, mirror-smooth, the bump of the surface drowned) with rain rings in them.
+    if (uWeather.y > 0.001) {
+        float expo = inCarCabin(P) ? 0.0 : rainExposure(P);
+        float up = smoothstep(0.2, 0.9, Ng.y);
+        float w = uWeather.y * expo * mix(0.35, 1.0, up);
+        if (w > 0.001) {
+            float porous = mix(0.25, 1.0, smoothstep(0.2, 0.7, roughness)) * (1.0 - metallic);
+            // grass, leaves and the lawn hold drops, not a film: darker, only a little glossier
+            bool vegetation = foliage || uFade.w > 0.0 || uChannels.w == SHADING_TERRAIN;
+            albedo *= 1.0 - (vegetation ? 0.25 : 0.45) * w * porous;
+            roughness = vegetation ? mix(roughness, roughness * 0.75, w)
+                                   : mix(roughness, roughness * 0.25 + 0.05, w * 0.85);
+            float flat_ = vegetation ? 0.0 : smoothstep(0.95, 0.995, Ng.y);
+            float pn = valueNoise(P.xz * 0.28) * 0.7 + valueNoise(P.xz * 1.3 + 5.0) * 0.3;
+            float pud = smoothstep(0.56, 0.7, pn) * flat_ * smoothstep(0.3, 0.9, uWeather.y) * expo;
+            albedo *= 1.0 - 0.25 * pud;
+            roughness = mix(roughness, 0.03, pud);
+            N = normalize(mix(N, Ng, pud));
+            if (uWeather.x > 0.001 && up > 0.5 && !vegetation) {
+                vec2 rg = rainRipples(P.xz, uCamPos.w, length(fwidth(P.xz))) * uWeather.x * expo * (0.35 + 0.65 * pud);
+                N = normalize(N + vec3(-rg.x, 0.0, -rg.y) * 0.18);
+            }
+        }
+    }
     float NdotV = max(dot(N, V), 1e-4);
 
     // Geometric specular anti-aliasing (Kaplanyan 2016): widen the lobe where the normal
@@ -325,7 +361,6 @@ void main() {
     ex.clearcoatA = max(uClearcoat.y * uClearcoat.y, 0.002);
     ex.sheenColor = uSheen.rgb;
     ex.sheenRoughness = uSheen.w;
-    bool foliage = uChannels.w == SHADING_FOLIAGE;
 
     // ---- direct light ------------------------------------------------------------
     vec3 direct = vec3(0.0);

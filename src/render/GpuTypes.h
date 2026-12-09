@@ -17,6 +17,10 @@ struct FrameData {                         // uniform block, binding 0
     glm::mat4 view, proj, viewProj, invView, invProj, prevViewProj;
     glm::vec4 camPos, screen, features, features2, features3;
     glm::vec4 skyA, skyB, skyMix, skyTint, fogColor, cluster, cluster2;
+    glm::mat4 rainViewProj;                // Phase 7: rain cover map
+    glm::vec4 weather, weather2;
+    glm::mat4 carFrame;
+    glm::vec4 carInfo;
 };
 
 struct LightData {                         // uniform block, binding 1
@@ -43,7 +47,7 @@ struct Exposure {                          // storage buffer, binding 8 (written
     float adaptedLog2, targetLog2, exposure, measuredLog2;
 };
 
-static_assert(sizeof(FrameData) == 6 * 64 + 12 * 16, "FrameData layout");
+static_assert(sizeof(FrameData) == 8 * 64 + 15 * 16, "FrameData layout");
 static_assert(sizeof(LightData) == 2 * 16 + 2 * 64 + 2 * 16 + 16 + 16, "LightData layout");
 static_assert(sizeof(Light) == 64, "Light layout");
 

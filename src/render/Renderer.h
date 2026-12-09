@@ -40,8 +40,6 @@ const char* debugViewName(DebugView v);
 enum class ToneMapper { None = 0, Reinhard = 1, ACES = 2, AgX = 3 };
 const char* toneMapperName(ToneMapper t);
 
-enum class QualityPreset { Low = 0, Medium = 1, High = 2, Ultra = 3 };
-const char* qualityName(QualityPreset q);
 
 struct RenderSettings {
     bool shadows = true;
@@ -69,14 +67,16 @@ struct RenderSettings {
     // Auto exposure: adaptation speed (1/s) and maximum rate (EV per second)
     float adaptSpeedUp = 1.6f, adaptSpeedDown = 1.1f, adaptMaxRate = 2.5f;
     float meterLowPercent = 0.40f, meterHighPercent = 0.95f;   // histogram range used for the mean
-    int   probeFacesPerFrame = 3;      // incremental probe update budget
+    // Phase 7: Ultra is the only quality (the Phase 6 Ultra preset: SSR, contact and spot
+    // shadows, SSAO, MSAA 4x, 6 probe faces per frame, LOD distances x 1.5)
+    int   probeFacesPerFrame = 6;      // incremental probe update budget
     float probeBlend = 0.5f;           // weight of a new probe capture (temporal smoothing)
-    float lodBias = 1.0f;              // multiplies LOD switch distances
+    float lodBias = 1.5f;              // multiplies LOD switch distances
     DebugView debugView = DebugView::None;
     int msaaSamples = 4;
-    QualityPreset quality = QualityPreset::High;
+    // Phase 7: per-frame effects (not quality settings)
+    float wakeLids = 0.0f, wakeDim = 0.0f, wakeBlur = 0.0f;   // eyelid closure 0..1, dim 0..1, blur radius (px)
 };
-void applyQualityPreset(RenderSettings& s, QualityPreset q);
 
 struct RenderStats {
     int drawCalls = 0;           // instanced draw calls issued this frame
@@ -116,6 +116,17 @@ public:
     void requestFullProbeCapture() { m_probesNeedFull = true; }
 
     RenderSettings settings;
+    // Phase 7: rain. Set by the app each frame; all zero = the clear-weather image, unchanged.
+    struct Weather {
+        float rain = 0.0f;               // falling rain 0..1 (drops, sky, light, fog)
+        float wetness = 0.0f;            // surface water 0..1 (lags the rain: wets and dries)
+        glm::vec3 cameraVelocity{0.0f};  // m/s: streaks are drawn relative to the camera
+        glm::mat4 carInv{1.0f};          // world -> car body frame: no drops in the car, a dry cabin
+        bool car = false;
+    } weather;
+    // height of the highest static surface above (x, z) from the rain cover map (-1e9 if none
+    // or the map is not built yet): the app's indoor / outdoor test for the rain sound
+    float rainCoverHeight(float x, float z) const;
     const RenderStats& stats() const { return m_stats; }
     GpuProfiler& gpuProfiler() { return m_gpu; }
     TextureCache& textures() { return m_textures; }
@@ -191,6 +202,16 @@ private:
 
     Shader m_pbr, m_prepass, m_shadowShader, m_sky, m_ssao, m_ssaoBlur, m_bloomDown, m_bloomUp, m_tonemap;
     Shader m_clusterCull, m_histogram, m_exposure;
+    // Phase 7: rain cover map (built once, the first time it rains) and the drops
+    Shader m_rain;
+    GLuint m_rainMap = 0, m_rainFBO = 0;
+    glm::mat4 m_rainVP{1.0f};
+    float m_rainTop = 0.0f, m_rainRange = 1.0f;
+    bool m_rainMapReady = false;
+    std::vector<float> m_rainDepth;     // CPU copy for rainCoverHeight()
+    static constexpr int kRainMapSize = 2048;
+    void buildRainMap(const Scene& scene);
+    void renderRain();
 
     GLuint m_frameUBO = 0, m_lightUBO = 0, m_probeUBO = 0, m_emptyVAO = 0;
     GLuint m_instanceSSBO = 0, m_lightSSBO = 0, m_spotMatrixSSBO = 0, m_clusterCountSSBO = 0, m_clusterLightSSBO = 0;

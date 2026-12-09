@@ -1,10 +1,16 @@
 // Smart Villa - Phase 4: photorealistic polish of the luxury villa (OpenGL 4.5 core + FreeGLUT).
 // Entry point: parses the command line, prepares logging/paths and runs the Application.
 #include "audio/EngineSound.h"
+#include "audio/Music.h"
 #include "core/Application.h"
 #include "core/Log.h"
 #include "core/Paths.h"
 
+#include <windows.h>
+
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -28,6 +34,8 @@ int main(int argc, char** argv) {
         if (a == "--width") opt.width = std::atoi(next("1600"));
         else if (a == "--height") opt.height = std::atoi(next("900"));
         else if (a == "--fullscreen") opt.fullscreen = true;
+        else if (a == "--windowed") opt.windowed = true;
+        else if (a == "--rain") opt.rain = true;
         else if (a == "--vsync") opt.vsync = true;
         else if (a == "--novsync") opt.vsync = false;
         else if (a == "--gldebug") opt.glDebug = true;
@@ -44,14 +52,11 @@ int main(int argc, char** argv) {
         else if (a == "--keytest") { opt.keytest = true; opt.capture = true; }
         else if (a == "--entrytest") { opt.entryTest = true; opt.capture = true; }
         else if (a == "--look") { opt.looks.push_back(next("")); opt.capture = true; }
-        else if (a == "--quality") {
-            std::string q = next("high");
-            opt.quality = q == "low" ? 0 : q == "medium" ? 1 : q == "ultra" ? 3 : 2;
-        }
         else if (a == "--engine-sweep") opt.engineSweep = next("engine_sweep.wav");
+        else if (a == "--music-test") opt.musicTest = next("music_test.wav");
         else if (a == "--help" || a == "-h") {
             std::printf("SmartVilla [--width W --height H] [--fullscreen] [--novsync] [--gldebug]\n"
-                        "           [--capture [--only TEXT]] [--benchmark SECONDS --label NAME [--view N]] [--record DIR [--drive|--garage]] [--garage [--no-interp]] [--keytest] [--look SPEC] [--quality low|medium|high|ultra]\n");
+                        "           [--capture [--only TEXT]] [--benchmark SECONDS --label NAME [--view N]] [--record DIR [--drive|--garage]] [--garage [--no-interp]] [--keytest] [--look SPEC] [--windowed] [--rain]\n");
             return 0;
         }
     }
@@ -60,7 +65,45 @@ int main(int argc, char** argv) {
         return 1;
     }
     sv::logInit(sv::paths::output("logs") + "smartvilla.log");
-    LOG_INFO("Smart Villa Phase 6 | root %s", sv::paths::root().c_str());
+    LOG_INFO("Smart Villa Phase 7 | root %s", sv::paths::root().c_str());
+    if (!opt.musicTest.empty()) {   // --music-test OUT.wav (Phase 7): the music decks through the mixer, no device
+        namespace m = sv::audio::music;
+        if (!m::init(sv::paths::root() + "Music")) return 1;
+        std::vector<short> pcm;
+        std::vector<float> blk(2048);
+        m::carListener(1.0f, 1.0f);
+        m::radioPlace(1.0f, 0.0f, 0.0f);
+        int block = 0;
+        auto at = [&](double sec) { return block == static_cast<int>(sec * 44100 / 1024); };
+        long long firstCar = -1;
+        for (; block < static_cast<int>(19.0 * 44100 / 1024); ++block) {
+            if (at(0.0)) m::carSelect(0);
+            if (at(5.0)) m::carSelect(1);
+            if (at(9.0)) m::carPause(true);
+            if (at(10.0)) m::carPause(false);
+            if (at(12.0)) m::carSelect(3);
+            if (at(15.0)) { m::carPause(true); m::radioSet(true); }
+            std::fill(blk.begin(), blk.end(), 0.0f);
+            float lvl = m::mix(blk.data(), 1024);
+            if (lvl > 0.0f && firstCar < 0) firstCar = static_cast<long long>(block) * 1024;
+            for (float v : blk) pcm.push_back(static_cast<short>(std::clamp(v * 3.0f, -1.0f, 1.0f) * 32000.0f));
+            if (block % 43 == 0) LOG_INFO("music test %.1f s: car track %d %s at %.2f s, level %.2f", block * 1024 / 44100.0, m::carTrack(),
+                                          m::carPlaying() ? "playing" : "paused", m::carPosition(), lvl);
+            Sleep(4);
+            m::update();
+        }
+        LOG_INFO("music test: first car audio at output frame %lld", firstCar);
+        m::shutdown();
+        FILE* f = std::fopen(opt.musicTest.c_str(), "wb");
+        if (!f) return 1;
+        auto u32 = [&](uint32_t v) { std::fwrite(&v, 4, 1, f); };
+        auto u16 = [&](uint16_t v) { std::fwrite(&v, 2, 1, f); };
+        std::fwrite("RIFF", 1, 4, f); u32(36 + static_cast<uint32_t>(pcm.size() * 2)); std::fwrite("WAVEfmt ", 1, 8, f);
+        u32(16); u16(1); u16(2); u32(44100); u32(44100 * 4); u16(4); u16(16);
+        std::fwrite("data", 1, 4, f); u32(static_cast<uint32_t>(pcm.size() * 2)); std::fwrite(pcm.data(), 2, pcm.size(), f);
+        std::fclose(f);
+        return 0;
+    }
     if (!opt.engineSweep.empty()) {   // --engine-sweep OUT.wav: scripted rev sweep through the engine sound, no window
         // Phase 6 hotfix: a drive cycle like the Jolt car's (gear ratios / shift map of
         // PhysicsWorld): idle, launch and full-throttle upshifts, overrun, a light cruise in

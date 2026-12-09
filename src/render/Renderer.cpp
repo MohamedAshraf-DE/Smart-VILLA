@@ -27,22 +27,6 @@ const char* toneMapperName(ToneMapper t) {
     return names[static_cast<int>(t)];
 }
 
-const char* qualityName(QualityPreset q) {
-    static const char* names[] = {"Low", "Medium", "High", "Ultra"};
-    return names[static_cast<int>(q)];
-}
-
-void applyQualityPreset(RenderSettings& s, QualityPreset q) {
-    s.quality = q;
-    s.ssr = q >= QualityPreset::High;
-    s.contactShadows = q >= QualityPreset::Medium;
-    s.spotShadows = q >= QualityPreset::Medium;
-    s.ssao = q >= QualityPreset::Medium;
-    s.msaa = q >= QualityPreset::Medium;
-    s.probeFacesPerFrame = q >= QualityPreset::Ultra ? 6 : q >= QualityPreset::High ? 3 : 2;
-    s.lodBias = q >= QualityPreset::Ultra ? 1.5f : q >= QualityPreset::High ? 1.0f : 0.7f;
-}
-
 // ----------------------------------------------------------------------------------
 // Frustum culling: the 6 planes of a view-projection matrix (Gribb & Hartmann) and a
 // conservative AABB test using the box corner furthest along each plane normal.
@@ -126,6 +110,7 @@ bool Renderer::reloadShaders() {
     ok &= m_bloomDown.load("bloom_down", "fullscreen.vert", "bloom_down.frag");
     ok &= m_bloomUp.load("bloom_up", "fullscreen.vert", "bloom_up.frag");
     ok &= m_tonemap.load("tonemap", "fullscreen.vert", "tonemap.frag");
+    ok &= m_rain.load("rain", "rain.vert", "rain.frag");
     ok &= m_clusterCull.loadCompute("cluster_cull", "cluster_cull.comp", "CLUSTER_WRITE");
     ok &= m_histogram.loadCompute("histogram", "histogram.comp");
     ok &= m_exposure.loadCompute("exposure", "exposure.comp");
@@ -526,7 +511,9 @@ void Renderer::uploadLightData(const Scene& scene) {
     gpu::LightData D{};
     const bool sunOn = scene.sun.enabled && scene.sun.direction.y > 0.0f && scene.sun.intensity > 0.0f;
     D.sunDir = glm::vec4(scene.sun.direction, sunOn ? 1.0f : 0.0f);
-    D.sunColor = glm::vec4(scene.sun.color * scene.sun.intensity, std::tan(scene.sun.angularRadius));
+    // Phase 7: under rain clouds the direct sun is almost gone (x 0.08 in full rain)
+    const float sunVeil = 1.0f - 0.92f * std::clamp(weather.rain, 0.0f, 1.0f);
+    D.sunColor = glm::vec4(scene.sun.color * scene.sun.intensity * sunVeil, std::tan(scene.sun.angularRadius));
     for (int c = 0; c < ShadowMap::kCascades; ++c) {
         D.sunViewProj[c] = m_shadow.viewProj(c);
         D.sunShadow[c] = glm::vec4(m_shadow.texelWorldSize(c), m_shadow.depthRange(c), 0, 0);
@@ -620,6 +607,21 @@ void Renderer::uploadFrame(const Scene& scene, const glm::mat4& view, const glm:
         f.skyMix = glm::vec4(a == b ? 0.0f : std::clamp(e.skyBlend, 0.0f, 1.0f), 1.0f, settings.flatAmbient * e.skyIntensity, e.emissiveScale);
         fogCol = glm::mix(A.avgRadiance * ia, B.avgRadiance * ib, f.skyMix.x) * e.skyTint;
     }
+    // Phase 7: rain. Overcast light: the sky (and its image-based light) ~30 % darker, fog
+    // denser and greyer; at rain = 0 every value is exactly the clear-weather one.
+    const float rain = std::clamp(weather.rain, 0.0f, 1.0f);
+    if (rain > 0.0f) {
+        f.skyA.w *= 1.0f - 0.3f * rain;
+        f.skyB.w *= 1.0f - 0.3f * rain;
+        f.features2.z *= 1.0f + 2.5f * rain;
+        float l = glm::dot(fogCol, glm::vec3(0.2126f, 0.7152f, 0.0722f));
+        fogCol = glm::mix(fogCol, glm::vec3(l) * glm::vec3(0.93f, 0.96f, 1.0f) * 0.8f, 0.7f * rain);
+    }
+    f.rainViewProj = m_rainVP;
+    f.weather = glm::vec4(rain, std::clamp(weather.wetness, 0.0f, 1.0f), m_rainMapReady ? 1.0f : 0.0f, time);
+    f.weather2 = glm::vec4(weather.cameraVelocity, m_rainRange);
+    f.carFrame = weather.carInv;
+    f.carInfo = glm::vec4(weather.car ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
     f.skyTint = glm::vec4(e.skyTint, 0.0f);
     f.fogColor = glm::vec4(fogCol, 30.0f);
     // clusters: slice = log(z) * scale + bias  (exponential depth distribution)
@@ -820,6 +822,80 @@ void Renderer::renderSpotShadows(const Scene& scene) {
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_POLYGON_OFFSET_FILL);
     glNamedBufferSubData(m_spotMatrixSSBO, 0, sizeof(glm::mat4) * m_spotLights.size(), m_spotMatrices.data());
+}
+
+// ----------------------------------------------------------------------------------
+// Phase 7: rain
+// ----------------------------------------------------------------------------------
+// Cover map: the static scene seen from straight above through a 120 x 120 m orthographic
+// box around the villa (2048^2 depth, ~6 cm texels), drawn with the shadow shader (alpha-
+// tested leaves included, glass excluded). Depth is linear in an orthographic view, so a
+// stored depth d means "the topmost surface is at y = top - d * range". Built once, the
+// first time it rains (~2 ms), then read back once for the CPU-side indoor test.
+void Renderer::buildRainMap(const Scene& scene) {
+    Timer t;
+    const glm::vec2 c(0.0f, 2.0f);
+    const float half = 60.0f;
+    m_rainTop = 60.0f;
+    m_rainRange = 90.0f;   // y from +60 down to -30 m
+    glm::mat4 view = glm::lookAt(glm::vec3(c.x, m_rainTop, c.y), glm::vec3(c.x, m_rainTop - 1.0f, c.y), glm::vec3(0.0f, 0.0f, -1.0f));
+    glm::mat4 proj = glm::ortho(-half, half, -half, half, 0.0f, m_rainRange);
+    m_rainVP = proj * view;
+    if (!m_rainMap) {
+        m_rainMap = makeTexture2D(GL_DEPTH_COMPONENT32F, kRainMapSize, kRainMapSize, 1, GL_NEAREST);
+        glTextureParameteri(m_rainMap, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTextureParameteri(m_rainMap, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        m_rainFBO = makeFBO(0, m_rainMap);
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, m_rainFBO);
+    glViewport(0, 0, kRainMapSize, kRainMapSize);
+    glEnable(GL_DEPTH_TEST);
+    glDepthMask(GL_TRUE);
+    glDepthFunc(GL_LESS);
+    glClear(GL_DEPTH_BUFFER_BIT);
+    m_shadowShader.use();
+    m_shadowShader.set("uLightViewProj", m_rainVP);
+    m_shadowPass = true;
+    m_casterFilter = 1;   // static casters only (the car is handled by the drop shader)
+    collect(m_rainVP, Filter::ShadowCasters, true, glm::vec3(0.0f), m_tmpBatches);
+    drawBatches(m_shadowShader, m_tmpBatches, scene, true);
+    m_casterFilter = 0;
+    m_shadowPass = false;
+    m_rainDepth.resize(static_cast<size_t>(kRainMapSize) * kRainMapSize);
+    glGetTextureImage(m_rainMap, 0, GL_DEPTH_COMPONENT, GL_FLOAT, static_cast<GLsizei>(m_rainDepth.size() * sizeof(float)), m_rainDepth.data());
+    m_rainMapReady = true;
+    LOG_INFO("rain cover map %dx%d built in %.1f ms", kRainMapSize, kRainMapSize, t.elapsed() * 1000.0);
+}
+
+float Renderer::rainCoverHeight(float x, float z) const {
+    if (!m_rainMapReady) return -1e9f;
+    glm::vec4 c = m_rainVP * glm::vec4(x, 0.0f, z, 1.0f);
+    glm::vec2 uv = glm::vec2(c) * 0.5f + 0.5f;
+    if (uv.x < 0.0f || uv.y < 0.0f || uv.x >= 1.0f || uv.y >= 1.0f) return -1e9f;
+    int ix = static_cast<int>(uv.x * kRainMapSize), iy = static_cast<int>(uv.y * kRainMapSize);
+    float d = m_rainDepth[static_cast<size_t>(iy) * kRainMapSize + ix];
+    return d >= 1.0f ? -1e9f : m_rainTop - d * m_rainRange;
+}
+
+// Drops: 22 000 streaks at full rain (fewer in light rain), alpha-blended over the lit
+// scene with depth test (hidden behind walls, glass and the car), no depth writes.
+void Renderer::renderRain() {
+    if (weather.rain <= 0.001f) return;
+    const float drops = 22000.0f;
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LESS);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_CULL_FACE);
+    m_rain.use();
+    m_rain.set("uBox", glm::vec3(40.0f, 24.0f, 40.0f));
+    m_rain.set("uDrops", drops);
+    glBindVertexArray(m_emptyVAO);
+    glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, static_cast<GLsizei>(drops * weather.rain) + 1);
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
 }
 
 void Renderer::renderSky() {
@@ -1054,6 +1130,7 @@ void Renderer::toneMap(const Scene& scene) {
     m_tonemap.set("uOperator", static_cast<int>(settings.toneMapper));
     m_tonemap.set("uRawDebug", settings.debugView != DebugView::None ? 1 : 0);
     m_tonemap.set("uVignette", settings.vignette);
+    m_tonemap.set("uWake", glm::vec3(settings.wakeLids, settings.wakeDim, settings.wakeBlur));
     m_tonemap.set("uWhiteBalance", g.whiteBalance);
     m_tonemap.set("uGrade", glm::vec4(g.contrast, g.saturation, 0.0f, 0.0f));
     glBindTextureUnit(0, m_hdrColor);
@@ -1079,6 +1156,8 @@ void Renderer::render(Scene& scene, const Camera& camera, float dt, float time) 
     updateSunFromEnvironment(scene);
     buildDrawList(scene, eye);
     uploadLights(scene, time);
+    if ((weather.rain > 0.0f || weather.wetness > 0.0f) && !m_rainMapReady) buildRainMap(scene);
+    glBindTextureUnit(24, m_rainMap);
 
     // sky maps of the current time-of-day cross-fade
     if (!m_skies.empty()) {
@@ -1167,6 +1246,7 @@ void Renderer::render(Scene& scene, const Camera& camera, float dt, float time) 
             glDepthMask(GL_TRUE);
             glDisable(GL_BLEND);
         }
+        renderRain();
         if (settings.msaa)
             glBlitNamedFramebuffer(m_msaaFBO, m_hdrFBO, 0, 0, m_width, m_height, 0, 0, m_width, m_height,
                                    GL_COLOR_BUFFER_BIT, GL_NEAREST);

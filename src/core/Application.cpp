@@ -8,7 +8,9 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstring>
 #include <ctime>
+#include <iterator>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -152,6 +154,7 @@ void Application::sMouse(int button, int state, int x, int y) {
     if (button == 4 && state == GLUT_DOWN) g_app->m_in.wheel -= 1.0f;
     // Left button: drag to look, click (no drag) to use the door/slider under the crosshair.
     if (b == 0 && state == GLUT_DOWN) { g_app->m_pressX = x; g_app->m_pressY = y; g_app->m_leftDragged = false; }
+    if (b == 0 && state == GLUT_DOWN && g_app->m_wakeT >= 0.0f) g_app->m_wakeSkip = true;   // a click skips the wake-up
     if (b == 0 && state == GLUT_UP && !g_app->m_leftDragged && g_app->m_showPanel && g_app->panelClick(x, y)) {
         // a Smart Home panel row was clicked
     } else if (b == 0 && state == GLUT_UP && !g_app->m_leftDragged && g_app->m_camera.mode() == Camera::Mode::FirstPerson &&
@@ -183,7 +186,12 @@ int Application::run(int argc, char** argv) {
     int sw = glutGet(GLUT_SCREEN_WIDTH), sh = glutGet(GLUT_SCREEN_HEIGHT);
     glutInitWindowPosition(std::max(0, (sw - m_opt.width) / 2), std::max(0, (sh - m_opt.height) / 2 - 20));
     glutCreateWindow("Smart Villa - OpenGL");
-    if (m_opt.fullscreen) glutFullScreen();
+    // Phase 7: interactive sessions open fullscreen at the display's native resolution (the
+    // process is per-monitor DPI aware, so these are real pixels); F11 leaves / re-enters it.
+    // Automated runs (capture, tests, benchmark, recording) keep their fixed window size.
+    const bool automated = m_opt.capture || m_opt.benchmarkSeconds > 0.0 || !m_opt.recordDir.empty() || m_opt.garageTest ||
+                           m_opt.edgeTest || !m_opt.looks.empty() || m_opt.keytest || m_opt.entryTest;
+    if (m_opt.fullscreen || (!automated && !m_opt.windowed)) glutFullScreen();
 
     if (!initGL()) return 1;
     Win32Keyboard::install();
@@ -225,11 +233,12 @@ int Application::run(int argc, char** argv) {
     glutCloseFunc(sClose);
     glutIgnoreKeyRepeat(1);
 
-    if (m_opt.quality >= 0) applyQualityPreset(m_renderer->settings, static_cast<QualityPreset>(std::clamp(m_opt.quality, 0, 3)));
     setVSync(m_opt.benchmarkSeconds > 0.0 ? false : m_opt.vsync);
     if (m_opt.capture) buildCaptureScript();
     // Interactive sessions open with the controls panel (H / F1 hides it); automated runs never show it.
     m_showHelp = !m_opt.capture && m_opt.benchmarkSeconds <= 0.0 && m_opt.recordDir.empty();
+    if (interactiveSession()) startWake();   // Phase 7: every interactive session begins in bed
+    if (m_opt.rain) m_rainTarget = m_rain = m_wet = 1.0f;
     m_startupSeconds = startup.elapsed();
     LOG_INFO("startup (window + GL + assets + IBL) took %.2f s", m_startupSeconds);
     m_clock.tick();
@@ -409,6 +418,196 @@ void Application::syncSwitches() {
     }
 }
 
+// ---------------------------------------------------------------------------------
+// Phase 7: waking up in the master bedroom
+// ---------------------------------------------------------------------------------
+// A first-person camera move, no body: lying on the left side of the king bed with the eyes
+// closed while the clock radio plays, the eyes open with a few slow blinks, the torso sits
+// up (the eye swings on an arc about the hips), the legs swing out to the left edge, and the
+// player stands up beside the bed facing the balcony window. 7.2 s; Space / Enter / E /
+// a movement key / a click plays the rest 8x faster. Every pose was checked against the bed,
+// pillows, nightstand and walls with --look renders (the camera never enters a mesh).
+namespace {
+constexpr float kF1 = 3.6f;          // first-floor level
+constexpr float kWakeLength = 7.2f;
+float smoother(float x) { x = std::clamp(x, 0.0f, 1.0f); return x * x * x * (x * (x * 6.0f - 15.0f) + 10.0f); }
+float segT(float t, float a, float b) { return std::clamp((t - a) / (b - a), 0.0f, 1.0f); }
+const glm::vec3 kRadioSpeaker{2.91f, kF1 + 0.53f, 0.47f};
+}
+
+void Application::wakePose(float t, glm::vec3& pos, float& yaw, float& pitch) {
+    // A: lying, head on the pillows, eyes towards the ceiling and the foot of the bed
+    const glm::vec3 lie{3.62f, kF1 + 0.93f, 0.95f};
+    // B: sitting up = rotating the head about the hips (z 1.60, y F1 + 0.63)
+    const glm::vec2 hip{1.60f, kF1 + 0.63f};
+    const glm::vec2 v0{lie.z - hip.x, lie.y - hip.y}, v1{-0.12f, 0.68f};
+    const float a0 = std::atan2(v0.y, v0.x), a1 = std::atan2(v1.y, v1.x), r0 = glm::length(v0), r1 = glm::length(v1);
+    const glm::vec3 sit{3.55f, hip.y + r1 * std::sin(a1), hip.x + r1 * std::cos(a1)};
+    // C: turned to the left edge, D: standing beside the bed (eye at the walking height)
+    const glm::vec3 edge{3.28f, kF1 + 1.28f, 1.62f}, stand{2.62f, kF1 + 1.62f, 1.70f};
+    if (t < 2.4f) {
+        float u = t / 2.4f;
+        pos = lie + glm::vec3(0.0f, 0.006f * std::sin(t * 1.8f), 0.0f);   // breathing
+        yaw = 172.0f + 4.0f * smoother(u);
+        pitch = 58.0f - 18.0f * smoother(u);   // from the ceiling down towards the duvet
+    } else if (t < 4.4f) {
+        float u = smoother(segT(t, 2.4f, 4.4f));
+        float a = a0 + (a1 - a0) * u, r = r0 + (r1 - r0) * u;
+        pos = {lie.x + (sit.x - lie.x) * u, hip.y + r * std::sin(a), hip.x + r * std::cos(a)};
+        yaw = 176.0f + 6.0f * u;
+        pitch = 40.0f - 66.0f * smoother(std::pow(segT(t, 2.4f, 4.4f), 0.8f));
+    } else if (t < 5.6f) {
+        float u = smoother(segT(t, 4.4f, 5.6f));
+        pos = sit + (edge - sit) * u;
+        yaw = 182.0f + 76.0f * u;
+        pitch = -26.0f - 6.0f * u;   // looking down to where the feet go
+    } else {
+        float u = segT(t, 5.6f, kWakeLength);
+        float h = smoother(u), v = smoother((u - 0.25f) / 0.75f);   // lean forward first, then rise
+        pos = {edge.x + (stand.x - edge.x) * h, edge.y + (stand.y - edge.y) * v, edge.z + (stand.z - edge.z) * h};
+        yaw = 258.0f - 93.0f * smoother((u - 0.3f) / 0.7f);
+        float lean = std::sin(std::clamp(u / 0.7f, 0.0f, 1.0f) * 3.14159265f);
+        pitch = -32.0f + 26.0f * smoother(u) - 8.0f * lean;
+    }
+}
+
+// eyelid closure 0 (open) .. 1 (shut): slow heavy blinks while waking, one quick one later
+float Application::wakeLids(float t) {
+    static const float k[][2] = {{0.0f, 1.0f}, {0.8f, 1.0f}, {1.4f, 0.5f}, {1.7f, 0.5f}, {1.9f, 0.95f}, {2.05f, 0.95f},
+                                 {2.5f, 0.2f}, {2.9f, 0.15f}, {3.05f, 0.85f}, {3.25f, 0.0f}, {5.0f, 0.0f}, {5.08f, 0.9f},
+                                 {5.2f, 0.0f}, {99.0f, 0.0f}};
+    for (size_t i = 0; i + 1 < std::size(k); ++i)
+        if (t < k[i + 1][0]) {
+            float u = smoother((t - k[i][0]) / (k[i + 1][0] - k[i][0]));
+            return k[i][1] + (k[i + 1][1] - k[i][1]) * u;
+        }
+    return 0.0f;
+}
+
+bool Application::interactiveSession() const {
+    return !m_opt.capture && m_opt.benchmarkSeconds <= 0.0 && m_opt.recordDir.empty() && !m_opt.garageTest && !m_opt.edgeTest &&
+           !m_opt.keytest && !m_opt.entryTest && m_opt.looks.empty();
+}
+
+void Application::startWake() {
+    m_wakeT = 0.0f;
+    m_wakeSkip = false;
+    m_camera.setMode(Camera::Mode::FirstPerson);
+    m_camera.noclip = false;
+    m_camera.setFov(62.0f);
+    glm::vec3 p;
+    float yaw, pitch;
+    wakePose(0.0f, p, yaw, pitch);
+    m_camera.setPose(p, yaw, pitch);
+    m_renderer->cameraCut();
+    m_animator.set("radio", true);   // the alarm: John Denver from 1:42 on the bedside radio
+    LOG_INFO("wake-up sequence started");
+}
+
+void Application::updateWake(float dt) {
+    if (m_wakeT < 0.0f) return;
+    if (!m_wakeHold) m_wakeT += dt * (m_wakeSkip ? 8.0f : 1.0f);
+    if (m_wakeT >= kWakeLength && !m_wakeHold) { endWake(); return; }
+    glm::vec3 p;
+    float yaw, pitch;
+    wakePose(std::min(m_wakeT, kWakeLength), p, yaw, pitch);
+    m_camera.setPose(p, yaw, pitch);
+    RenderSettings& s = m_renderer->settings;
+    const float t = std::min(m_wakeT, kWakeLength);
+    s.wakeLids = wakeLids(t);
+    s.wakeDim = 0.55f * (1.0f - smoother(t / 3.5f));
+    s.wakeBlur = 9.0f * (1.0f - smoother(t / 4.0f)) * m_renderer->height() / 1080.0f;
+}
+
+void Application::endWake() {
+    glm::vec3 p;
+    float yaw, pitch;
+    wakePose(kWakeLength, p, yaw, pitch);
+    m_camera.setMode(Camera::Mode::FirstPerson);
+    m_camera.setPose(p, yaw, pitch);   // the walker is placed on the floor below on the next update
+    m_wakeT = -1.0f;
+    m_renderer->settings.wakeLids = m_renderer->settings.wakeDim = m_renderer->settings.wakeBlur = 0.0f;
+    LOG_INFO("wake-up sequence %s: walking", m_wakeSkip ? "skipped" : "finished");
+    toast("Good morning. The radio on the nightstand: look at it and press E to switch it off");
+}
+
+void Application::drawWake(TextOverlay& o, float W, float H) {
+    // the eyelids, dim and blur are drawn per pixel by the tone-mapping pass (see updateWake)
+    const float t = m_wakeT;
+    if (t > 0.8f && !m_wakeSkip && !m_wakeHold) {
+        const float lh = o.lineHeight(), pad = lh * 0.6f;
+        const std::string msg = "Space  skip";
+        o.text(W - o.measure(msg) - pad * 2, H - lh - pad, msg, glm::vec4(0.8f, 0.79f, 0.77f, 0.55f * std::min(1.0f, t - 0.8f)));
+    }
+}
+
+// Per frame: where the radio is heard from, and the car stereo's listener
+void Application::updateMusic() {
+    if (!audio::active()) return;
+    audio::update();
+    const glm::vec3 ear = m_camera.position(), fwd = m_camera.forward();
+    glm::vec3 to = kRadioSpeaker - ear;
+    const float d = std::max(glm::length(to), 0.05f);
+    // inside the bedroom: direct sound (1/d beyond 0.7 m) over a reverberant floor; outside it
+    // the walls take the top end and ~10 dB (less through the open door), fading out by ~25 m
+    const bool inRoom = ear.x > 1.15f && ear.x < 6.45f && ear.z > 0.15f && ear.z < 5.9f && ear.y > kF1 && ear.y < kF1 + 3.0f;
+    float gain = 0.75f * std::min(1.0f, 0.7f / d) + 0.25f, muffle = 0.0f;
+    if (!inRoom) {
+        bool doorOpen = false;
+        for (const Interactive& it : m_animator.items())
+            if (it.key == "masterDoor" || it.key == "masterSlider") doorOpen |= it.t > 0.3f;
+        gain *= doorOpen ? 0.45f : 0.3f;
+        gain *= std::clamp(1.0f - (d - 4.0f) / 21.0f, 0.0f, 1.0f);
+        muffle = doorOpen ? 0.55f : 0.85f;
+    }
+    glm::vec3 right = glm::normalize(glm::cross(fwd, glm::vec3(0, 1, 0)));
+    float pan = glm::dot(to / d, right) * 0.8f * std::clamp(d / 0.5f, 0.0f, 1.0f);
+    audio::radioPlace(gain, pan, muffle);
+    audio::carMusicListener(m_driving ? 1.0f : 0.0f, m_driving && m_car.cockpit() ? 1.0f : 0.0f);
+}
+
+void Application::updateWeather(float dt) {
+    const float before = m_rain;
+    m_rain += std::clamp(m_rainTarget - m_rain, -dt / 6.0f, dt / 6.0f);
+    if (m_rain > 0.15f) m_wet = std::min(1.0f, m_wet + dt / 25.0f * m_rain);
+    else m_wet = std::max(0.0f, m_wet - dt / 60.0f);
+    if ((before < 1.0f && m_rain >= 1.0f) || (before > 0.0f && m_rain <= 0.0f)) m_scene.probesDirty = true;   // light settled
+    // how the camera moves (streak direction), smoothed over ~0.1 s
+    const glm::vec3 eye = m_camera.position();
+    if (m_havePrevEye && dt > 1e-4f) {
+        glm::vec3 v = (eye - m_prevEye) / dt;
+        if (glm::length(v) > 60.0f) v = glm::vec3(0.0f);   // a teleport, not motion
+        m_eyeVel += (v - m_eyeVel) * std::min(1.0f, dt * 10.0f);
+    }
+    m_prevEye = eye;
+    m_havePrevEye = true;
+    Renderer::Weather& w = m_renderer->weather;
+    w.rain = m_rain;
+    w.wetness = m_wet;
+    w.cameraVelocity = m_eyeVel;
+    w.car = m_car.bound();
+    if (w.car) w.carInv = glm::inverse(m_car.bodyMatrix());   // the cockpit eye is at (0.37, 1.08, 0.32) in this frame
+    if (audio::active()) {
+        // under a roof (the cover map has a surface above the head): muffled; in the
+        // driver's seat: the patter on the car roof
+        float cover = m_renderer->rainCoverHeight(eye.x, eye.z);
+        float indoor = !m_driving && cover > eye.y + 0.05f ? 1.0f : 0.0f;
+        float inCar = m_driving && m_car.cockpit() ? 1.0f : 0.0f;
+        audio::setRain(m_rain, indoor, inCar);
+    }
+}
+
+static const char* noMusicReason() {
+    return audio::active() ? "Music: no tracks in the Music folder" : "Music: no audio device";
+}
+
+void Application::carMusicKey(int track) {
+    if (audio::musicTrackCount() == 0) { toast(noMusicReason()); return; }
+    if (track >= audio::musicTrackCount()) return;
+    audio::carMusicSelect(track);
+    toast("Music " + std::to_string(track + 1) + ": " + audio::musicTrackTitle(track));
+}
+
 bool Application::nearCar() const {
     if (!m_car.bound() || m_driving || m_camera.mode() != Camera::Mode::FirstPerson || m_camera.noclip) return false;
     return m_car.doorDistance(m_camera.position()) < 1.9f;
@@ -425,13 +624,18 @@ void Application::enterCar() {
     m_car.setLights(m_villa.phase() != DayPhase::Day);
     audio::play(audio::Sfx::CarDoor);
     audio::play(audio::Sfx::EngineStart, 0.8f);
-    toast("Driving: W/S throttle & brake/reverse, A/D steer, Space hand brake, C cockpit view, L lights, R gate remote, E get out");
+    if (m_carMusicResume) audio::carMusicPause(false);   // the stereo carries on where it stopped
+    m_carMusicResume = false;
+    toast("Driving: W/S throttle & brake/reverse, A/D steer, Space hand brake, C cockpit view, L lights, R remote, "
+          "1-4 music, M music on/off, E get out");
 }
 
 void Application::exitCar() {
     if (!m_driving) return;
     if (!m_car.canExit()) { toast("Stop the car to get out"); return; }
     m_driving = false;
+    m_carMusicResume = audio::carMusicPlaying();   // Phase 7: the stereo pauses with the engine
+    audio::carMusicPause(true);
     glm::vec3 p = m_car.exitPoint();
     float ground = m_scene.groundHeight(p.x, p.z, p.y + 0.5f);
     glm::vec3 f = m_car.forward();
@@ -495,12 +699,23 @@ void Application::stopTour(const char* message) {
 void Application::onKey(unsigned char k) {
     RenderSettings& s = m_renderer->settings;
     auto onoff = [](bool b) { return b ? "on" : "off"; };
+    if (m_wakeT >= 0.0f && k != 27) {   // Phase 7: waking up - these keys skip, the rest wait
+        if (std::strchr(" \reEwWaAsSdD", k)) m_wakeSkip = true;
+        return;
+    }
     if (m_driving) {   // while driving these keys belong to the car
         switch (k) {
             case 'c': case 'v': m_car.toggleView(); m_renderer->cameraCut(); toast(m_car.cockpit() ? "Driver's seat view" : "Chase camera"); return;
             case 'l': m_car.setLights(!m_car.lightsOn()); toast(std::string("Headlights: ") + onoff(m_car.lightsOn())); return;
             case 'r': remoteOpen(); return;
-            case 'b': case 'n': case '\t': case '1': case '2': case '3': case '4': case '5': case '6': return;
+            // Phase 7: the car stereo (keys 1-4 pick a track, M plays / pauses)
+            case '1': case '2': case '3': case '4': carMusicKey(k - '1'); return;
+            case 'm':
+                if (audio::musicTrackCount() == 0) { toast(noMusicReason()); return; }
+                audio::carMusicToggle();
+                toast(std::string("Music: ") + (audio::carMusicPlaying() ? "playing " + audio::musicTrackTitle(audio::carMusicTrack()) : "paused"));
+                return;
+            case 'b': case 'n': case '\t': case '5': case '6': return;
             default: break;
         }
     }
@@ -530,6 +745,11 @@ void Application::onKey(unsigned char k) {
         case '5': toggleInteractive("masterSlider"); break;
         case '6': toggleInteractive("masterDoor"); break;
         case 't': toggleInteractive("tv"); break;
+        case 'q':   // Phase 7: rain on / off (eases in and out)
+            m_rainTarget = m_rainTarget > 0.5f ? 0.0f : 1.0f;
+            toast(m_rainTarget > 0.5f ? "Rain: starting" : "Rain: stopping");
+            m_scene.probesDirty = true;
+            break;
         case 'l': {   // all room circuits together (the panel and wall switches control rooms one by one)
             bool on = false;
             for (int g : m_villa.interiorGroups) on |= m_scene.groups[g].on;
@@ -584,12 +804,6 @@ void Application::onKey(unsigned char k) {
             s.debugView = static_cast<DebugView>((static_cast<int>(s.debugView) + 1) % static_cast<int>(DebugView::Count));
             toast(std::string("Debug view: ") + debugViewName(s.debugView));
             break;
-        case 'q': {
-            QualityPreset q = static_cast<QualityPreset>((static_cast<int>(s.quality) + 1) % 4);
-            applyQualityPreset(s, q);
-            toast(std::string("Quality: ") + qualityName(q));
-            break;
-        }
         case 'x': s.autoExposure = !s.autoExposure; if (!s.autoExposure) s.manualExposure = m_renderer->currentExposure(); toast(std::string("Auto exposure: ") + onoff(s.autoExposure)); break;
         case '=': case '+': s.exposureEV += 0.25f; toast("Exposure compensation " + std::to_string(s.exposureEV).substr(0, 5) + " EV"); break;
         case '-': s.exposureEV -= 0.25f; toast("Exposure compensation " + std::to_string(s.exposureEV).substr(0, 5) + " EV"); break;
@@ -605,6 +819,10 @@ void Application::onKey(unsigned char k) {
 void Application::onSpecial(int k) {
     RenderSettings& s = m_renderer->settings;
     auto onoff = [](bool b) { return b ? "on" : "off"; };
+    if (m_wakeT >= 0.0f) {   // Phase 7: arrows skip the wake-up; F11 still leaves fullscreen
+        if (k == GLUT_KEY_LEFT || k == GLUT_KEY_RIGHT || k == GLUT_KEY_UP || k == GLUT_KEY_DOWN) m_wakeSkip = true;
+        if (k != GLUT_KEY_F11) return;
+    }
     switch (k) {
         case GLUT_KEY_F1: m_showHelp = !m_showHelp; break;
         case GLUT_KEY_UP: if (m_showPanel) m_panelSel = std::max(0, m_panelSel - 1); break;
@@ -651,10 +869,11 @@ void Application::update(float dt) {
         for (int k : {GLUT_KEY_LEFT, GLUT_KEY_RIGHT, GLUT_KEY_UP, GLUT_KEY_DOWN}) move |= m_in.specialDown[k];
         if (move || glm::dot(m_in.mouseDelta, m_in.mouseDelta) > 4.0f) stopTour("Cinematic tour stopped: manual control");
     }
+    updateWake(dt);
     Input camIn = m_in;
     if (m_showPanel)   // arrows navigate the panel
         for (int k : {GLUT_KEY_UP, GLUT_KEY_DOWN}) camIn.specialDown[k] = false;
-    if (!m_driving) m_camera.update(camIn, dt, m_scene);
+    if (!m_driving && m_wakeT < 0.0f) m_camera.update(camIn, dt, m_scene);
     m_animator.update(dt, m_scene);
     if (m_physics.ready()) {
         // a door or gate that would sweep into the car stops (opening) or reopens (closing)
@@ -687,7 +906,9 @@ void Application::update(float dt) {
 
     // what interactive object is the camera looking at? (ray from the eye, 3.5 m reach,
     // blocked by walls and closed doors in between)
-    m_hover = m_camera.mode() == Camera::Mode::FirstPerson && !m_driving
+    updateMusic();
+    updateWeather(dt);
+    m_hover = m_camera.mode() == Camera::Mode::FirstPerson && !m_driving && m_wakeT < 0.0f
                   ? m_animator.pick(m_camera.position(), m_camera.forward(), 3.5f, &m_scene.colliders) : -1;
     m_in.endFrame();
 }
@@ -828,6 +1049,11 @@ void Application::drawOverlay() {
     const glm::vec4 panel(0.02f, 0.02f, 0.025f, 0.55f), text(0.93f, 0.92f, 0.90f, 1.0f), dim(0.75f, 0.74f, 0.72f, 0.75f);
     const glm::vec4 accent(0.95f, 0.78f, 0.45f, 1.0f);
     o.begin(static_cast<int>(W), static_cast<int>(Hh));
+    if (m_wakeT >= 0.0f) {   // Phase 7: waking up - only the eyelids
+        drawWake(o, W, Hh);
+        o.end();
+        return;
+    }
 
     // minimal hint, bottom-left
     if (!m_showHelp) o.text(pad, Hh - lh - pad, std::string("H  controls      ") + m_camera.modeName(), dim);
@@ -866,6 +1092,17 @@ void Application::drawOverlay() {
         float w = o.measure(b) + 2 * pad;
         o.rect((W - w) * 0.5f, Hh - lh * 2.4f, w, lh + pad, panel);
         o.text((W - w) * 0.5f + pad, Hh - lh * 2.4f + pad * 0.5f, b, text);
+        // Phase 7: the stereo, one quiet line above the dashboard
+        const int tr = audio::carMusicTrack();
+        if (tr >= 0) {
+            const bool playing = audio::carMusicPlaying();
+            const int sec = static_cast<int>(audio::carMusicPosition());
+            char m[256];
+            std::snprintf(m, sizeof(m), "%s  %d  %s   %d:%02d", playing ? ">" : "||", tr + 1, audio::musicTrackTitle(tr).c_str(), sec / 60, sec % 60);
+            float mw = o.measure(m) + 2 * pad;
+            o.rect((W - mw) * 0.5f, Hh - lh * 3.75f, mw, lh + pad * 0.6f, glm::vec4(panel.r, panel.g, panel.b, panel.a * 0.7f));
+            o.text((W - mw) * 0.5f + pad, Hh - lh * 3.75f + pad * 0.3f, m, playing ? dim : glm::vec4(dim.r, dim.g, dim.b, 0.5f));
+        }
     }
     if (m_showPanel) drawPanel(o);
 
@@ -888,19 +1125,21 @@ void Application::drawOverlay() {
                       {"Space / C", "fly up / down (free fly, orbit)"}}},
             {"LOOK", {{"Mouse drag", "look around (left or right button)"}, {"Arrow keys", "look around"},
                       {"M", "mouse-look without dragging (Esc frees)"}, {"Tab", "orbit camera (wheel zooms)"}}},
-            {"USE", {{"E or click", "what the prompt shows: doors, switches, TV, taps"}, {"U", "Smart Home panel (every room)"},
+            {"USE", {{"E or click", "what the prompt shows: doors, switches, TV, radio, taps"}, {"U", "Smart Home panel (every room)"},
                      {"E at the car", "get in / out of the Mercedes"}, {"R", "gate / garage remote"}}},
             {"DRIVE", {{"W / S", "throttle / brake, reverse"}, {"A / D", "steer"}, {"Space", "hand brake"},
-                       {"C  L", "driver's seat view / headlights"}}},
+                       {"C  L", "driver's seat view / headlights"}, {"1 2 3 4", "music: play song 1-4 (while driving)"},
+                       {"M", "music on / off (while driving)"}}},
             {"VIEWS", {{"V", "next viewpoint"}, {"B", "cinematic tour (move to take over)"}}}};
         static const std::vector<Group> right = {
-            {"LIGHT & TIME", {{"K", "afternoon > sunset > blue hour > night"}, {"L / O", "all interior / exterior lights"},
+            {"LIGHT, TIME & WEATHER", {{"K", "afternoon > sunset > blue hour > night"}, {"Q", "rain on / off"},
+                              {"L / O", "all interior / exterior lights"},
                               {"P / F / T", "pool lights / fireplace / TV"}, {"X  + -", "auto exposure / exposure EV"}}},
             {"SHORTCUTS", {{"1 2 3", "entrance / dining sliders / curtains"}, {"4 5 6", "garage / balcony slider / bedroom door"}}},
-            {"RENDERING", {{"Q", "quality preset"}, {"F2", "performance statistics"}, {"F3 F4", "shadows / SSAO"},
+            {"RENDERING", {{"F2", "performance statistics"}, {"F3 F4", "shadows / SSAO"},
                            {"F5 F6", "image light / interior probes"}, {"F7 F8", "bloom / normal maps"},
                            {"F9 F10", "tone mapper / MSAA"}, {"` then G / R", "debug views / reload shaders"}}},
-            {"APP", {{"H or F1", "show / hide this panel"}, {"F11", "fullscreen"}, {"F12", "screenshot"}, {"Esc", "quit"}}}};
+            {"APP", {{"H or F1", "show / hide this panel"}, {"F11", "leave / enter fullscreen"}, {"F12", "screenshot"}, {"Esc", "quit"}}}};
         const float gap = lh * 0.8f, colGap = lh * 2.0f, groupGap = lh * 0.35f, rowH = lh * 0.92f;
         auto measureCol = [&](const std::vector<Group>& col, float& keyW, float& textW) {
             float hgt = -groupGap;
@@ -945,7 +1184,7 @@ void Application::drawOverlay() {
         snprintf(b, sizeof(b), "GPU %.2f ms   %d draws (%d objects)   %.2f M tris   %d culled", m_renderer->gpuProfiler().totalMs(),
                  st.drawCalls, st.instances, st.triangles / 1e6, st.culled); L.push_back(b);
         snprintf(b, sizeof(b), "%d lights   %d shadow renders   probe faces %d   quality %s", st.lights, st.shadowRenders,
-                 st.probeFacesThisFrame, qualityName(s.quality)); L.push_back(b);
+                 st.probeFacesThisFrame, "Ultra"); L.push_back(b);
         for (auto& r : m_renderer->gpuProfiler().results()) {
             snprintf(b, sizeof(b), "   %-16s %6.2f ms", r.name.c_str(), r.ms);
             L.push_back(b);
@@ -975,7 +1214,8 @@ void Application::resetDefaults() {
     RenderSettings fresh;
     fresh.manualExposure = m_renderer->settings.manualExposure;
     m_renderer->settings = fresh;
-    m_captureOverlay = m_showHelp = m_showStats = false;
+    m_captureOverlay = m_showHelp = m_showStats = false; m_wakeT = -1.0f; m_wakeHold = false;
+    m_rainTarget = m_rain = m_wet = m_opt.rain ? 1.0f : 0.0f;
     for (Interactive& it : m_animator.items()) m_animator.set(it.key, false, true);
     m_animator.set("curtainL", true, true);
     m_animator.set("curtainR", true, true);
@@ -1024,6 +1264,18 @@ void Application::buildCaptureScript() {
             std::stringstream ss(spec);
             for (std::string part; std::getline(ss, part, ';');) f.push_back(part);
             if (f.size() < 5) { LOG_ERROR("--look needs 'ex,ey,ez;tx,ty,tz;fov;phase;name': %s", spec.c_str()); continue; }
+            if (f[0] == "wake") {   // Phase 7: "wake;T;;phase;name": the wake-up pose at T s (with the eyelids unless 'nolid')
+                const float wt = static_cast<float>(std::atof(f[1].c_str()));
+                const bool lids = f[4].find("nolid") == std::string::npos;
+                DayPhase p = f[3] == "sunset" ? DayPhase::Sunset : f[3] == "night" ? DayPhase::Night : DayPhase::Day;
+                add(f[4], [=] {
+                    resetDefaults(); tod(p);
+                    startWake(); m_wakeT = wt; m_wakeHold = true; updateWake(0.0f);
+                    m_captureOverlay = lids;
+                    m_scene.probesDirty = true; m_renderer->resetExposure();
+                }, 40);
+                continue;
+            }
             glm::vec3 e, t;
             std::sscanf(f[0].c_str(), "%f,%f,%f", &e.x, &e.y, &e.z);
             std::sscanf(f[1].c_str(), "%f,%f,%f", &t.x, &t.y, &t.z);
@@ -1034,7 +1286,10 @@ void Application::buildCaptureScript() {
             if (f.size() > 5) { std::stringstream os(f[5]); for (std::string k; std::getline(os, k, ',');) open.push_back(k); }
             add(f[4], [=] {
                 resetDefaults(); tod(p);
-                for (const std::string& k : open) m_animator.set(k, true, true);
+                for (const std::string& k : open) {
+                    if (k == "rain") m_rainTarget = m_rain = m_wet = 1.0f;   // Phase 7: full rain, soaked surfaces
+                    else m_animator.set(k, true, true);
+                }
                 m_camera.setMode(Camera::Mode::FirstPerson); m_camera.noclip = true;
                 m_camera.setPose(b.position, b.yawDeg, b.pitchDeg); m_camera.flyTo(b, 0.001f);
                 m_scene.probesDirty = true; m_renderer->resetExposure();
@@ -1145,10 +1400,10 @@ void Application::buildKeyTest() {
         auto on = [this](const char* k) { Interactive* it = m_animator.find(k); return it ? (it->open() ? "on" : "off") : "?"; };
         glm::vec3 p = m_camera.position();
         glm::vec3 cp = m_car.position();
-        LOG_INFO("keytest %-16s cam (%.2f, %.2f, %.2f) %s%s | car (%.2f, %.2f, %.2f) %.1f km/h gear %d %s | gate %s | tv %s garage %s curtains %s | quality %s | %s | help %d | hover %s | window %dx%d | toast \"%s\"",
+        LOG_INFO("keytest %-16s cam (%.2f, %.2f, %.2f) %s%s | car (%.2f, %.2f, %.2f) %.1f km/h gear %d %s | gate %s | tv %s garage %s curtains %s entrance %s radio %s | rain %.2f wet %.2f | quality %s | %s | help %d | hover %s | window %dx%d | toast \"%s\"",
                  step.c_str(), p.x, p.y, p.z, m_camera.modeName(), m_camera.noclip ? " noclip" : "", cp.x, cp.y, cp.z, m_car.speedKmh(),
                  m_car.gear(), m_driving ? "DRIVING" : "parked", on("gate"), on("tv"), on("garage"), on("curtainL"),
-                 qualityName(m_renderer->settings.quality), dayPhaseName(m_villa.phase()), m_showHelp ? 1 : 0,
+                 on("entrance"), on("radio"), m_rain, m_wet, "Ultra", dayPhaseName(m_villa.phase()), m_showHelp ? 1 : 0,
                  m_hover >= 0 ? m_animator.items()[m_hover].name.c_str() : "-", glutGet(GLUT_WINDOW_WIDTH), glutGet(GLUT_WINDOW_HEIGHT), m_toast.c_str());
     };
     auto step = [&, state](const std::string& name, std::function<void()> act, int frames) {
@@ -1164,10 +1419,10 @@ void Application::buildKeyTest() {
     step("k02_w_walk_1s", [=] { down('w'); }, 60);
     step("k03_w_released", [=] { up('w'); }, 10);
     step("k04_left_arrow_turn", [=] { sSpecialDown(GLUT_KEY_LEFT, 0, 0); }, 30);
-    step("k05_q_quality", [=] { sSpecialUp(GLUT_KEY_LEFT, 0, 0); press('q'); }, 10);
-    step("k06_q_quality", [=] { press('q'); }, 10);
-    step("k07_q_quality", [=] { press('q'); }, 10);
-    step("k08_q_back_high", [=] { press('q'); }, 10);
+    step("k05_q_rain_on", [=] { sSpecialUp(GLUT_KEY_LEFT, 0, 0); press('q'); }, 10);
+    step("k06_rain_falling", nullptr, 400);
+    step("k07_q_rain_off", [=] { press('q'); }, 10);
+    step("k08_rain_stopped", nullptr, 400);
     step("k09_v_next_view", [=] { press('v'); }, 90);
     // living room, facing the TV: hover prompt, E toggles it; T toggles it back
     step("k10_face_tv", [=] { pose({-7.0f, 1.65f, -2.2f}, 0.0f, 5.0f); }, 30);
@@ -1208,11 +1463,20 @@ void Application::buildKeyTest() {
     for (int i = 0; i < 3; ++i) step("k43_drive_" + std::to_string(i), nullptr, 60);
     step("k44_space_brake", [=] { up('w'); down(' '); }, 150);
     step("k45_stopped", [=] { up(' '); }, 30);
+    step("k45_q_rain_on", [=] { press('q'); }, 400);   // Phase 7: no drops inside the cabin
     step("k46_c_cockpit", [=] { press('c'); }, 30);
     step("k47_c_chase", [=] { press('c'); }, 10);
+    step("k47_2_music_abd", [=] { press('2'); }, 30);     // Phase 7: car stereo keys (no audio device in tests)
+    step("k47_m_music_pause", [=] { press('m'); }, 10);
+    step("k47_q_rain_off", [=] { press('q'); }, 10);
     step("k48_d_steer_right", [=] { down('w'); down('d'); }, 120);
     step("k49_release", [=] { up('w'); up('d'); down(' '); }, 200);
     step("k50_e_get_out", [=] { up(' '); press('e'); }, 60);
+    step("k51_walk_1_entrance", [=] { press('1'); }, 30);   // on foot 1-4 are the Smart Home shortcuts again
+    // Phase 7: the bedside radio
+    step("k52_face_radio", [=] { pose({2.75f, 3.6f + 1.62f, 1.35f}, 13.0f, -48.0f); }, 30);
+    step("k53_e_radio", [=] { press('e'); }, 20);
+    step("k54_e_radio_off", [=] { press('e'); }, 20);
     m_shots.push_back({"__done", [this] { writeValidationReport(); glutLeaveMainLoop(); }, 1});
 }
 
@@ -1624,7 +1888,7 @@ void Application::writeBenchmark() {
     j << "{\n";
     j << "  \"resolution\": [" << m_renderer->width() << ", " << m_renderer->height() << "],\n";
     j << "  \"label\": \"" << m_opt.benchmarkLabel << "\",\n";
-    j << "  \"quality\": \"" << qualityName(m_renderer->settings.quality) << "\",\n";
+    j << "  \"quality\": \"Ultra\",\n";
     j << "  \"vsync\": false,\n";
     j << "  \"gpu\": \"" << reinterpret_cast<const char*>(glGetString(GL_RENDERER)) << "\",\n";
     j << "  \"seconds\": " << m_opt.benchmarkSeconds << ",\n";

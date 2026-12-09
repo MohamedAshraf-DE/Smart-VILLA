@@ -20,3 +20,5 @@ __pycache__/
 deliverables/*.mp4
 checkpoints/phase5/*.exe
 checkpoints/phase5/*.dll
+# Phase 7: the user's own music, played locally only - never committed or redistributed
+Music/

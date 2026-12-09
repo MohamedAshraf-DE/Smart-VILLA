@@ -260,3 +260,15 @@ this file.
 
 The UI font is the Windows system font Segoe UI, read from `C:\Windows\Fonts` at runtime. It is not redistributed.
 Blender 5.2.1 (GPL) is used only as an offline tool; nothing from Blender is linked or redistributed.
+
+### Phase 7
+
+No new downloaded assets. The bedside **clock radio** is modelled in code (`VillaInterior.cpp`:
+walnut cabinet, felt grille, smoked display with seven-segment digits from the project's own
+materials). **Rain** (drops, wet surfaces, ripples, sound) is procedural.
+
+The **songs** come from the user's own `Music/` folder. They are decoded on the user's machine
+at run time by Windows Media Foundation, part of Windows, and seeked to their start times:
+they are never modified, copied, converted, committed (`Music/` is in `.gitignore`) or
+redistributed with the project. Without the folder the radio and the car stereo are simply
+silent.

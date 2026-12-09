@@ -2,6 +2,7 @@
 // cabinetry + island, bathroom cladding, chandelier) + authored furniture + room lighting.
 #include "showcase/VillaInternal.h"
 
+#include "audio/Audio.h"
 #include "core/Log.h"
 
 #include <algorithm>
@@ -391,6 +392,63 @@ void buildInterior(Ctx& c, SceneNode* root) {
     c.place(P + "bed_king.glb", {4.15f, F1, 0.19f + 1.045f}, 0.0f, 1.0f, true);
     c.place(P + "nightstand.glb", {2.81f, F1, 0.43f}, 0.0f, 1.0f, true);
     c.place(P + "nightstand.glb", {5.49f, F1, 0.43f}, 0.0f, 1.0f, true);
+    // Phase 7: a clock radio on the left nightstand (walnut cabinet, fabric speaker grille,
+    // amber seven-segment clock behind smoked glass reading 7:00, a green "on" lamp). It is
+    // the source of the wake-up music: E / the Smart Home panel turn it on and off.
+    {
+        const float ty = F1 + 0.484f, zf = 0.47f;
+        a.box(m.walnut, {2.86f, ty, 0.37f}, {3.08f, ty + 0.085f, zf});
+        a.box(m.blackMetal, {2.90f, ty + 0.085f, 0.40f}, {3.04f, ty + 0.094f, 0.44f});   // snooze bar
+        a.box(m.felt, {2.872f, ty + 0.012f, zf}, {2.955f, ty + 0.073f, zf + 0.002f});
+        a.box(m.tvGlass, {2.963f, ty + 0.018f, zf}, {3.070f, ty + 0.068f, zf + 0.0015f});
+        auto digits = std::make_shared<Material>();
+        digits->name = "radio clock digits";
+        digits->baseColor = glm::vec4(0.02f, 0.01f, 0.0f, 1.0f);
+        digits->roughness = 0.4f;
+        digits->emissive = vec3(1.0f, 0.42f, 0.08f);
+        digits->emissiveIntensity = 6.0f;
+        auto lamp = std::make_shared<Material>(*digits);
+        lamp->name = "radio on lamp";
+        lamp->emissive = vec3(0.25f, 1.0f, 0.3f);
+        lamp->lightGroup = c.v.groupRadio;
+        // seven segments: a top, b upper right, c lower right, d bottom, e lower left, f upper left, g middle
+        const float dh = 0.028f, dw = 0.015f, st = 0.0026f, y0 = ty + 0.029f, z0 = zf + 0.0015f, z1 = zf + 0.0028f;
+        auto digit = [&](float x0, const char* segs) {
+            for (const char* p = segs; *p; ++p) {
+                const float ym = y0 + dh * 0.5f;
+                switch (*p) {
+                    case 'a': a.box(digits, {x0, y0 + dh - st, z0}, {x0 + dw, y0 + dh, z1}); break;
+                    case 'b': a.box(digits, {x0 + dw - st, ym, z0}, {x0 + dw, y0 + dh, z1}); break;
+                    case 'c': a.box(digits, {x0 + dw - st, y0, z0}, {x0 + dw, ym, z1}); break;
+                    case 'd': a.box(digits, {x0, y0, z0}, {x0 + dw, y0 + st, z1}); break;
+                    case 'e': a.box(digits, {x0, y0, z0}, {x0 + st, ym, z1}); break;
+                    case 'f': a.box(digits, {x0, ym, z0}, {x0 + st, y0 + dh, z1}); break;
+                    case 'g': a.box(digits, {x0, ym - st * 0.5f, z0}, {x0 + dw, ym + st * 0.5f, z1}); break;
+                }
+            }
+        };
+        digit(2.974f, "abc");          // 7
+        for (float dy : {0.008f, 0.019f}) a.box(digits, {2.9965f, y0 + dy, z0}, {2.9990f, y0 + dy + 0.0026f, z1});
+        digit(3.005f, "abcdef");       // 0
+        digit(3.027f, "abcdef");       // 0
+        a.box(lamp, {3.050f, y0 + 0.002f, z0}, {3.055f, y0 + 0.006f, z1});
+        Interactive it;
+        it.name = "Radio";
+        it.key = "radio";
+        it.duration = 0.2f;
+        Scene* scene = &c.scene;
+        const int g = c.v.groupRadio;
+        it.onSwitch = [scene, g](Interactive&, bool on) {
+            scene->setGroup(g, on);
+            audio::radioSet(on);
+        };
+        it.pickBox = AABB{{2.84f, ty - 0.01f, 0.35f}, {3.10f, ty + 0.11f, 0.50f}};
+        it.verbOn = "Turn on";
+        it.verbOff = "Turn off";
+        it.room = "Master bedroom";
+        it.lightGroup = g;
+        c.animator.add(it);
+    }
     c.place(P + "rug_pearl.glb", {4.15f, F1 + 0.002f, 2.15f}, 0.0f, 1.0f, false, -1, "decor");
     c.place(P + "armchair_boucle.glb", {5.5f, F1, 4.75f}, -140.0f, 1.0f, true);
     c.place("models/authored/side_table.glb", {5.95f, F1, 3.85f}, 0.0f, 0.9f, true);
