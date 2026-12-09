@@ -11,7 +11,8 @@ cause before it was fixed.
 
 ## 1. The villa
 
-Design source: the four reference images in `ref/`. These show white cantilevered volumes,
+Design source: four reference images that were kept in `ref/` (third-party photographs, used
+only as visual reference and not redistributed with the project). These show white cantilevered volumes,
 cedar cladding, panoramic glazing, a glass-balustrade balcony, a stepped LED-lit terrace and
 mosaic pool, a double-height living room with oak slats and cove LED, a marble fireplace slab,
 a floating stair and a glass gallery. Layout and dimensions are in `src/showcase/VillaInternal.h`.
