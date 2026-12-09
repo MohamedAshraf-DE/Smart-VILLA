@@ -1,24 +1,73 @@
-# build output
+# ---------------------------------------------------------------------------
+# Visual Studio / build output
+# ---------------------------------------------------------------------------
 bin/
 build/
-*.user
+x64/
 .vs/
+*.user
+*.suo
+*.VC.db
+*.VC.opendb
+*.ipch
+*.obj
+*.pdb
+*.ilk
+*.tlog
+*.exe
+*.dll
 logs/
-# large downloaded assets (re-downloadable with tools/fetch_assets.py; manifest is tracked)
+
+# ---------------------------------------------------------------------------
+# Downloaded and prepared assets (recreate with the scripts in tools/, see README).
+# The licence manifest and the recipes are tracked; the asset files are not.
+# ---------------------------------------------------------------------------
 assets/textures/*
 !assets/textures/tv/
 assets/hdri/
 assets/models/
 assets/cache/
 assets/downloads/
-# generated output
+
+# FastNoise2 static libraries: build them with tools/build_fastnoise2.sh
+third_party/FastNoise2/lib/
+
+# ---------------------------------------------------------------------------
+# Generated output
+# ---------------------------------------------------------------------------
 screenshots/
 benchmark/
-checkpoints/*/SmartVilla_phase2.exe
-__pycache__/
-# large video renders (re-encode with tools/blender/encode_video.py)
+checkpoints/
 deliverables/*.mp4
-checkpoints/phase5/*.exe
-checkpoints/phase5/*.dll
-# Phase 7: the user's own music, played locally only - never committed or redistributed
-Music/
+__pycache__/
+*.pyc
+
+# ---------------------------------------------------------------------------
+# Never published
+# ---------------------------------------------------------------------------
+# Design reference pictures (third-party photographs, kept locally only)
+ref/
+# The user's own music: played locally only, never committed or redistributed
+/Music/
+/music/
+*.mp3
+*.m4a
+*.wma
+*.aac
+*.flac
+*.ogg
+# Credentials and local configuration
+.env
+*.pem
+*.key
+credentials*.json
+
+# ---------------------------------------------------------------------------
+# OS / editor clutter
+# ---------------------------------------------------------------------------
+Thumbs.db
+Desktop.ini
+.DS_Store
+*.tmp
+*.bak
+~$*

@@ -390,7 +390,7 @@ float mix(float* acc, int frames) {
         s->cC += (s->carCabin - s->cC) * 0.0002f;
         float cutoff = 1100.0f + (18000.0f - 1100.0f) * s->cC * s->cC;
         float a = 1.0f - std::exp(-2.0f * kPi * cutoff / kRate);
-        float gain = 0.36f * s->cP * (0.38f + 0.62f * s->cC);
+        float gain = 0.63f * s->cP * (0.38f + 0.62f * s->cC);   // ~+5 dB over the first mix (0.36)
         float width = 0.35f + 0.65f * s->cC;
         float L = car[2 * i], R = car[2 * i + 1];
         float m = 0.5f * (L + R), sd = 0.5f * (L - R) * width;
@@ -421,7 +421,7 @@ float mix(float* acc, int frames) {
             x = s->rLp;
             float mc = 6500.0f * std::pow(700.0f / 6500.0f, s->rM);   // walls and doors in between
             s->rMf += (1.0f - std::exp(-2.0f * kPi * mc / kRate)) * (x - s->rMf);
-            float y = s->rMf * std::sin(0.5f * kPi * r.level) * s->rG * 0.6f;
+            float y = s->rMf * std::sin(0.5f * kPi * r.level) * s->rG * 1.03f;   // ~+5 dB over the first mix (0.6)
             float pa = (s->rP + 1.0f) * 0.25f * kPi;
             acc[2 * i] += y * std::cos(pa) * 1.414f;
             acc[2 * i + 1] += y * std::sin(pa) * 1.414f;
