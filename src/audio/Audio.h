@@ -10,6 +10,8 @@
 // initialise it, so play() is then a no-op.
 namespace sv::audio {
 
+struct EngineControl;
+
 enum class Sfx { Click, DoorOpen, DoorClose, SlideOpen, SlideClose, GateMotor, CarDoor, EngineStart, Beep, Count };
 
 bool init();
@@ -20,6 +22,9 @@ void play(Sfx s, float gain = 1.0f);
 // wind noise); on = false fades out. Phase 6: played from the sampled AMG V8 layers
 // (EngineSound) when assets/audio holds them, else synthesised as before.
 void setEngine(bool on, float rpm, float load, float speed = 0.0f);
+// Phase 6 hotfix: the full vehicle telemetry for the granular engine and the tyres (gear,
+// interior / exterior camera, slip, surface, ground contact); see EngineSound.h
+void setVehicle(const EngineControl& c);
 // 0 = silent .. 1 = shower close by
 void setWater(float gain);
 

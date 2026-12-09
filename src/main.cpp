@@ -38,9 +38,11 @@ int main(int argc, char** argv) {
         else if (a == "--view") opt.benchmarkView = std::atoi(next("-1"));
         else if (a == "--drive") opt.benchmarkDrive = true;
         else if (a == "--garage") opt.garageTest = true;
+        else if (a == "--edgetest") opt.edgeTest = true;
         else if (a == "--no-interp") opt.noInterp = true;
         else if (a == "--record") opt.recordDir = next("");
         else if (a == "--keytest") { opt.keytest = true; opt.capture = true; }
+        else if (a == "--entrytest") { opt.entryTest = true; opt.capture = true; }
         else if (a == "--look") { opt.looks.push_back(next("")); opt.capture = true; }
         else if (a == "--quality") {
             std::string q = next("high");
@@ -60,22 +62,37 @@ int main(int argc, char** argv) {
     sv::logInit(sv::paths::output("logs") + "smartvilla.log");
     LOG_INFO("Smart Villa Phase 6 | root %s", sv::paths::root().c_str());
     if (!opt.engineSweep.empty()) {   // --engine-sweep OUT.wav: scripted rev sweep through the engine sound, no window
+        // Phase 6 hotfix: a drive cycle like the Jolt car's (gear ratios / shift map of
+        // PhysicsWorld): idle, launch and full-throttle upshifts, overrun, a light cruise in
+        // the driver's seat, the lawn, a slide, a stop
         std::vector<sv::audio::EngineControl> track;
-        auto seg = [&](float secs, float r0, float r1, float thr, float v0, float v1) {
+        auto seg = [&](float secs, float r0, float r1, float thr, float v0, float v1, int gear, bool cockpit = false,
+                       float slip = 0.0f, float paved = 1.0f) {
             for (int f = 0, n = static_cast<int>(secs * 30); f < n; ++f) {
                 float t = f / static_cast<float>(n);
-                track.push_back({true, r0 + (r1 - r0) * t, thr, v0 + (v1 - v0) * t});
+                sv::audio::EngineControl c;
+                c.on = true; c.rpm = r0 + (r1 - r0) * t; c.throttle = thr; c.speed = v0 + (v1 - v0) * t;
+                c.gear = gear; c.cockpit = cockpit; c.slip = slip; c.paved = paved;
+                track.push_back(c);
             }
         };
-        seg(2.0f, 890, 890, 0.0f, 0, 0);          // idle
-        seg(0.6f, 890, 3200, 1.0f, 0, 0);         // blip
-        seg(0.8f, 3200, 1000, 0.0f, 0, 0);        // fall back (pops)
-        seg(4.0f, 2800, 6300, 1.0f, 3, 25);       // full-throttle pull through a gear
-        seg(2.5f, 6300, 2000, 0.0f, 25, 18);      // lift off, overrun
-        seg(3.0f, 2000, 2200, 0.3f, 18, 20);      // light-load cruise
-        seg(2.0f, 1100, 900, 0.0f, 5, 0);         // to a stop
-        track.push_back({false, 900, 0, 0});
-        seg(1.5f, 900, 900, 0.0f, 0, 0);
+        seg(2.5f, 900, 900, 0.0f, 0, 0, 0);             // idle
+        seg(0.5f, 900, 2600, 1.0f, 0, 0, 0);            // blip in neutral
+        seg(1.0f, 2600, 950, 0.0f, 0, 0, 0);            // fall back
+        seg(0.8f, 1200, 3000, 1.0f, 0, 3, 1, false, 0.25f);   // launch, a little wheelspin
+        seg(1.4f, 3000, 6200, 1.0f, 3, 13, 1);          // 1st
+        seg(0.15f, 6200, 4300, 1.0f, 13, 13.2f, 2);     // upshift
+        seg(2.2f, 4300, 6200, 1.0f, 13.2f, 21, 2);      // 2nd
+        seg(0.15f, 6200, 4600, 1.0f, 21, 21.2f, 3);     // upshift
+        seg(2.8f, 4600, 6200, 1.0f, 21.2f, 29, 3);      // 3rd
+        seg(2.5f, 6200, 3400, 0.0f, 29, 22, 3);         // lift off: overrun
+        seg(3.0f, 1900, 2200, 0.3f, 22, 25, 5, true);   // light cruise, driver's seat
+        seg(2.0f, 2200, 3400, 0.9f, 25, 30, 5, true);   // squeeze on, driver's seat
+        seg(2.0f, 1500, 1300, 0.2f, 8, 7, 2, false, 0.0f, 0.0f);   // on the lawn
+        seg(1.2f, 2400, 1500, 0.0f, 15, 6, 3, false, 0.45f);       // braking slide
+        seg(1.5f, 1100, 900, 0.0f, 6, 0, 1);            // to a stop
+        seg(1.5f, 900, 900, 0.0f, 0, 0, 0);
+        seg(1.5f, 900, 900, 0.0f, 0, 0, 0);
         for (int f = static_cast<int>(track.size()) - 45; f < static_cast<int>(track.size()); ++f) track[f].on = false;   // shut off
         bool ok = sv::audio::renderEngineTrack(track, 30.0f, sv::paths::asset("audio"), opt.engineSweep);
         sv::logShutdown();

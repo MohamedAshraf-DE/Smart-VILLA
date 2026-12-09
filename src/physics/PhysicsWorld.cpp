@@ -22,6 +22,9 @@
 #include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
 #include <Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
+#include <Jolt/Physics/Collision/Shape/SphereShape.h>
+#include <Jolt/Physics/Collision/ShapeCast.h>
+#include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 #include <Jolt/Physics/PhysicsSettings.h>
 #include <Jolt/Physics/PhysicsSystem.h>
@@ -481,6 +484,21 @@ VehicleState PhysicsWorld::vehicleState() const {
 
 void PhysicsWorld::setInterpolation(bool on) { m->interpolate = on; }
 
+float PhysicsWorld::sweepSphere(const glm::vec3& from, const glm::vec3& to, float radius) const {
+    if (!ready()) return 1.0f;
+    glm::vec3 d = to - from;
+    if (glm::dot(d, d) < 1e-8f) return 1.0f;
+    RefConst<Shape> sphere = new SphereShape(radius);
+    RShapeCast cast(sphere, Vec3::sReplicate(1.0f), RMat44::sTranslation(RVec3(J(from))), J(d));
+    ShapeCastSettings settings;
+    settings.mBackFaceModeTriangles = EBackFaceMode::CollideWithBackFaces;   // terrain seen from below
+    settings.mBackFaceModeConvex = EBackFaceMode::CollideWithBackFaces;
+    ClosestHitCollisionCollector<CastShapeCollector> hit;
+    IgnoreSingleBodyFilter notCar(m->car ? m->car->GetID() : BodyID());
+    m->system->GetNarrowPhaseQuery().CastShape(cast, settings, RVec3::sZero(), hit, {}, {}, notCar);
+    return hit.HadHit() ? std::clamp(hit.mHit.mFraction, 0.0f, 1.0f) : 1.0f;
+}
+
 // Automatic shifting for the 9-speed MCT. Jolt's own auto mode drops to neutral whenever
 // the throttle is released below the downshift rpm, so a coasting or braking car idled at
 // 900 rpm and re-engaged with a jump. Here the car stays in gear (engine braking, blips on
@@ -563,7 +581,15 @@ VehicleState PhysicsWorld::Impl::sample() const {
         for (int c = 0; c < 4; ++c)
             for (int r = 0; r < 4; ++r) g[c][r] = t(r, c);
         s.wheelLocal[i] = g;
+        const Wheel* w = vehicle->GetWheel(i);
+        s.contact[i] = w->HasContact();
+        s.suspension[i] = w->GetSuspensionLength();
+        s.contactPoint[i] = G(Vec3(w->GetContactPosition()));
+        s.slip[i] = static_cast<const WheelWV*>(w)->mLongitudinalSlip;
+        s.lateralSlip[i] = static_cast<const WheelWV*>(w)->mLateralSlip;
+        s.paved[i] = w->HasContact() && !statics.empty() && w->GetContactBodyID() == statics[0];   // statics[0]: the box compound
     }
+    s.velocity = G(car->GetLinearVelocity());
     return s;
 }
 

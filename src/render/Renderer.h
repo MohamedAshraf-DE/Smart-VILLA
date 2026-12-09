@@ -105,6 +105,10 @@ public:
     bool saveScreenshot(const std::string& path);
     bool reloadShaders();
     void resetExposure() { m_resetAdaptation = true; }
+    // Phase 6 hotfix: the next frame is a camera cut (getting in / out of the car, cockpit
+    // toggle): screen-space reflections must not reuse the previous viewpoint's image.
+    void cameraCut() { m_cameraCut = true; m_resetAdaptation = true; }   // + exposure settles at once, as in a film cut
+    bool m_cameraCut = false;
     float adaptedLuminance();                 // reads back the adapted luminance (small sync)
     float currentExposure();                  // exposure the tone mapper is applying right now
     void invalidateShadows() { m_sunShadowHash[0] = m_sunShadowHash[1] = 0; m_sunDynHash[0] = m_sunDynHash[1] = 1; m_spotTileHash.clear(); }

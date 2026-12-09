@@ -35,7 +35,8 @@ struct State {
     std::vector<Voice> voices;
     std::array<std::vector<float>, static_cast<size_t>(Sfx::Count)> sfx;
     std::atomic<float> engineTarget{0.0f}, rpm{800.0f}, load{0.0f}, water{0.0f}, speed{0.0f};
-    EngineSound sampled;   // Phase 6: the recorded AMG V8 (falls back to the synthesis below)
+    EngineSound sampled;   // Phase 6: the granular recorded V8 (falls back to the synthesis below)
+    EngineControl vehicle; // Phase 6 hotfix: telemetry for it (under lock)
     float engineGain = 0.0f, waterGain = 0.0f, phase = 0.0f, lp = 0.0f, wl1 = 0.0f, wl2 = 0.0f;
     std::mt19937 rng{7};
 };
@@ -143,7 +144,12 @@ void mix(short* out) {
     const float rpm = g->rpm.load(), load = g->load.load(), target = g->engineTarget.load(), wt = g->water.load();
     const float fire = rpm / 60.0f * 4.0f;
     const bool sampled = g->sampled.loaded();
-    if (sampled) g->sampled.render(acc.data(), kFrames, EngineControl{target > 0.5f, rpm, load, g->speed.load()});
+    if (sampled) {
+        EngineControl c;
+        { std::lock_guard<std::mutex> l(g->lock); c = g->vehicle; }
+        c.on = target > 0.5f; c.rpm = rpm; c.throttle = load; c.speed = g->speed.load();
+        g->sampled.render(acc.data(), kFrames, c);
+    }
     for (int i = 0; i < kFrames; ++i) {
         g->engineGain += ((sampled ? 0.0f : target) - g->engineGain) * 0.0004f;
         g->waterGain += (wt - g->waterGain) * 0.0004f;
@@ -247,6 +253,13 @@ void setEngine(bool on, float rpm, float load, float speed) {
     g->rpm = std::clamp(rpm, 500.0f, 7500.0f);
     g->load = std::clamp(load, 0.0f, 1.0f);
     g->speed = std::abs(speed);
+}
+
+void setVehicle(const EngineControl& c) {
+    if (!g) return;
+    setEngine(c.on, c.rpm, c.throttle, c.speed);
+    std::lock_guard<std::mutex> l(g->lock);
+    g->vehicle = c;
 }
 
 void setWater(float gain) {

@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstdint>
 #include <cstring>
 #include <fstream>
 #include <sstream>
@@ -14,8 +13,9 @@ namespace sv::audio {
 namespace {
 constexpr float kPi = 3.14159265f;
 constexpr int kRate = 44100;
+constexpr int kRing = 1 << 15;   // > two cycles at 500 rpm (2 x 10,584 samples)
 
-// minimal RIFF reader: 16-bit PCM mono at 44.1 kHz (what build_engine_layers.py writes)
+// minimal RIFF reader: 16-bit PCM mono at 44.1 kHz (what build_engine_grains.py writes)
 bool readWav(const std::string& path, std::vector<float>& out) {
     std::ifstream f(path, std::ios::binary);
     if (!f) return false;
@@ -45,157 +45,302 @@ bool readWav(const std::string& path, std::vector<float>& out) {
     return false;
 }
 
-// circular windowed-sinc low pass (the loops are seamless, so the filter wraps)
-std::vector<float> lowpass(const std::vector<float>& x, float cutoff /* fraction of the sample rate */) {
-    const int taps = 63, h = taps / 2;
-    std::vector<float> k(taps);
-    float sum = 0.0f;
-    for (int i = 0; i < taps; ++i) {
-        float n = static_cast<float>(i - h);
-        float sinc = n == 0.0f ? 2.0f * cutoff : std::sin(2.0f * kPi * cutoff * n) / (kPi * n);
-        float win = 0.42f - 0.5f * std::cos(2.0f * kPi * i / (taps - 1)) + 0.08f * std::cos(4.0f * kPi * i / (taps - 1));   // Blackman
-        k[i] = sinc * win;
-        sum += k[i];
-    }
-    for (float& v : k) v /= sum;
-    const int n = static_cast<int>(x.size());
-    std::vector<float> y(x.size());
-    for (int i = 0; i < n; ++i) {
-        float a = 0.0f;
-        for (int j = 0; j < taps; ++j) a += k[j] * x[((i + j - h) % n + n) % n];
-        y[i] = a;
-    }
-    return y;
-}
-
-float sample(const std::vector<float>& v, double pos) {
-    const size_t n = v.size();
-    size_t i = static_cast<size_t>(pos);
-    float a = static_cast<float>(pos - static_cast<double>(i));
-    return v[i % n] * (1.0f - a) + v[(i + 1) % n] * a;
-}
-
 float smoothstep(float a, float b, float x) {
     float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
     return t * t * (3.0f - 2.0f * t);
 }
+// one-pole low-pass coefficient for a cut-off frequency
+float onePole(float hz) { return 1.0f - std::exp(-2.0f * kPi * hz / kRate); }
 } // namespace
 
 bool EngineSound::load(const std::string& dir) {
-    std::ifstream idx(dir + "/amg_v8_layers.txt");
-    if (!idx) { LOG_WARN("engine sound: %s/amg_v8_layers.txt not found, using the synthesised engine", dir.c_str()); return false; }
+    std::ifstream idx(dir + "/v8_grains.txt");
+    if (!idx || !readWav(dir + "/v8_grains.wav", m_pack) || m_pack.size() < 10000) {
+        LOG_WARN("engine sound: %s/v8_grains.{wav,txt} not found, using the synthesised engine", dir.c_str());
+        m_pack.clear();
+        return false;
+    }
+    struct Raw { std::string bank; double centre; float rpm, period, rms; int seg; };
+    std::vector<Raw> raw;
     for (std::string line; std::getline(idx, line);) {
         if (line.empty() || line[0] == '#') continue;
         std::istringstream ss(line);
-        Layer l;
-        float rms = 0.0f, secs = 0.0f;
-        if (!(ss >> l.name >> l.refRpm >> l.load >> rms >> secs)) continue;
-        if (!readWav(dir + "/amg_v8_" + l.name + ".wav", l.raw) || l.raw.size() < 1000) {
-            LOG_WARN("engine sound: cannot read amg_v8_%s.wav", l.name.c_str());
-            continue;
+        Raw r;
+        if (ss >> r.bank >> r.centre >> r.rpm >> r.period >> r.rms >> r.seg) raw.push_back(r);
+    }
+    for (Bank* b : {&m_on, &m_off, &m_int}) {
+        const char* name = b == &m_on ? "on" : b == &m_off ? "off" : "int";
+        std::vector<const Raw*> rs;
+        for (const Raw& r : raw)
+            if (r.bank == name) rs.push_back(&r);
+        for (size_t i = 0; i < rs.size(); ++i) {
+            // the next cycle of the same recording, if it directly follows this one
+            int next = -1;
+            if (i + 1 < rs.size() && rs[i + 1]->seg == rs[i]->seg && rs[i + 1]->centre > rs[i]->centre &&
+                rs[i + 1]->centre - rs[i]->centre < 1.5 * rs[i]->period)
+                next = static_cast<int>(i + 1);
+            b->marks.push_back({rs[i]->centre, rs[i]->rpm, rs[i]->period, std::max(rs[i]->rms, 1e-4f), next});
         }
-        l.soft = lowpass(l.raw, 0.15f);   // 6.6 kHz: alias-free up to ~3.3x
-        int at = static_cast<int>(m_layers.size());
-        if (l.name == "idle") m_idle = at;
-        else if (l.name == "idle_hi") m_idleHi = at;
-        else if (l.name == "cruise") m_cruise = at;
-        else if (l.name == "load") m_load = at;
-        m_layers.push_back(std::move(l));
+        b->byRpm.resize(b->marks.size());
+        for (size_t i = 0; i < b->byRpm.size(); ++i) b->byRpm[i] = static_cast<int>(i);
+        std::sort(b->byRpm.begin(), b->byRpm.end(), [&](int x, int y) { return b->marks[x].rpm < b->marks[y].rpm; });
+        if (b->marks.empty()) { LOG_WARN("engine sound: bank '%s' is empty", name); m_pack.clear(); return false; }
+        // covered range: 3rd .. 97th percentile (a few stray cycles do not count)
+        b->lo = b->marks[b->byRpm[b->byRpm.size() * 3 / 100]].rpm;
+        b->hi = b->marks[b->byRpm[b->byRpm.size() * 97 / 100]].rpm;
     }
-    if (m_idle < 0 || m_idleHi < 0 || m_cruise < 0 || m_load < 0) {
-        LOG_WARN("engine sound: incomplete layer set, using the synthesised engine");
-        m_layers.clear();
-        return false;
+    // decimated copy (4-sample means) for the alignment search
+    m_pack4.resize(m_pack.size() / 4);
+    for (size_t i = 0; i < m_pack4.size(); ++i)
+        m_pack4[i] = 0.25f * (m_pack[4 * i] + m_pack[4 * i + 1] + m_pack[4 * i + 2] + m_pack[4 * i + 3]);
+    unsigned seed = 11;
+    for (GrainVoice* v : {&m_vOn, &m_vOff, &m_vInt}) {
+        v->bank = v == &m_vOn ? &m_on : v == &m_vOff ? &m_off : &m_int;
+        v->acc.assign(kRing, 0.0f);
+        v->wsum.assign(kRing, 0.0f);
+        v->rng.seed(seed += 101);
     }
-    // start the loops at different points so they never line up
-    for (size_t i = 0; i < m_layers.size(); ++i) m_layers[i].pos = 0.37 * static_cast<double>(i) * static_cast<double>(m_layers[i].raw.size());
-    LOG_INFO("engine sound: %d sampled layers (AMG V8, Freesound 505321, CC0)", static_cast<int>(m_layers.size()));
+    LOG_INFO("engine sound: granular V8, %d / %d / %d cycles (on %.0f-%.0f, off %.0f-%.0f, cabin %.0f-%.0f rpm), %.1f s of recordings",
+             static_cast<int>(m_on.marks.size()), static_cast<int>(m_off.marks.size()), static_cast<int>(m_int.marks.size()),
+             m_on.lo, m_on.hi, m_off.lo, m_off.hi, m_int.lo, m_int.hi, m_pack.size() / static_cast<double>(kRate));
     return true;
+}
+
+// WSOLA: offset of grain j's start (source samples) that best continues the previous grain.
+// The previous grain's second half came from [c_p + o_p, c_p + o_p + P_p]; the new grain's
+// first half is [c_j + d - P_j, c_j + d]. Search d over +-1/4 cycle on the 1/4-rate copy by
+// normalised cross-correlation, then refine at full rate.
+double EngineSound::align(int j, const GrainVoice& v) const {
+    const Mark& p = v.bank->marks[v.prev];
+    const Mark& m = v.bank->marks[j];
+    const double ref = p.centre + v.prevOffset;           // start of the natural continuation
+    const double cand = m.centre - m.period;              // start of the new grain's first half
+    const int n4 = std::min(600, static_cast<int>(std::min(p.period, m.period) / 4));
+    const int range4 = static_cast<int>(m.period / 16);   // +-1/4 cycle in 1/4-rate samples
+    const int64_t size4 = static_cast<int64_t>(m_pack4.size());
+    const int64_t r0 = static_cast<int64_t>(ref / 4);
+    if (r0 < 0 || r0 + n4 >= size4 || n4 < 8) return 0.0;
+    float rr = 0.0f;
+    for (int i = 0; i < n4; ++i) rr += m_pack4[r0 + i] * m_pack4[r0 + i];
+    double best = -2.0; int bestD = 0;
+    for (int d = -range4; d <= range4; ++d) {
+        int64_t c0 = static_cast<int64_t>(cand / 4) + d;
+        if (c0 < 0 || c0 + n4 >= size4) continue;
+        float xy = 0.0f, cc = 0.0f;
+        for (int i = 0; i < n4; ++i) { float c = m_pack4[c0 + i]; xy += c * m_pack4[r0 + i]; cc += c * c; }
+        double score = xy / std::sqrt(static_cast<double>(rr) * cc + 1e-12);
+        if (score > best) { best = score; bestD = d; }
+    }
+    // refine +-3 samples at the full rate
+    const int n = std::min(1200, 4 * n4);
+    const int64_t size = static_cast<int64_t>(m_pack.size());
+    const int64_t rf = static_cast<int64_t>(ref);
+    double bestF = -2.0; int bestOff = 4 * bestD;
+    for (int d = 4 * bestD - 3; d <= 4 * bestD + 3; ++d) {
+        int64_t c0 = static_cast<int64_t>(cand) + d;
+        if (c0 < 0 || c0 + n >= size || rf + n >= size) continue;
+        float xy = 0.0f, cc = 0.0f, r2 = 0.0f;
+        for (int i = 0; i < n; i += 2) { float c = m_pack[c0 + i], r = m_pack[rf + i]; xy += c * r; cc += c * c; r2 += r * r; }
+        double score = xy / std::sqrt(static_cast<double>(r2) * cc + 1e-12);
+        if (score > bestF) { bestF = score; bestOff = d; }
+    }
+    return bestOff;
+}
+
+void EngineSound::spawn(GrainVoice& v, float rpm) {
+    const Bank& b = *v.bank;
+    const float r = std::clamp(rpm, b.lo * 0.5f, b.hi * 1.6f);
+    const double pOut = kRate * 120.0 / r;                // one engine cycle at the target rpm
+    std::uniform_real_distribution<float> u01(0.0f, 1.0f);
+    int j = -1;
+    double off = 0.0;
+    if (v.prev >= 0) {   // keep playing the recording while it matches the rpm
+        int n = b.marks[v.prev].next;
+        if (n >= 0 && std::abs(std::log(r / b.marks[n].rpm)) < 0.035f && u01(v.rng) < 0.92f) { j = n; off = v.prevOffset; }
+    }
+    if (j < 0) {   // one of the nearest recorded cycles, not one of the last few
+        auto it = std::lower_bound(b.byRpm.begin(), b.byRpm.end(), r, [&](int i, float x) { return b.marks[i].rpm < x; });
+        int hi = static_cast<int>(it - b.byRpm.begin()), lo = hi - 1;
+        int cand[8], nc = 0;
+        while (nc < 8 && (lo >= 0 || hi < static_cast<int>(b.byRpm.size()))) {
+            bool takeLo = hi >= static_cast<int>(b.byRpm.size()) ||
+                          (lo >= 0 && std::abs(std::log(r / b.marks[b.byRpm[lo]].rpm)) < std::abs(std::log(r / b.marks[b.byRpm[hi]].rpm)));
+            cand[nc++] = takeLo ? b.byRpm[lo--] : b.byRpm[hi++];
+        }
+        int pick = cand[0];
+        for (int tries = 0; tries < 6; ++tries) {
+            int c = cand[std::uniform_int_distribution<int>(0, nc - 1)(v.rng)];
+            if (std::find(v.recent.begin(), v.recent.end(), c) == v.recent.end()) { pick = c; break; }
+        }
+        j = pick;
+        off = v.prev >= 0 ? align(j, v) : 0.0;
+    }
+    const Mark& m = b.marks[j];
+    const double rate = m.period / pOut;                  // source samples per output sample (~1)
+    const float g = 1.0f / m.rms;
+    const int len = static_cast<int>(2.0 * pOut);
+    const double s0 = m.centre + off - m.period;
+    const double last = static_cast<double>(m_pack.size() - 2);
+    for (int i = 0; i < len; ++i) {
+        float w = 0.5f - 0.5f * std::cos(2.0f * kPi * (i + 0.5f) / len);
+        double pos = std::clamp(s0 + i * rate, 0.0, last);
+        size_t k = static_cast<size_t>(pos);
+        float a = static_cast<float>(pos - static_cast<double>(k));
+        float s = m_pack[k] * (1.0f - a) + m_pack[k + 1] * a;
+        size_t at = static_cast<size_t>((v.t + i) & (kRing - 1));
+        v.acc[at] += w * g * s;
+        v.wsum[at] += w;
+    }
+    v.nextStart = v.t + static_cast<int64_t>(std::llround(pOut));
+    v.prev = j;
+    v.prevOffset = off;
+    v.recent[v.recentAt++ % v.recent.size()] = j;
+}
+
+float EngineSound::voiceSample(GrainVoice& v, float rpm, bool wanted) {
+    if (!wanted) {
+        if (v.active) { v.active = false; std::fill(v.acc.begin(), v.acc.end(), 0.0f); std::fill(v.wsum.begin(), v.wsum.end(), 0.0f); }
+        return 0.0f;
+    }
+    if (!v.active) { v.active = true; v.prev = -1; v.t = 0; v.nextStart = 0; }
+    if (v.t >= v.nextStart) spawn(v, rpm);
+    size_t at = static_cast<size_t>(v.t & (kRing - 1));
+    // normalised overlap-add: the Hann windows sum to 1 at a constant rpm; when the rpm
+    // (and so the hop) changes, dividing by the window sum keeps the level steady
+    float y = v.acc[at] / std::max(v.wsum[at], 0.35f);
+    v.acc[at] = 0.0f; v.wsum[at] = 0.0f;
+    ++v.t;
+    return y;
 }
 
 void EngineSound::render(float* out, int frames, const EngineControl& c) {
     if (!loaded()) return;
     std::uniform_real_distribution<float> uni(-1.0f, 1.0f), u01(0.0f, 1.0f);
     const float dt = 1.0f / kRate;
-    for (int s = 0; s < frames; ++s) {
-        // --- control smoothing (the game updates at 60 Hz; this removes the steps)
-        m_gain += ((c.on ? 1.0f : 0.0f) - m_gain) * (c.on ? 0.0006f : 0.00025f);
-        m_rpm += (std::clamp(c.rpm, 600.0f, 7200.0f) - m_rpm) * 0.0018f;     // ~13 ms
-        float thrTarget = std::clamp(c.throttle, 0.0f, 1.0f);
-        m_thr += (thrTarget - m_thr) * (thrTarget > m_thr ? 0.0006f : 0.00018f);   // 40 ms attack, 125 ms release
-        m_speed += (std::abs(c.speed) - m_speed) * 0.0002f;
-        if (m_gain < 1e-4f && !c.on) continue;
 
-        // --- overrun pops: a lift-off from a real throttle above ~3,000 rpm
+    // gear changes (once per block): an upshift under load cuts the ignition ~110 ms - the
+    // AMG's "blat" - with an exhaust crack; a downshift brings a short burble
+    if (c.gear != m_gear) {
+        if (c.on && m_gear > 0 && c.gear > m_gear && c.throttle > 0.3f) {
+            m_cut = 0.11f;
+            m_pop = 0.9f; m_popThump = 1.0f; m_thumpPhase = 0.0f;
+        } else if (c.on && c.gear > 0 && c.gear < m_gear && m_rpm > 2200.0f) {
+            m_popTime = std::max(m_popTime, 0.18f);
+        }
+        m_gear = c.gear;
+    }
+    const float aRoad = onePole(380.0f), aRoad2 = onePole(170.0f), aGrass = onePole(120.0f), aGrassHp = onePole(2500.0f);
+    const float aWind = onePole(1600.0f), aWind2 = onePole(400.0f), aHp = onePole(900.0f), aOff = onePole(1800.0f);
+    const float aCab = onePole(650.0f), aCabB = onePole(90.0f), aInt = onePole(2400.0f);
+
+    for (int s = 0; s < frames; ++s) {
+        // --- control smoothing (the game updates at 60 Hz)
+        m_gain += ((c.on ? 1.0f : 0.0f) - m_gain) * (c.on ? 0.0006f : 0.00025f);
+        m_rpm += (std::clamp(c.rpm, 600.0f, 7200.0f) - m_rpm) * 0.0018f;                // ~13 ms
+        if (m_cut > 0.0f) m_cut -= dt;
+        float thrTarget = m_cut > 0.0f ? 0.0f : std::clamp(c.throttle, 0.0f, 1.0f);
+        float rateUp = m_cut > 0.0f ? 0.004f : 0.0006f;
+        m_thr += (thrTarget - m_thr) * (thrTarget > m_thr ? 0.0006f : (m_cut > 0.0f ? rateUp : 0.00018f));
+        m_speed += (std::abs(c.speed) - m_speed) * 0.0004f;
+        m_cockpit += ((c.cockpit ? 1.0f : 0.0f) - m_cockpit) * 0.00012f;                // ~200 ms
+        m_slip += (c.slip - m_slip) * 0.0015f;
+        m_paved += (c.paved - m_paved) * 0.0008f;
+        m_ground += (c.grounded - m_ground) * 0.002f;
+        if (m_gain < 1e-4f && !c.on) {
+            for (GrainVoice* v : {&m_vOn, &m_vOff, &m_vInt}) voiceSample(*v, m_rpm, false);
+            continue;
+        }
+
+        // --- overrun crackle: a lift-off from a real throttle above ~3,000 rpm
         m_peakThr = std::max(m_peakThr * (1.0f - 0.6f * dt), m_thr);
-        if (m_peakThr > 0.55f && thrTarget < 0.05f && m_rpm > 3000.0f && m_popTime <= 0.0f) {
-            m_popTime = 0.45f + 0.5f * u01(m_rng) * std::min(1.0f, (m_rpm - 3000.0f) / 2500.0f);
+        if (m_peakThr > 0.55f && thrTarget < 0.05f && m_cut <= 0.0f && m_rpm > 3000.0f && m_popTime <= 0.0f) {
+            m_popTime = 0.35f + 0.45f * u01(m_rng) * std::min(1.0f, (m_rpm - 3000.0f) / 2500.0f);
             m_peakThr = 0.0f;
         }
         if (thrTarget > 0.1f) m_popTime = 0.0f;
 
-        // --- the sampled layers
+        // --- the granular engine
         const float R = m_rpm, L = m_thr;
-        float v[4] = {0, 0, 0, 0};
-        for (int i = 0; i < 4; ++i) {
-            Layer& l = m_layers[i];
-            double rate = R / l.refRpm;
-            float soft = smoothstep(1.4f, 2.2f, static_cast<float>(rate));
-            v[i] = sample(l.raw, l.pos) * (1.0f - soft) + sample(l.soft, l.pos) * soft;
-            l.pos += rate;
-            const double n = static_cast<double>(l.raw.size());
-            if (l.pos >= n) l.pos -= n;
-        }
-        // off-load chain idle (889) -> raised idle (1136) -> cruise (2031): equal power in log rpm
-        auto xf = [&](int a, int b) {
-            float t = std::clamp((std::log(R) - std::log(m_layers[a].refRpm)) / (std::log(m_layers[b].refRpm) - std::log(m_layers[a].refRpm)), 0.0f, 1.0f);
-            return std::pair{std::cos(t * kPi * 0.5f), std::sin(t * kPi * 0.5f)};
-        };
-        float off;
-        if (R < m_layers[m_idleHi].refRpm) { auto [a, b] = xf(m_idle, m_idleHi); off = a * v[m_idle] + b * v[m_idleHi]; }
-        else { auto [a, b] = xf(m_idleHi, m_cruise); off = a * v[m_idleHi] + b * v[m_cruise]; }
-        // on-load: raised idle -> load layer
-        auto [oa, ob] = xf(m_idleHi, m_load);
-        float on = oa * v[m_idleHi] + ob * v[m_load];
-        float lw = std::sqrt(L);
-        float eng = off * (1.0f - lw) + on * lw;   // linear in sqrt(throttle): the load layer arrives early
+        const float covOn = smoothstep(m_on.lo - 700.0f, m_on.lo + 150.0f, R);     // real on-load cycles available
+        const float covOffHi = smoothstep(m_off.hi - 150.0f, m_off.hi + 600.0f, R); // above the recorded overrun
+        const float covInt = smoothstep(m_int.lo - 700.0f, m_int.lo + 100.0f, R) * (1.0f - smoothstep(m_int.hi + 700.0f, m_int.hi + 1600.0f, R));
+        const float wOn = std::sqrt(L), wOff = std::sqrt(1.0f - L);
+        const bool needOn = (wOn > 0.01f && covOn > 0.001f) || (wOff > 0.01f && covOffHi > 0.001f);
+        const bool needInt = m_cockpit > 0.001f && wOn > 0.01f && covInt > 0.001f;
+        float sOff = voiceSample(m_vOff, R, true);
+        float sOn = voiceSample(m_vOn, R, needOn);
+        float sInt = voiceSample(m_vInt, R, needInt);
+        // below the on-load recordings: the off-load cycle brightened (+~6 dB above 900 Hz:
+        // combustion under load); above the overrun recordings: the on-load cycle dulled
+        m_hpLoad += aHp * (sOff - m_hpLoad);
+        float offLoaded = sOff + 1.1f * (sOff - m_hpLoad);
+        m_lpOff += aOff * (sOn - m_lpOff);
+        float onExt = covOn * sOn + (1.0f - covOn) * offLoaded;
+        float offExt = (1.0f - covOffHi) * sOff + covOffHi * m_lpOff * 0.8f;
+        // loudness: rises with rpm, and with load by ~9 dB from a closed to a wide-open throttle
+        float level = (0.55f + 0.45f * smoothstep(800.0f, 6200.0f, R)) * (0.6f + 0.8f * L);
+        float ext = (onExt * wOn * 1.0f + offExt * wOff * 0.6f) * level;
 
-        // order layer: firing frequency + half order, a little more of it as the loops stretch
-        float fire = R / 15.0f;
-        m_phase += fire * dt;
-        if (m_phase > 2.0f) m_phase -= 2.0f;
-        float p = 2.0f * kPi * m_phase;
-        float order = std::sin(p) * 0.6f + std::sin(0.5f * p) * 0.5f + (0.2f + 0.4f * L) * std::sin(2.0f * p) * 0.35f;
-        m_noiseLp += 0.1f * (uni(m_rng) - m_noiseLp);
-        order *= 0.8f + 0.6f * m_noiseLp;
-        float orderW = 0.10f + 0.30f * smoothstep(2500.0f, 6000.0f, R);
+        // interior: the exterior heard through the body (low-pass ~650 Hz + low boost), with
+        // the recorded in-cabin pulls on load
+        m_cab1 += aCab * (ext - m_cab1);
+        m_cab2 += aCab * (m_cab1 - m_cab2);
+        m_cabB += aCabB * (ext - m_cabB);
+        m_intLp += aInt * (sInt - m_intLp);
+        float cabin = m_cab2 * 1.2f + m_cabB * 0.6f;
+        float intOn = covInt * wOn * 0.85f;
+        float interior = cabin * (1.0f - intOn) + m_intLp * level * intOn;
+        float eng = (ext * (1.0f - m_cockpit) + interior * 0.85f * m_cockpit) * 0.22f;
 
-        // loudness: rises with rpm and throttle (the recording's level differences were normalised)
-        float level = (0.30f + 0.70f * smoothstep(700.0f, 6500.0f, R)) * (0.55f + 0.45f * L);
-        float e = (eng * (1.0f - orderW) + order * 0.35f * orderW) * level;
-
-        // pops: short low-passed noise cracks with a body thump, random spacing ~60 ms
+        // exhaust cracks (overrun burble, shift blat): short noise bursts with a body thump
         if (m_popTime > 0.0f) {
             m_popTime -= dt;
-            if (u01(m_rng) < dt / 0.06f) { m_pop = 0.4f + 0.6f * u01(m_rng); m_popThump = m_pop; m_thumpPhase = 0.0f; }
+            if (u01(m_rng) < dt / 0.07f) { m_pop = 0.35f + 0.55f * u01(m_rng); m_popThump = m_pop; m_thumpPhase = 0.0f; }
         }
-        m_pop *= 0.9965f;       // ~6.5 ms decay
-        m_popThump *= 0.9985f;  // ~15 ms
-        m_popLp += 0.25f * (uni(m_rng) * m_pop - m_popLp);
-        m_thumpPhase += 85.0f * dt;
-        e += (m_popLp * 0.9f + std::sin(2.0f * kPi * m_thumpPhase) * m_popThump * 0.5f) * 0.45f;
+        m_pop *= 0.9968f;
+        m_popThump *= 0.9986f;
+        m_popLp += 0.22f * (uni(m_rng) * m_pop - m_popLp);
+        m_thumpPhase += 75.0f * dt;
+        eng += (m_popLp * 0.8f + std::sin(2.0f * kPi * m_thumpPhase) * m_popThump * 0.45f) * 0.09f * (1.0f - 0.5f * m_cockpit);
 
-        // road (tyre) roar and wind, both with speed
-        float sp = std::clamp(m_speed / 40.0f, 0.0f, 1.5f);
+        // --- tyres and road (from the Jolt wheel telemetry)
+        const float sp = m_speed, gr = m_ground;
         float n = uni(m_rng);
-        m_road1 += 0.03f * (n - m_road1);
-        m_road2 += 0.012f * (m_road1 - m_road2);
-        m_wind += 0.2f * (n - m_wind);
-        float road = m_road2 * 1.6f * sp + m_wind * 0.035f * sp * sp;
+        m_road1 += aRoad * (n - m_road1);
+        m_road2 += aRoad2 * (m_road1 - m_road2);
+        float roll = std::pow(std::min(sp / 30.0f, 1.6f), 1.3f) * gr;
+        // paving: coarse rolling roar; lawn: a deeper rumble plus the swish of the grass
+        float road = m_road2 * roll * (1.2f * m_paved + 1.6f * (1.0f - m_paved));
+        m_grass1 += aGrass * (n - m_grass1);
+        m_grassHp += aGrassHp * (n - m_grassHp);
+        m_grassEnv += 0.0008f * (std::abs(uni(m_rng)) - m_grassEnv);
+        float grass = ((n - m_grassHp) * 0.05f * (0.4f + 1.6f * m_grassEnv) + m_grass1 * 0.25f) * std::min(sp / 8.0f, 1.5f) * (1.0f - m_paved) * gr;
+        // squeal: two resonances of the tread (state-variable band-passes) on wandering
+        // pitch, once the combined slip passes ~10 %
+        float sq = smoothstep(0.10f, 0.35f, m_slip) * smoothstep(1.5f, 5.0f, sp) * m_paved * gr;
+        float squeal = 0.0f;
+        if (sq > 1e-3f) {
+            m_sqWob += 0.0005f * (uni(m_rng) - m_sqWob);
+            const float fc[2] = {1180.0f * (1.0f + 0.06f * m_sqWob + 0.08f * (m_slip - 0.2f)), 2150.0f * (1.0f + 0.05f * m_sqWob)};
+            for (int k = 0; k < 2; ++k) {
+                float f = 2.0f * std::sin(kPi * fc[k] / kRate);
+                float high = n - m_sq[k][0] - 0.07f * m_sq[k][1];
+                m_sq[k][1] += f * high;
+                m_sq[k][0] += f * m_sq[k][1];
+                squeal += m_sq[k][1] * (k == 0 ? 0.6f : 0.35f);
+            }
+            squeal *= 0.045f * sq;
+        } else {
+            m_sq[0][0] = m_sq[0][1] = m_sq[1][0] = m_sq[1][1] = 0.0f;
+        }
+        m_wind1 += aWind * (n - m_wind1);
+        m_wind2 += aWind2 * (m_wind1 - m_wind2);
+        float wind = (m_wind1 - m_wind2) * 0.05f * (sp / 40.0f) * (sp / 40.0f);
+        float tyres = (road * 0.45f + grass) * (1.0f + 0.3f * m_cockpit) + (squeal + wind) * (1.0f - 0.45f * m_cockpit);
 
-        float y = std::tanh(1.3f * (e * m_gain)) / 1.3f + road * m_gain;
+        float y = std::tanh(1.2f * eng * m_gain) / 1.2f + tyres * m_gain;
         out[2 * s] += y;
-        out[2 * s + 1] += y * 0.97f;
+        out[2 * s + 1] += y * 0.97f + (squeal + grass) * 0.02f;
     }
 }
 

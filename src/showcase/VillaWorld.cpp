@@ -141,8 +141,31 @@ void initLandscape() {
              t.elapsed() * 1000.0, mm[0], mm[1], 0u);
 }
 
+// Phase 6 hotfix: the lawn meets the paving flush. The paving (entrance court, forecourt,
+// driveway) is laid at y = 0 while the estate lawn lies at -0.15, which left a 15-18 cm
+// vertical step along the paving edges: hidden by the grass, but a wheel running off it
+// hung in the air (8.6 cm of droop) and the car dropped hard. Like a laid turf edge the
+// ground now sits 1.5 cm below the paving within 0.3 m of it and eases back to the lawn
+// level over the next 2.5 m (a 6 % grade, which the suspension absorbs).
+namespace {
+float pavingDistance(float x, float z) {
+    auto rect = [&](float x0, float x1, float z0, float z1) {
+        float dx = std::max({x0 - x, x - x1, 0.0f}), dz = std::max({z0 - z, z - z1, 0.0f});
+        return std::sqrt(dx * dx + dz * dz);
+    };
+    return std::min({rect(-4.2f, 3.0f, -9.6f, -6.0f),       // entrance court
+                     rect(3.0f, 16.5f, -14.4f, -6.0f),      // forecourt
+                     rect(10.6f, 16.5f, -42.6f, -14.4f)});  // driveway to the gate
+}
+float flushWithPaving(float x, float z, float h) {
+    if (x < -8.0f || x > 21.0f || z < -46.0f || z > -5.9f) return h;
+    float w = 1.0f - smoothstep(0.3f, 2.8f, pavingDistance(x, z));
+    return h + (-0.015f - h) * w;
+}
+} // namespace
+
 float worldHeight(float x, float z) {
-    float est = estateTerrain(x, z);
+    float est = flushWithPaving(x, z, estateTerrain(x, z));
     float dOut = std::max({std::abs(x) - 23.5f, -38.0f - z, z - 35.5f, 0.0f});
     if (dOut <= 0.0f && !(std::abs(x - 13.55f) < 6.0f && z < -12.0f)) return est;
     float h = dOut > 8.0f ? landscape(x, z) : est + (landscape(x, z) - est) * smoothstep(0.0f, 8.0f, dOut);
@@ -151,7 +174,7 @@ float worldHeight(float x, float z) {
     h += (roadHeight(z) - h) * wR;
     float wD = (1.0f - smoothstep(3.6f, 6.0f, std::abs(x - 13.55f))) * smoothstep(-48.0f, -45.0f, z) * (1.0f - smoothstep(-16.0f, -12.0f, z));
     h += (-0.02f - h) * wD;
-    return h;
+    return flushWithPaving(x, z, h);
 }
 
 // ------------------------------------------------------------------------------------------
