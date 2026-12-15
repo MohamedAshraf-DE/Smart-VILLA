@@ -31,6 +31,7 @@ layout(std140, binding = 0) uniform FrameData {
     vec4 uWeather2;        // xyz camera velocity (m/s), w cover map depth range (m)
     mat4 uCarFrame;        // world -> car body frame (x left, y up, z forward; origin at the road)
     vec4 uCarInfo;         // x 1 = the car is in the scene
+    vec4 uFog2;            // Phase 8.1: x mountain factor (0 on the estate), y height-fog base (m), z falloff (m), w density
 };
 
 // Interior light probes (one per room). Box-shaped influence volumes.
@@ -38,13 +39,15 @@ layout(std140, binding = 2) uniform ProbeData {
     vec4 uProbeMin[MAX_PROBES];      // xyz box min, w = 1 if valid
     vec4 uProbeMax[MAX_PROBES];      // xyz box max, w = intensity
     vec4 uProbeCenter[MAX_PROBES];   // xyz capture position, w = max prefilter mip
+    vec4 uProbeUnionMin;             // box around all probes (+ fade margin): outside it only the sky
+    vec4 uProbeUnionMax;
 };
 
 layout(std140, binding = 1) uniform LightData {
     vec4  uSunDir;         // xyz direction TOWARDS the sun, w enabled
     vec4  uSunColor;       // rgb irradiance, w = sun angular radius (tan)
-    mat4  uSunViewProj[2]; // cascades: 0 = house + terrace (fine), 1 = whole site (coarse)
-    vec4  uSunShadow[2];   // x texel size (m), y depth range (m), z/w unused
+    mat4  uSunViewProj[3]; // fine, coarse, north road overlap
+    vec4  uSunShadow[3];   // texel size, depth range, overlap weight and north site edge (layer 2)
     ivec4 uLightCount;     // x number of local lights
     vec4  uAtlas;          // x tile scale in uv (1/tiles per row), y texel size uv, z tiles per row
 };

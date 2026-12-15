@@ -29,6 +29,9 @@ struct LocalLight {
     bool      castShadow = false;            // spot lights: shadow map tile in the atlas
     bool      contactShadow = false;         // short screen-space shadow ray (grounds nearby objects)
     float     sourceRadius = 0.02f;          // physical emitter size (m): widens tiny highlights
+    // Phase 8: > 0 gives a spot the vertical profile of a low-beam headlamp: brightest along
+    // the axis (just below the horizon), falling steeply towards the near ground, cut off above
+    float     beamProfile = 0.0f;
 };
 
 // Colour temperature (Kelvin) -> linear RGB, normalised so max channel = 1.

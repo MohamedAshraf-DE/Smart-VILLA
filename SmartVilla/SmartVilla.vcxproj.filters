@@ -16,6 +16,10 @@
     <Filter Include="src\showcase"><UniqueIdentifier>{5560a384-d7a5-5935-8cbe-6c627ff89252}</UniqueIdentifier></Filter>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="..\src\showcase\CarCockpit.cpp">
+      <Filter>src\showcase</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\showcase\CarFX.cpp"><Filter>src\showcase</Filter></ClCompile>
     <ClCompile Include="..\src\anim\Animator.cpp"><Filter>src\anim</Filter></ClCompile>
     <ClCompile Include="..\src\assets\ModelLoader.cpp"><Filter>src\assets</Filter></ClCompile>
     <ClCompile Include="..\src\audio\Audio.cpp"><Filter>src\audio</Filter></ClCompile>
@@ -50,8 +54,14 @@
     <ClCompile Include="..\src\showcase\VillaScene.cpp"><Filter>src\showcase</Filter></ClCompile>
     <ClCompile Include="..\src\showcase\VillaSite.cpp"><Filter>src\showcase</Filter></ClCompile>
     <ClCompile Include="..\src\showcase\VillaWorld.cpp"><Filter>src\showcase</Filter></ClCompile>
+    <ClCompile Include="..\src\showcase\MountainWorld.cpp"><Filter>src\showcase</Filter></ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="..\src\showcase\CarCockpit.h">
+      <Filter>src\showcase</Filter>
+    </ClInclude>
+    <ClInclude Include="..\src\showcase\CarFX.h"><Filter>src\showcase</Filter></ClInclude>
+    <ClInclude Include="..\src\render\Effects.h"><Filter>src\render</Filter></ClInclude>
     <ClInclude Include="..\src\anim\Animator.h"><Filter>src\anim</Filter></ClInclude>
     <ClInclude Include="..\src\assets\ModelLoader.h"><Filter>src\assets</Filter></ClInclude>
     <ClInclude Include="..\src\audio\Audio.h"><Filter>src\audio</Filter></ClInclude>
@@ -102,6 +112,7 @@
     <None Include="..\shaders\exposure.comp"><Filter>shaders</Filter></None>
     <None Include="..\shaders\fullscreen.vert"><Filter>shaders</Filter></None>
     <None Include="..\shaders\histogram.comp"><Filter>shaders</Filter></None>
+    <None Include="..\shaders\taa.comp"><Filter>shaders</Filter></None>
     <None Include="..\shaders\irradiance.frag"><Filter>shaders</Filter></None>
     <None Include="..\shaders\pbr.frag"><Filter>shaders</Filter></None>
     <None Include="..\shaders\pbr.vert"><Filter>shaders</Filter></None>

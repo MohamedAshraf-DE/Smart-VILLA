@@ -32,7 +32,9 @@ public:
     const char* modeName() const;
 
     void setMode(Mode m);
-    void setPose(const glm::vec3& pos, float yawDeg, float pitchDeg);
+    // rollDeg (Phase 8): the driving camera leans with the car and the driver's head; every
+    // other pose is level (roll 0)
+    void setPose(const glm::vec3& pos, float yawDeg, float pitchDeg, float rollDeg = 0.0f);
     void flyTo(const CameraBookmark& b, float seconds = 1.6f);   // eased transition
     void startCinematic(const std::vector<CameraBookmark>& path, float secondsPerSegment, bool loop);
     bool cinematicActive() const { return m_mode == Mode::Cinematic; }
@@ -44,6 +46,7 @@ public:
     void setFov(float deg) { m_fov = deg; }
     float yawDeg() const { return m_yaw; }
     float pitchDeg() const { return m_pitch; }
+    float rollDeg() const { return m_roll; }
 
     // Phase 5: physics walker (Jolt CharacterVirtual). When set, first-person movement asks
     // it to move the capsule with the desired horizontal velocity and returns the feet
@@ -61,6 +64,7 @@ private:
     Mode  m_mode = Mode::FirstPerson;
     glm::vec3 m_position{0.0f, 1.62f, 0.0f};
     float m_yaw = 0.0f, m_pitch = 0.0f;     // degrees; yaw 0 looks down -Z
+    float m_roll = 0.0f;                    // degrees about the view direction (driving camera only)
     float m_fov = 60.0f;
     float m_groundY = 0.0f;                 // floor under the feet (stairs: the current tread)
     bool  m_groundValid = false;

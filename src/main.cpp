@@ -23,8 +23,12 @@ __declspec(dllexport) unsigned long NvOptimusEnablement = 0x00000001;
 __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 }
 
+namespace sv::villa { void exportHeights(const std::string& path, float x0, float z0, int nx, int nz, float step); }
+
 int main(int argc, char** argv) {
     sv::AppOptions opt;
+    std::string exportHeights;
+    float exportGrid[5] = {-400, -800, 401, 401, 2};
 #ifdef _DEBUG
     opt.glDebug = true;   // KHR_debug context in Debug builds
 #endif
@@ -35,6 +39,8 @@ int main(int argc, char** argv) {
         else if (a == "--height") opt.height = std::atoi(next("900"));
         else if (a == "--fullscreen") opt.fullscreen = true;
         else if (a == "--windowed") opt.windowed = true;
+        else if (a == "--offscreen") opt.offscreen = true;
+        else if (a == "--no-taa") opt.taa = false;
         else if (a == "--rain") opt.rain = true;
         else if (a == "--vsync") opt.vsync = true;
         else if (a == "--novsync") opt.vsync = false;
@@ -45,18 +51,26 @@ int main(int argc, char** argv) {
         else if (a == "--only") opt.captureOnly = next("");
         else if (a == "--view") opt.benchmarkView = std::atoi(next("-1"));
         else if (a == "--drive") opt.benchmarkDrive = true;
+        else if (a == "--mountain") { opt.benchmarkDrive = true; opt.mountainDrive = true; }
+        else if (a == "--cockpit") opt.benchmarkCockpit = true;
         else if (a == "--garage") opt.garageTest = true;
         else if (a == "--edgetest") opt.edgeTest = true;
         else if (a == "--no-interp") opt.noInterp = true;
         else if (a == "--record") opt.recordDir = next("");
         else if (a == "--keytest") { opt.keytest = true; opt.capture = true; }
         else if (a == "--entrytest") { opt.entryTest = true; opt.capture = true; }
+        else if (a == "--cockpittest") { opt.cockpitTest = true; opt.capture = true; }
+        else if (a == "--drivetest") { opt.driveTest = true; opt.capture = true; }
         else if (a == "--look") { opt.looks.push_back(next("")); opt.capture = true; }
         else if (a == "--engine-sweep") opt.engineSweep = next("engine_sweep.wav");
         else if (a == "--music-test") opt.musicTest = next("music_test.wav");
+        else if (a == "--export-heights") {   // Phase 8: OUT X0 Z0 NX NZ STEP (base landscape for the Blender pipeline)
+            exportHeights = next("heights.f32");
+            for (float& v : exportGrid) v = static_cast<float>(std::atof(next("0")));
+        }
         else if (a == "--help" || a == "-h") {
-            std::printf("SmartVilla [--width W --height H] [--fullscreen] [--novsync] [--gldebug]\n"
-                        "           [--capture [--only TEXT]] [--benchmark SECONDS --label NAME [--view N]] [--record DIR [--drive|--garage]] [--garage [--no-interp]] [--keytest] [--look SPEC] [--windowed] [--rain]\n");
+            std::printf("SmartVilla [--width W --height H] [--fullscreen] [--novsync] [--offscreen] [--no-taa] [--gldebug]\n"
+                        "           [--capture [--only TEXT]] [--benchmark SECONDS --label NAME [--view N] [--drive [--cockpit]]] [--record DIR [--drive|--garage]] [--garage [--no-interp]] [--keytest] [--cockpittest] [--look SPEC] [--windowed] [--rain]\n");
             return 0;
         }
     }
@@ -66,6 +80,11 @@ int main(int argc, char** argv) {
     }
     sv::logInit(sv::paths::output("logs") + "smartvilla.log");
     LOG_INFO("Smart Villa Phase 7 | root %s", sv::paths::root().c_str());
+    if (!exportHeights.empty()) {   // --export-heights (Phase 8): no window, just the height function
+        sv::villa::exportHeights(exportHeights, exportGrid[0], exportGrid[1], static_cast<int>(exportGrid[2]),
+                                 static_cast<int>(exportGrid[3]), exportGrid[4]);
+        return 0;
+    }
     if (!opt.musicTest.empty()) {   // --music-test OUT.wav (Phase 7): the music decks through the mixer, no device
         namespace m = sv::audio::music;
         if (!m::init(sv::paths::root() + "Music")) return 1;

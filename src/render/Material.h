@@ -19,7 +19,7 @@
 namespace sv {
 
 enum class AlphaMode { Opaque = 0, Mask = 1, Glass = 2, Additive = 3 };
-enum class ShadingModel { Standard = 0, Foliage = 1, Flame = 2, Screen = 3, Water = 4, Terrain = 5, Sea = 6 };
+enum class ShadingModel { Standard = 0, Foliage = 1, Flame = 2, Screen = 3, Water = 4, Terrain = 5, Sea = 6, Road = 7 };
 
 struct Material {
     std::string name;
@@ -48,6 +48,7 @@ struct Material {
     float        alphaCutoff = 0.5f;
     bool         doubleSided = false;
     ShadingModel shading = ShadingModel::Standard;
+    float        layer = 0.0f;   // shading-model sub-type (Road: 0 asphalt, 1 white paint, 2 yellow paint; 3 retaining wall, 4 guardrail)
     float        transmission = 0.0f;      // glass: fraction of light passing through
     bool         castShadow = true;
     bool         alphaToCoverage = true;   // Mask materials: MSAA coverage from alpha (smooth leaf edges)
@@ -61,6 +62,7 @@ struct Material {
     // Vegetation wind (vertex animation): x sway at the top (m), y leaf flutter (m),
     // z plant height (m), w phase variation
     glm::vec4 wind{0.0f};
+    glm::vec2 forestTree{0.0f};   // nominal height, impostor flag (independent of wind toggle)
     // Distance fade (instanced lawn grass): between x and y metres from the camera each
     // instance shrinks into the ground in the vertex shader (no popping, no pre-pass
     // mismatch). 0 = off.

@@ -50,11 +50,11 @@
                      faces per frame while lighting changes (fades, doors, day phase)
  3 Light culling     compute shader: 64 px tiles × 24 log depth slices, max 64 lights per
                      cluster, from up to 256 lights
- 4 Prepass + SSAO    depth + view-space normals (single-sample): SSAO, contact shadows, SSR, water depth
+ 4 Prepass + SSAO    depth, view normals and motion (single sample) for SSAO, SSR, water and TAA
  5 Main pass         4× MSAA RGBA16F: depth-only pre-pass into the MSAA target, then opaque PBR
                      with depth test LEQUAL (each sample shaded once) → sky → transparent
                      (glass, water: dual-source blending, back to front) → resolve
- 6 Reflection hist.  copy of the HDR frame (mip-mapped): source of next frame's SSR
+ 6 Temporal resolve  scene-linear HDR and signed view depth in a mip chain shared with next frame's SSR
  7 Exposure          128-bin log-luminance histogram, percentile mean, per-phase clamps,
                      exponential adaptation in EV/s
  8 Bloom             6-level progressive down/up-sample

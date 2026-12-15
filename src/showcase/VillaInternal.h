@@ -132,4 +132,12 @@ void initLandscape();                    // FastNoise2 noise grid (once)
 void buildWorld(Ctx& c, SceneNode* root);
 void buildRooftop(Ctx& c, SceneNode* root);   // roof terrace furnishing (VillaWorld.cpp)
 
+// Phase 8: the mountain road north of the estate (MountainWorld.cpp; data from world/export)
+constexpr float MOUNTAIN_X0 = -120.0f, MOUNTAIN_X1 = 336.0f, MOUNTAIN_Z0 = -624.0f, MOUNTAIN_Z1 = -48.0f;
+bool  initMountain();                          // loads the exported terrain / route (once); false if missing
+bool  inMountainRegion(float x, float z);      // inside the mountain terrain mesh (rings skip their cells there)
+float mountainHeight(float x, float z, float h);   // base height -> with the mountain relief and the graded road
+void  setMountainEnabled(bool on);             // off while exporting the base landscape for the design scripts
+void  buildMountain(Ctx& c, SceneNode* root, const MaterialPtr& terrainMat);
+
 } // namespace sv::villa

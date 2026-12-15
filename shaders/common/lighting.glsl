@@ -59,17 +59,24 @@ float sunShadowCascade(int c, vec3 P, vec3 Ng, bool pcss) {
         float distance = (zr - blockerSum / blockers) * uSunShadow[c].y;
         penumbraTexels = clamp(distance * 2.0 * uSunColor.w / texel, 1.0, 24.0);
     }
+    // the four outermost taps first: when they agree the whole kernel is in full light or full
+    // shadow (most of a forest), and the other twelve would return the same value
+    const int OUTER[4] = int[](0, 1, 7, 13);
     float lit = 0.0;
-    for (int i = 0; i < 16; ++i)
+    for (int k = 0; k < 4; ++k)
+        lit += texture(uSunShadowCmp, vec4(sc.xy + rot * POISSON[OUTER[k]] * penumbraTexels * texelUV, float(c), zr));
+    if (lit < 0.001 || lit > 3.999) return lit * 0.25;
+    for (int i = 0; i < 16; ++i) {
+        if (i == 0 || i == 1 || i == 7 || i == 13) continue;
         lit += texture(uSunShadowCmp, vec4(sc.xy + rot * POISSON[i] * penumbraTexels * texelUV, float(c), zr));
+    }
     return lit / 16.0;
 }
 
 // Both cascades use PCSS (penumbra from blocker distance, so a 7 m tree casts the same
 // soft-edged shadow on either side of the split) and are cross-faded over the outer 16%
 // of cascade 0 - a hard switch showed as a straight seam across the lawn.
-float sunShadow(vec3 P, vec3 Ng) {
-    if (uFeatures.x < 0.5) return 1.0;
+float mainSunShadow(vec3 P, vec3 Ng) {
     float s0 = sunShadowCascade(0, P, Ng, true);
     if (s0 < 0.0) {
         float s1 = sunShadowCascade(1, P, Ng, true);
@@ -83,6 +90,21 @@ float sunShadow(vec3 P, vec3 Ng) {
         if (s1 >= 0.0) s0 = mix(s0, s1, w);
     }
     return s0;
+}
+
+float sunShadow(vec3 P, vec3 Ng) {
+    if (uFeatures.x < 0.5) return 1.0;
+    // Fade in by receiver position beyond the site. At the handoff even
+    // receivers behind the camera use the overlap map, then fade back to
+    // the moving pair. The original estate views retain their two maps.
+    float north = uSunShadow[2].w;
+    float blend = uSunShadow[2].z * max(smoothstep(0.0, 12.0, north - P.z),
+                                        smoothstep(8.0, 25.0, north - uCamPos.z));
+    if (blend <= 0.0) return mainSunShadow(P, Ng);
+    float road = sunShadowCascade(2, P, Ng, true);
+    if (road < 0.0) return mainSunShadow(P, Ng);
+    if (blend >= 1.0) return road;
+    return mix(mainSunShadow(P, Ng), road, blend);
 }
 
 // ---------------------------------------------------------------------------------
@@ -191,6 +213,8 @@ void sampleSky(vec3 N, vec3 R, float roughness, out vec3 irr, out vec3 pre) {
 
 void sampleIndirect(vec3 P, vec3 N, vec3 R, float roughness, out vec3 irr, out vec3 pre) {
     int count = int(uFeatures3.w + 0.5);
+    // outside every probe box (the whole exterior, the mountain road) the loop finds nothing
+    if (any(lessThan(P, uProbeUnionMin.xyz)) || any(greaterThan(P, uProbeUnionMax.xyz))) count = 0;
     int best0 = -1, best1 = -1;
     float w0 = 0.0, w1 = 0.0;
     for (int i = 0; i < count; ++i) {

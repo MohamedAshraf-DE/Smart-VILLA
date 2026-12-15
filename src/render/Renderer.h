@@ -2,7 +2,7 @@
 // Frame pipeline (clustered forward HDR renderer):
 //
 //   1. Draw list    scene graph -> world matrices, LOD selection, bounds
-//   2. Sun shadows  2 fixed cascades (4096^2 array), re-rendered only when the sun or a
+//   2. Sun shadows  2 main cascades + road overlap (4096^2 array), re-rendered only when the sun or a
 //                   shadow caster changed (hash of the casters' transforms)
 //   3. Spot shadows perspective depth maps in a 4096^2 atlas (16 tiles), cached the same way
 //   4. Probes       per-room cube-map probes, updated incrementally (a few faces per
@@ -12,12 +12,13 @@
 //   7. SSAO         hemisphere AO + depth-aware blur
 //   8. Main pass    4x MSAA RGBA16F: opaque PBR (instanced draws) -> sky -> copy of the
 //                   opaque image (refraction) -> glass / water / flames (dual-source blending)
-//   9. Resolve      MSAA -> HDR texture; copy kept for next frame's reflections
+//   9. Resolve      MSAA -> temporal HDR resolve, shared with next frame's reflections
 //  10. Exposure     luminance histogram (compute) -> trimmed mean -> EV-space adaptation
 //  11. Bloom        6-level down/up-sample chain
 //  12. Tone map     exposure, colour grade, AgX, sRGB encode, dither -> LDR target
 //  13. Overlay      UI drawn by the application, then blit to the window
 #include "diag/Profiler.h"
+#include "render/Effects.h"
 #include "render/Environment.h"
 #include "render/GpuTypes.h"
 #include "render/IBL.h"
@@ -53,9 +54,10 @@ struct RenderSettings {
     bool specular = true;
     bool bloom = true;
     bool msaa = true;
+    bool taa = true;
     bool autoExposure = true;
     bool fog = true;
-    bool wind = true;
+    bool wind = true;          // Phase 8.3: J toggles; the vegetation eases to rest / into the wind (~1.5 s)
     ToneMapper toneMapper = ToneMapper::AgX;
     float exposureEV = 0.0f;           // user compensation (stops)
     float manualExposure = 0.35f;
@@ -98,24 +100,29 @@ public:
     void resize(int width, int height);
     bool loadEnvironment(Scene& scene);       // all HDRI skies -> background, IBL, extracted sun
     void updateSunFromEnvironment(Scene& scene);
+    void skyPair(const EnvironmentSettings& e, int& a, int& b, float& t, float& rainMix) const;
     void render(Scene& scene, const Camera& camera, float dt, float time);
     void beginOverlay();                      // binds the LDR target for UI drawing
     void present();                           // blit to window, end GPU profiling of the frame
     void blitToWindow();   // LDR target -> window (loading screen: no frame profiling)
     bool saveScreenshot(const std::string& path);
     bool reloadShaders();
-    void resetExposure() { m_resetAdaptation = true; }
+    void resetExposure() { m_resetAdaptation = true; invalidateHistory(); }
     // Phase 6 hotfix: the next frame is a camera cut (getting in / out of the car, cockpit
     // toggle): screen-space reflections must not reuse the previous viewpoint's image.
-    void cameraCut() { m_cameraCut = true; m_resetAdaptation = true; }   // + exposure settles at once, as in a film cut
-    bool m_cameraCut = false;
+    void cameraCut() { resetExposure(); }
+    void invalidateHistory() { m_hasPrevFrame = false; }
     float adaptedLuminance();                 // reads back the adapted luminance (small sync)
     float currentExposure();                  // exposure the tone mapper is applying right now
-    void invalidateShadows() { m_sunShadowHash[0] = m_sunShadowHash[1] = 0; m_sunDynHash[0] = m_sunDynHash[1] = 1; m_spotTileHash.clear(); }
+    void invalidateShadows() { for (auto& h : m_sunShadowHash) h = 0; for (auto& h : m_sunDynHash) h = 1; m_spotTileHash.clear(); }
     // Light probes: full synchronous multi-bounce capture (start-up / scene change).
-    void requestFullProbeCapture() { m_probesNeedFull = true; }
+    void requestFullProbeCapture() { invalidateHistory(); m_probesNeedFull = true; }
 
     RenderSettings settings;
+    // Phase 8: exposure offset of the current view, in stops, on top of the auto exposure and
+    // the user's compensation. In the driver's seat the eyes adapt to the bright road ahead,
+    // not to the dark cabin that fills most of the frame (and the histogram).
+    float viewExposureEV = 0.0f;
     // Phase 7: rain. Set by the app each frame; all zero = the clear-weather image, unchanged.
     struct Weather {
         float rain = 0.0f;               // falling rain 0..1 (drops, sky, light, fog)
@@ -124,6 +131,8 @@ public:
         glm::mat4 carInv{1.0f};          // world -> car body frame: no drops in the car, a dry cabin
         bool car = false;
     } weather;
+    // Phase 8.4: effect sprites of this frame (tyre smoke, sparks, flames, skid marks)
+    std::vector<FxSprite> effects;
     // height of the highest static surface above (x, z) from the rain cover map (-1e9 if none
     // or the map is not built yet): the app's indoor / outdoor test for the rain sound
     float rainCoverHeight(float x, float z) const;
@@ -144,8 +153,19 @@ private:
         AABB bounds;
         float distance;
         bool dynamic;
+        int motionIndex = -1;   // only changed transforms need a previous matrix
         float lodFade = 1.0f;   // dithered LOD cross-fade code, see shaders/common/lodfade.glsl
+        bool lod = false;       // part of a distance LOD level (its mesh switches as the camera moves)
+        glm::mat3 normal{1.0f}; // inverse transpose of the model's 3x3
     };
+    // cached draw items of a frozen (static) subtree: one gate per LOD level
+    struct FrozenGate { glm::vec3 origin; float lodMin, lodMax; int first, count; };
+    struct FrozenSet {
+        std::vector<FrozenGate> gates; std::vector<DrawItem> items; int ungated = 0;
+        glm::vec3 origin{0.0f}; float maxVisible2 = 1e30f;   // squared distance beyond which nothing of it is drawn
+    };
+    std::vector<FrozenSet> m_frozen;
+    bool cacheFrozen(SceneNode& n);
     struct Batch {
         const Mesh* mesh;
         const Material* material;
@@ -173,6 +193,8 @@ private:
     void bindLightingTextures(bool capture);
     void bindGrass(const Scene& scene);   // Phase 6: lawn blade map + uniforms
     GLuint m_grassTex = 0;
+    glm::vec3 m_eye{0.0f};
+    float m_mountain = 0.0f;   // 0 on the estate, 1 out on the mountain road (Phase 8.1 atmosphere)   // camera position of the current frame (shadow cascades)
     const void* m_grassData = nullptr;
     void renderSunShadows(const Scene& scene);
     void renderSpotShadows(const Scene& scene);
@@ -201,7 +223,18 @@ private:
     RenderStats m_stats;
 
     Shader m_pbr, m_prepass, m_shadowShader, m_sky, m_ssao, m_ssaoBlur, m_bloomDown, m_bloomUp, m_tonemap;
-    Shader m_clusterCull, m_histogram, m_exposure;
+    Shader m_clusterCull, m_histogram, m_exposure, m_velocity, m_taa;
+    GLuint m_motion = 0, m_motionSSBO = 0, m_nextColor = 0;
+    std::vector<glm::mat4> m_previousModels;
+    bool m_temporal = false;
+    unsigned m_renderFrame = 0;
+    int m_sample = 0;
+    glm::vec2 m_jitter{0.0f};
+    glm::vec3 m_prevForward{0.0f};
+    float m_prevFov = 0.0f, m_prevTime = 0.0f;
+    // Phase 8.3: wind amount 0..1 eased towards settings.wind (and last frame's, for motion vectors)
+    float m_windAmount = 1.0f, m_prevWindAmount = 1.0f;
+    void resolveTemporal();
     // Phase 7: rain cover map (built once, the first time it rains) and the drops
     Shader m_rain;
     GLuint m_rainMap = 0, m_rainFBO = 0;
@@ -212,6 +245,10 @@ private:
     static constexpr int kRainMapSize = 2048;
     void buildRainMap(const Scene& scene);
     void renderRain();
+    void renderEffects();
+    Shader m_fx;
+    GLuint m_fxSSBO = 0;
+    size_t m_fxCapacity = 0;
 
     GLuint m_frameUBO = 0, m_lightUBO = 0, m_probeUBO = 0, m_emptyVAO = 0;
     GLuint m_instanceSSBO = 0, m_lightSSBO = 0, m_spotMatrixSSBO = 0, m_clusterCountSSBO = 0, m_clusterLightSSBO = 0;
@@ -232,7 +269,7 @@ private:
     int m_spotAtlasSize = 4096, m_spotTile = 1024;
     std::vector<int> m_spotLights;          // scene light index per tile
     std::vector<glm::mat4> m_spotMatrices;
-    unsigned long long m_sunShadowHash[2] = {0, 0}, m_sunDynHash[2] = {0, 0};
+    unsigned long long m_sunShadowHash[ShadowMap::kCascades] = {}, m_sunDynHash[ShadowMap::kCascades] = {};
     std::vector<unsigned long long> m_spotTileHash;
 
     // targets

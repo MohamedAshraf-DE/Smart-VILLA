@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 namespace sv {
 
@@ -31,7 +32,16 @@ glm::vec3 Camera::forward() const {
 }
 
 glm::mat4 Camera::view() const {
-    return glm::lookAt(m_position, m_position + forward(), glm::vec3(0, 1, 0));
+    const glm::vec3 f = forward();
+    glm::vec3 up(0, 1, 0);
+    if (m_roll != 0.0f) {   // level up vector turned about the view direction
+        glm::vec3 right = glm::cross(f, up);
+        if (glm::dot(right, right) > 1e-8f) {
+            glm::vec3 level = glm::normalize(glm::cross(glm::normalize(right), f));
+            up = glm::angleAxis(glm::radians(m_roll), f) * level;
+        }
+    }
+    return glm::lookAt(m_position, m_position + f, up);
 }
 
 glm::mat4 Camera::projection(float aspect) const {
@@ -57,10 +67,11 @@ void Camera::setMode(Mode m) {
     if (m == Mode::FirstPerson && m_mode == Mode::Orbit && !noclip)
         m_groundValid = false;   // re-find the floor under the camera
     m_mode = m;
+    if (m != Mode::Follow) m_roll = 0.0f;
 }
 
-void Camera::setPose(const glm::vec3& pos, float yawDeg, float pitchDeg) {
-    m_position = pos; m_yaw = yawDeg; m_pitch = pitchDeg;
+void Camera::setPose(const glm::vec3& pos, float yawDeg, float pitchDeg, float rollDeg) {
+    m_position = pos; m_yaw = yawDeg; m_pitch = pitchDeg; m_roll = rollDeg;
     m_transition = false;
     m_groundValid = false;
 }

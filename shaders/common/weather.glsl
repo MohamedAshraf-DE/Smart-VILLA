@@ -23,7 +23,8 @@ float rainExposure(vec3 P) {
 }
 
 // The car is not in the cover map (it moves): its body box keeps drops out, and its cabin
-// (below the roof, between the pillars) stays dry
+// (below the roof, between the pillars; Phase 8: out to the door cards and, below the
+// windscreen, forward over the dashboard) stays dry
 bool inCarBody(vec3 p) {
     if (uCarInfo.x < 0.5) return false;
     vec3 l = (uCarFrame * vec4(p, 1.0)).xyz;
@@ -32,7 +33,7 @@ bool inCarBody(vec3 p) {
 bool inCarCabin(vec3 p) {
     if (uCarInfo.x < 0.5) return false;
     vec3 l = (uCarFrame * vec4(p, 1.0)).xyz;
-    return abs(l.x) < 0.82 && l.y > 0.2 && l.y < 1.22 && l.z > -1.25 && l.z < 0.95;
+    return abs(l.x) < (l.y < 0.99 ? 0.87 : 0.70) && l.y > 0.2 && l.y < 1.30 && l.z > -1.25 && l.z < (l.y < 0.99 ? 1.08 : 0.95);
 }
 
 float wHash(vec2 p) {

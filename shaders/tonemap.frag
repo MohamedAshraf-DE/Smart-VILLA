@@ -9,6 +9,7 @@ layout(binding = 0) uniform sampler2D uHDR;
 layout(binding = 1) uniform sampler2D uBloom;
 layout(std430, binding = 8) readonly buffer Exposure { float adaptedLog2; float targetLog2; float autoExposure; float measuredLog2; };
 uniform float uBloomStrength;
+uniform int uTemporal;
 uniform float uExposureEV;       // compensation in stops
 uniform int   uAutoExposure;
 uniform float uManualExposure;
@@ -62,6 +63,15 @@ float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.545
 void main() {
     vec3 c = texture(uHDR, vUV).rgb;
     if (uRawDebug == 1) { outColor = vec4(linearToSRGB(c), 1.0); return; }
+    // Bounded display detail boost, never fed back into the temporal history.
+    if (uTemporal != 0 && uWake.z <= 0.5) {
+        vec3 avg = 0.25 * (textureOffset(uHDR, vUV, ivec2(-1, 0)).rgb +
+                           textureOffset(uHDR, vUV, ivec2(1, 0)).rgb +
+                           textureOffset(uHDR, vUV, ivec2(0, -1)).rgb +
+                           textureOffset(uHDR, vUV, ivec2(0, 1)).rgb);
+        float strength = texture(uHDR, vUV).a < 0.0 ? 0.20 : 0.38;
+        c += clamp(strength * (c - avg), -0.12 * c, 0.12 * c);
+    }
     if (uWake.z > 0.5) {   // waking eyes do not focus yet: a 16-tap golden-angle disc blur
         vec2 px = 1.0 / vec2(textureSize(uHDR, 0));
         vec3 acc = c;

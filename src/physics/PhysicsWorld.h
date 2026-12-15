@@ -60,6 +60,18 @@ struct VehicleState {
     float slip[4]{};                      // longitudinal slip ratio per wheel
     float lateralSlip[4]{};               // slip angle per wheel (rad)
     bool paved[4]{};                      // contact on the paving / floors (static boxes), not the terrain
+    // Phase 8.4: driving dynamics
+    float bodySlip = 0.0f;                // angle between the nose and the direction of travel (rad, + = sliding to the left)
+    float yawRate = 0.0f;                 // rad/s about the body's up axis (+ = turning left)
+    float drift = 0.0f;                   // 0..1: how far the car is in a (sustained) slide
+    bool nitro = false;                   // the nitrous boost acted in the last step
+};
+
+// Phase 8.4: the car body hitting something (barrier, tree, wall, the ground on a landing)
+struct VehicleImpact {
+    glm::vec3 point{0.0f}, normal{0.0f};  // world contact point; normal from the car into the obstacle
+    float speed = 0.0f;                   // closing speed (impact) or sliding speed (scrape), m/s
+    bool scrape = false;                  // a persisting contact sliding along (metal grinding)
 };
 
 class PhysicsWorld {
@@ -89,6 +101,11 @@ public:
     // ---- car -----------------------------------------------------------------------
     bool createVehicle(const VehicleParams& p, const glm::vec3& pos, float yawDeg);
     void setVehicleInput(float forward, float right, float brake, float handBrake);
+    // Phase 8.4: nitrous oxide boost while on (more engine torque and a push along the nose,
+    // only with the tyres on the ground)
+    void setVehicleNitro(bool on);
+    // contacts of the car body since the last call (impacts and scrapes), oldest first
+    std::vector<VehicleImpact> takeVehicleImpacts();
     VehicleState vehicleState() const;            // interpolated between the last two fixed steps
     void setInterpolation(bool on);
     void resetVehicle(const glm::vec3& pos, float yawDeg);

@@ -14,7 +14,9 @@ namespace sv::audio {
 
 struct EngineControl;
 
-enum class Sfx { Click, DoorOpen, DoorClose, SlideOpen, SlideClose, GateMotor, CarDoor, EngineStart, Beep, Count };
+// Phase 8.4: Impact (body hitting a barrier / tree: thump + metal clang), Scrape (a short burst
+// of metal grinding, repeated while sliding along a rail), Nitro (whoosh), Pop (exhaust backfire)
+enum class Sfx { Click, DoorOpen, DoorClose, SlideOpen, SlideClose, GateMotor, CarDoor, EngineStart, Beep, Impact, Scrape, Nitro, Pop, Count };
 
 bool init();
 void shutdown();

@@ -19,7 +19,10 @@
 #include <Jolt/Physics/Character/CharacterVirtual.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
+#include <Jolt/Physics/Collision/Shape/TaperedCylinderShape.h>
 #include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
+#include <Jolt/Physics/Collision/Shape/MeshShape.h>
 #include <Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
@@ -36,6 +39,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdarg>
+#include <mutex>
 #include <thread>
 
 namespace sv {
@@ -109,11 +113,13 @@ struct PhysicsWorld::Impl {
     ObjectPairFilter objPair;
     std::unique_ptr<PhysicsSystem> system;
     std::vector<BodyID> statics;
+    BodyID road;                       // Phase 8: the mountain road's triangle mesh (paved)
     struct Kin { int item; BodyID body; glm::vec3 localCenter; glm::mat4 last{0.0f}; };
     std::vector<Kin> kinematic;
     Ref<CharacterVirtual> character;
     bool characterEnabled = true;
     Body* car = nullptr;
+    float roadStart = 0.0f;
     Ref<VehicleConstraint> vehicle;
     Ref<VehicleCollisionTester> tester;
     float accumulator = 0.0f;
@@ -128,6 +134,22 @@ struct PhysicsWorld::Impl {
     struct Gearbox { int gear = 0; float switchLeft = 0.0f, releaseLeft = 0.0f, latency = 0.0f; } gearbox;
     float inputForward = 0.0f, inputBrake = 0.0f, brakeRpm = 0.0f, traction = 1.0f;   // brakeRpm > 0: engine rpm to show after the step
     void shift(float dt);
+    // Phase 8.4: arcade-leaning driving dynamics (see assist()) and body contacts
+    float inputRight = 0.0f, inputHand = 0.0f, baseTorque = 900.0f;
+    float drift = 0.0f, bodySlip = 0.0f, yawRate = 0.0f, prevSlip = 0.0f;
+    bool slipRateInit = false;
+    bool nitro = false, nitroActive = false;
+    void assist(float dt);
+    struct Contacts final : public ContactListener {
+        Impl& w;
+        explicit Contacts(Impl& impl) : w(impl) {}
+        void OnContactAdded(const Body& a, const Body& b, const ContactManifold& mf, ContactSettings&) override { handle(a, b, mf, false); }
+        void OnContactPersisted(const Body& a, const Body& b, const ContactManifold& mf, ContactSettings&) override { handle(a, b, mf, true); }
+        void handle(const Body& a, const Body& b, const ContactManifold& mf, bool persisted);
+    };
+    std::unique_ptr<Contacts> contacts;
+    std::mutex impactLock;
+    std::vector<VehicleImpact> impacts;
 };
 
 namespace {
@@ -173,6 +195,7 @@ bool PhysicsWorld::init() {
 void PhysicsWorld::shutdown() {
     if (!m || !m->ready) return;
     BodyInterface& bi = m->system->GetBodyInterface();
+    m->system->SetContactListener(nullptr);
     if (m->vehicle) {
         m->system->RemoveStepListener(m->vehicle);
         m->system->RemoveConstraint(m->vehicle);
@@ -183,6 +206,7 @@ void PhysicsWorld::shutdown() {
     for (BodyID id : m->statics) { bi.RemoveBody(id); bi.DestroyBody(id); }
     m->kinematic.clear();
     m->statics.clear();
+    m->road = BodyID();
     m->character = nullptr;
     m->tester = nullptr;
     m->system.reset();
@@ -211,7 +235,7 @@ void PhysicsWorld::buildStatic(const Scene& scene, const Animator& animator, con
         ++boxes;
     };
     for (size_t i = 0; i < scene.colliders.size(); ++i)
-        if (!owned[i]) addBox(scene.colliders[i].box);
+        if (!owned[i] && scene.colliders[i].trunkRadius <= 0.0f) addBox(scene.colliders[i].box);
     for (const AABB& w : scene.walkSurfaces) addBox(w);
     auto result = compound.Create();
     if (result.HasError()) {
@@ -222,15 +246,93 @@ void PhysicsWorld::buildStatic(const Scene& scene, const Animator& animator, con
         m->statics.push_back(bi.CreateAndAddBody(s, EActivation::DontActivate));
     }
 
+    // A separate compound keeps tyres on rocks and roots off the paved
+    // surface classification. Shape origins are local to avoid precision loss.
+    StaticCompoundShapeSettings forest;
+    int trunks = 0, hulls = 0;
+    for (const Collider& col : scene.colliders) {
+        const float r = col.trunkRadius;
+        if (!col.enabled || r <= 0.0f) continue;
+        TaperedCylinderShapeSettings trunk(col.box.size().y * 0.5f, r * 0.74f, r * 1.07f, 0.015f);
+        auto shape = trunk.Create();
+        if (shape.HasError()) { LOG_ERROR("jolt: trunk: %s", shape.GetError().c_str()); continue; }
+        forest.AddShape(J(col.box.center()), Quat::sIdentity(), shape.Get());
+        ++trunks;
+    }
+    for (const auto& points : scene.roadsideHulls) {
+        if (points.size() < 4) continue;
+        Array<Vec3> local;
+        for (const auto& p : points) local.push_back(J(p - points.front()));
+        ConvexHullShapeSettings hull(local, 0.01f);
+        auto shape = hull.Create();
+        if (shape.HasError()) { LOG_WARN("jolt: roadside hull: %s", shape.GetError().c_str()); continue; }
+        forest.AddShape(J(points.front()), Quat::sIdentity(), shape.Get());
+        ++hulls;
+    }
+    if (trunks + hulls > 0) {
+        auto shape = forest.Create();
+        if (shape.HasError()) LOG_ERROR("jolt: forest compound: %s", shape.GetError().c_str());
+        else {
+            BodyCreationSettings s(shape.Get(), RVec3::sZero(), Quat::sIdentity(), EMotionType::Static, Layers::NON_MOVING);
+            s.mFriction = 0.75f;
+            m->statics.push_back(bi.CreateAndAddBody(s, EActivation::DontActivate));
+            LOG_INFO("jolt: %d tapered trunks, %d roadside hulls", trunks, hulls);
+        }
+    }
+
+    auto triangles = [](const std::vector<glm::vec3>& soup) {
+        TriangleList tris;
+        tris.reserve(soup.size() / 3);
+        for (size_t i = 0; i + 2 < soup.size(); i += 3)
+            tris.push_back(Triangle(Float3(soup[i].x, soup[i].y, soup[i].z), Float3(soup[i + 1].x, soup[i + 1].y, soup[i + 1].z),
+                                    Float3(soup[i + 2].x, soup[i + 2].y, soup[i + 2].z)));
+        return tris;
+    };
+    // Phase 8.3: guardrails, retaining walls and poles are their own body. They used to share
+    // the road's tyre-on-asphalt friction (1.0), so a body panel scraping a guardrail gripped
+    // it and the car was yanked round into the rail; painted steel and concrete on a car's
+    // flank slide (~0.3), with a little restitution so a glancing hit deflects the car.
+    if (!scene.barrierTriangles.empty()) {
+        MeshShapeSettings ms(triangles(scene.barrierTriangles));
+        auto r = ms.Create();
+        if (r.HasError()) LOG_ERROR("jolt: roadside barrier mesh failed: %s", r.GetError().c_str());
+        else {
+            BodyCreationSettings s(r.Get(), RVec3::sZero(), Quat::sIdentity(), EMotionType::Static, Layers::NON_MOVING);
+            s.mFriction = 0.3f;
+            s.mRestitution = 0.12f;
+            s.mEnhancedInternalEdgeRemoval = true;
+            m->statics.push_back(bi.CreateAndAddBody(s, EActivation::DontActivate));
+            LOG_INFO("jolt: roadside barriers: %zu triangles", scene.barrierTriangles.size() / 3);
+        }
+    }
+    // Phase 8: the mountain road (asphalt, ditches, junction, plaza) as one triangle mesh
+    if (!scene.collisionTriangles.empty()) {
+        MeshShapeSettings ms(triangles(scene.collisionTriangles));
+        auto r = ms.Create();
+        if (r.HasError()) LOG_ERROR("jolt: road mesh failed: %s", r.GetError().c_str());
+        else {
+            BodyCreationSettings s(r.Get(), RVec3::sZero(), Quat::sIdentity(), EMotionType::Static, Layers::NON_MOVING);
+            s.mFriction = 1.0f;
+            s.mEnhancedInternalEdgeRemoval = true;
+            m->roadStart = scene.siteBounds.min.z;
+            m->road = bi.CreateAndAddBody(s, EActivation::DontActivate);
+            m->statics.push_back(m->road);
+            LOG_INFO("jolt: mountain road mesh: %zu triangles", scene.collisionTriangles.size() / 3);
+        }
+    }
+
     // terrain: fine field (0.5 m) around the property, coarse field (4 m) for the landscape
-    // with a no-collision hole under the fine one
-    auto field = [&](float x0, float z0, float step, uint32 n, float holeHalf) {
+    // with a no-collision hole under the fine one. Phase 8: a third fine field over the
+    // mountain road region (Scene::fineTerrain), with holes in the other two beneath it.
+    const glm::vec4 ft = scene.fineTerrain;
+    const float ftX1 = ft.x + (ft.w - 1.0f) * ft.z, ftZ1 = ft.y + (ft.w - 1.0f) * ft.z;
+    auto inFine = [&](float x, float z) { return ft.w > 0.0f && x > ft.x + 1e-3f && x < ftX1 - 1e-3f && z > ft.y + 1e-3f && z < ftZ1 - 1e-3f; };
+    auto field = [&](float x0, float z0, float step, uint32 n, const std::function<bool(float, float)>& hole) {
         std::vector<float> h(static_cast<size_t>(n) * n);
         for (uint32 iz = 0; iz < n; ++iz)
             for (uint32 ix = 0; ix < n; ++ix) {
                 float x = x0 + ix * step, z = z0 + iz * step;
-                bool hole = holeHalf > 0 && std::abs(x) < holeHalf && std::abs(z) < holeHalf;
-                h[static_cast<size_t>(iz) * n + ix] = hole ? HeightFieldShapeConstants::cNoCollisionValue : terrain(x, z);
+                h[static_cast<size_t>(iz) * n + ix] = hole && hole(x, z) ? HeightFieldShapeConstants::cNoCollisionValue : terrain(x, z);
             }
         HeightFieldShapeSettings hs(h.data(), Vec3(x0, 0, z0), Vec3(step, 1, step), n);
         hs.mBitsPerSample = 8;
@@ -241,11 +343,13 @@ void PhysicsWorld::buildStatic(const Scene& scene, const Animator& animator, con
         m->statics.push_back(bi.CreateAndAddBody(s, EActivation::DontActivate));
     };
     if (terrain) {
-        field(-128.0f, -128.0f, 0.5f, 512, 0.0f);
-        field(-1024.0f, -1024.0f, 4.0f, 512, 124.0f);
+        // the region field ends half a cell inside the others' holes: no gap at the seams
+        field(-128.0f, -128.0f, 0.5f, 512, [&](float x, float z) { return inFine(x, z); });
+        field(-1024.0f, -1024.0f, 4.0f, 512, [&](float x, float z) { return (std::abs(x) < 124.0f && std::abs(z) < 124.0f) || inFine(x, z); });
+        if (ft.w > 0.0f) field(ft.x, ft.y, ft.z, static_cast<uint32>(ft.w), nullptr);
     }
     m->system->OptimizeBroadPhase();
-    LOG_INFO("jolt: static world: %d boxes in a compound + 2 terrain height fields", boxes);
+    LOG_INFO("jolt: static world: %d boxes in a compound + %d terrain height fields", boxes, ft.w > 0.0f ? 3 : 2);
 }
 
 void PhysicsWorld::buildKinematic(Animator& animator) {
@@ -301,7 +405,14 @@ void PhysicsWorld::step(float dt) {
     // fixed 60 Hz steps (stable suspension at any frame rate), at most 4 per frame
     m->accumulator = std::min(m->accumulator + dt, 4.0f / 60.0f);
     while (m->accumulator >= 1.0f / 60.0f) {
-        if (m->vehicle) m->shift(1.0f / 60.0f);
+        if (m->vehicle) { m->shift(1.0f / 60.0f); m->assist(1.0f / 60.0f); }
+        if (m->car && !m->road.IsInvalid()) {
+            // Sweep the chassis against thin rails and trunks on the mountain.
+            // Keep the original discrete solver around the house and garage.
+            auto quality = m->car->GetPosition().GetZ() < m->roadStart ? EMotionQuality::LinearCast : EMotionQuality::Discrete;
+            if (m->car->GetMotionProperties()->GetMotionQuality() != quality)
+                m->system->GetBodyInterface().SetMotionQuality(m->car->GetID(), quality);
+        }
         m->system->Update(1.0f / 60.0f, 1, m->temp.get(), m->jobs.get());
         if (m->vehicle && m->brakeRpm > 0.0f)
             static_cast<WheeledVehicleController*>(m->vehicle->GetController())->GetEngine().SetCurrentRPM(m->brakeRpm);
@@ -312,6 +423,37 @@ void PhysicsWorld::step(float dt) {
             m->haveState = true;
         }
     }
+}
+
+// ---------------------------------------------------------------------------- car body contacts
+// Phase 8.4: impacts and scrapes of the car body. Jolt calls the listener from its worker
+// threads during the step: the events go into a locked list the game takes after the step.
+void PhysicsWorld::Impl::Contacts::handle(const Body& a, const Body& b, const ContactManifold& mf, bool persisted) {
+    const Body* carBody = w.car;
+    if (!carBody || (&a != carBody && &b != carBody) || mf.mRelativeContactPointsOn1.empty()) return;
+    const bool first = &a == carBody;
+    const Body& other = first ? b : a;
+    if (other.IsSensor()) return;
+    Vec3 n = first ? mf.mWorldSpaceNormal : -mf.mWorldSpaceNormal;   // car -> obstacle
+    RVec3 p = first ? mf.GetWorldSpaceContactPointOn1(0) : mf.GetWorldSpaceContactPointOn2(0);
+    Vec3 rel = carBody->GetPointVelocityCOM(Vec3(p - carBody->GetCenterOfMassPosition())) -
+               other.GetPointVelocityCOM(Vec3(p - other.GetCenterOfMassPosition()));
+    float closing = rel.Dot(n);
+    float slide = (rel - n * closing).Length();
+    VehicleImpact e;
+    e.point = G(Vec3(p));
+    e.normal = G(n);
+    if (!persisted && closing > 2.0f) {
+        e.speed = closing;
+    } else if (persisted && slide > 2.5f && std::abs(n.GetY()) < 0.75f) {   // grinding along a rail or a wall
+        e.speed = slide;
+        e.scrape = true;
+    } else if (persisted && slide > 4.0f && n.GetY() < -0.75f) {           // the floor pan on the road (bottoming out)
+        e.speed = slide;
+        e.scrape = true;
+    } else return;
+    std::lock_guard<std::mutex> l(w.impactLock);
+    if (w.impacts.size() < 64) w.impacts.push_back(e);
 }
 
 // ---------------------------------------------------------------------------- walker
@@ -433,12 +575,37 @@ bool PhysicsWorld::createVehicle(const VehicleParams& p, const glm::vec3& pos, f
     for (auto& d : ctl->mDifferentials) d.mDifferentialRatio = 2.82f;
     ctl->mDifferentialLimitedSlipRatio = 1.4f;
     vs.mController = ctl;
+    m->baseTorque = p.maxTorque;
 
     m->vehicle = new VehicleConstraint(*m->car, vs);
+    // Phase 8.4: the tyre's grip budget. Jolt's default gives every tyre its full lateral
+    // friction whatever it does along the road, so a locked or spinning rear wheel still
+    // held the car straight: the hand brake only slowed it down and power never stepped the
+    // tail out. Here a tyre that slips along the road loses side grip (a friction circle),
+    // the hand brake drops the rear's side grip further, and once the car is sliding the rear
+    // stays a little looser, so throttle and counter-steer hold a drift.
+    Impl* impl = m.get();
+    static_cast<WheeledVehicleController*>(m->vehicle->GetController())->SetTireMaxImpulseCallback(
+        [impl](uint wheel, float& outLong, float& outLat, float susp, float longF, float latF, float longSlip, float, float) {
+            const bool rear = wheel >= 2;
+            float s = std::min(1.0f, std::abs(longSlip) / 0.35f);
+            s = s * s * (3.0f - 2.0f * s);
+            float lat = latF * (1.0f - (rear ? 0.5f : 0.3f) * s);
+            if (rear) {
+                lat *= 1.0f - 0.38f * impl->inputHand;
+                lat *= 1.0f - 0.30f * impl->drift;
+            } else {
+                lat *= 1.08f;   // a sharp front end: the nose goes where it is pointed
+            }
+            outLong = longF * susp;
+            outLat = lat * susp;
+        });
     m->tester = new VehicleCollisionTesterCastCylinder(Layers::MOVING, 0.05f);
     m->vehicle->SetVehicleCollisionTester(m->tester);
     m->system->AddConstraint(m->vehicle);
     m->system->AddStepListener(m->vehicle);
+    m->contacts = std::make_unique<Impl::Contacts>(*m);
+    m->system->SetContactListener(m->contacts.get());
     LOG_INFO("jolt: vehicle %.0f kg, AWD, %.0f Nm, 4 wheels r=%.2f m", p.mass, p.maxTorque, p.wheelRadius);
     return true;
 }
@@ -449,6 +616,8 @@ void PhysicsWorld::setVehicleInput(float forward, float right, float brake, floa
     ctl->SetDriverInput(forward, right, brake, handBrake);
     m->inputForward = forward;
     m->inputBrake = brake;
+    m->inputRight = right;
+    m->inputHand = handBrake;
     BodyInterface& bi = m->system->GetBodyInterface();
     bool parked = forward == 0.0f && right == 0.0f && brake >= 1.0f && handBrake >= 1.0f;
     if (parked) {
@@ -461,6 +630,15 @@ void PhysicsWorld::setVehicleInput(float forward, float right, float brake, floa
         m->restFrames = 0;
         bi.ActivateBody(m->car->GetID());
     }
+}
+
+void PhysicsWorld::setVehicleNitro(bool on) { m->nitro = on; }
+
+std::vector<VehicleImpact> PhysicsWorld::takeVehicleImpacts() {
+    std::vector<VehicleImpact> out;
+    std::lock_guard<std::mutex> l(m->impactLock);
+    out.swap(m->impacts);
+    return out;
 }
 
 VehicleState PhysicsWorld::vehicleState() const {
@@ -552,13 +730,18 @@ void PhysicsWorld::Impl::shift(float dt) {
         friction = 0.0f;
         brakeRpm = std::clamp(std::abs(gearRpm(b.gear)), 900.0f, 7000.0f);
     }
+    // Phase 8.4: a hand-brake turn is done with the clutch in (the rear wheels lock instead of
+    // being driven through the hand brake)
+    if (inputHand > 0.5f) friction = 0.0f;
     tr.Set(b.gear, std::clamp(friction, 0.0f, 1.0f));
     // traction control: 900 Nm through 1st (15:1 overall) is ~2x what the tyres can take.
     // Cut the throttle while a driven wheel slips more than ~12 %, restore it gradually.
     float slip = 0.0f;
     for (int i = 0; i < 4; ++i)
         slip = std::max(slip, std::abs(static_cast<const WheelWV*>(vehicle->GetWheel(i))->mLongitudinalSlip));
-    traction = slip > 0.12f ? std::max(0.2f, traction - 5.0f * dt) : std::min(1.0f, traction + 1.5f * dt);
+    // Phase 8.4: in a drift (and on nitro) the wheels are allowed to spin up: that is what holds the slide
+    float allowed = 0.12f + 0.38f * drift + (nitroActive ? 0.1f : 0.0f);
+    traction = slip > allowed ? std::max(0.2f, traction - 5.0f * dt) : std::min(1.0f, traction + 1.5f * dt);
     if (inputForward != 0.0f) ctl->SetForwardInput(inputForward * traction);
 }
 
@@ -587,10 +770,101 @@ VehicleState PhysicsWorld::Impl::sample() const {
         s.contactPoint[i] = G(Vec3(w->GetContactPosition()));
         s.slip[i] = static_cast<const WheelWV*>(w)->mLongitudinalSlip;
         s.lateralSlip[i] = static_cast<const WheelWV*>(w)->mLateralSlip;
-        s.paved[i] = w->HasContact() && !statics.empty() && w->GetContactBodyID() == statics[0];   // statics[0]: the box compound
+        s.paved[i] = w->HasContact() && !statics.empty() && (w->GetContactBodyID() == statics[0] || w->GetContactBodyID() == road);   // statics[0]: the box compound
     }
     s.velocity = G(car->GetLinearVelocity());
+    s.bodySlip = bodySlip;
+    s.yawRate = yawRate;
+    s.drift = drift;
+    s.nitro = nitroActive;
     return s;
+}
+
+// Phase 8.4: driving dynamics on top of Jolt's vehicle, for a game car's feel rather than a
+// simulator's (applied before each fixed step, as velocity changes and forces on the body):
+//  - grip driving: the yaw rate is nudged towards what the steering asks for (a bicycle
+//    model, capped at what ~1 g of grip allows), so the car turns in crisply;
+//  - drifting (the body sliding > ~7 deg, entered with the hand brake or power): throttle
+//    keeps the speed up through the slide, counter-steer brings the nose back, and past
+//    ~26 deg the slide is caught before it becomes a spin;
+//  - nitro: +40 % engine torque and a push along the nose (~0.5 g), only on the ground;
+//  - downforce rising with speed, and in the air the body's tumbling is damped so the car
+//    lands on its wheels after a crest.
+void PhysicsWorld::Impl::assist(float dt) {
+    auto* ctl = static_cast<WheeledVehicleController*>(vehicle->GetController());
+    if (!car->IsActive()) {   // parked and asleep: forces would pile up until it wakes
+        drift = 0.0f;
+        nitroActive = false;
+        ctl->GetEngine().mMaxTorque = baseTorque;
+        return;
+    }
+    int grounded = 0;
+    for (int i = 0; i < 4; ++i) grounded += vehicle->GetWheel(i)->HasContact() ? 1 : 0;
+    const Quat rot = car->GetRotation();
+    const Vec3 up = rot * Vec3::sAxisY(), nose = rot * Vec3::sAxisZ();
+    const Vec3 v = car->GetLinearVelocity();
+    Vec3 w = car->GetAngularVelocity();
+    const Vec3 local = rot.Conjugated() * v;
+    const float speed = std::sqrt(local.GetX() * local.GetX() + local.GetZ() * local.GetZ());
+    const float mass = 1.0f / car->GetMotionProperties()->GetInverseMass();
+    bodySlip = speed > 2.0f && local.GetZ() > -0.5f ? std::atan2(local.GetX(), std::max(local.GetZ(), 0.0f)) : 0.0f;
+    yawRate = w.Dot(up);
+    auto sstep = [](float a, float b, float x) { float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f); return t * t * (3.0f - 2.0f * t); };
+
+    // drift state: entered by sliding past ~5-16 deg or with the hand brake; held while the
+    // throttle is on and the car is still sliding (power-over / Scandinavian style)
+    float target = 0.0f;
+    if (grounded >= 3 && local.GetZ() > 0.5f && speed > 7.0f) {
+        target = std::clamp((std::abs(bodySlip) - 0.08f) / 0.2f, 0.0f, 1.0f);
+        if (inputHand > 0.0f) target = std::max(target, 0.85f);
+        if (drift > 0.3f && inputForward > 0.3f && std::abs(bodySlip) > 0.06f) target = std::max(target, 0.75f);
+    }
+    drift += (target - drift) * (1.0f - std::exp(-dt * (target > drift ? 8.0f : 2.5f)));
+
+    nitroActive = nitro && grounded >= 2 && inputForward > 0.0f && local.GetZ() > -1.0f;
+    ctl->GetEngine().mMaxTorque = baseTorque * (nitroActive ? 1.4f : 1.0f);
+    if (nitroActive) car->AddForce(nose * (mass * 4.8f));
+
+    if (grounded == 0) {   // airborne: damp roll / pitch tumbling, keep the yaw
+        Vec3 tumble = w - up * w.Dot(up);
+        car->SetAngularVelocity(w - tumble * std::min(1.0f, dt * 1.5f));
+        slipRateInit = false;
+        return;
+    }
+    if (grounded < 2) { slipRateInit = false; return; }
+    car->AddForce(-up * (0.9f * speed * speed));   // downforce: ~0.16 g at 220 km/h
+
+    float alpha = 0.0f;   // yaw acceleration about the body's up axis (rad/s^2, + = left)
+    // grip driving: steer response (fades out in a drift and with the hand brake)
+    const float steer = 0.5f * (vehicle->GetWheel(0)->GetSteerAngle() + vehicle->GetWheel(1)->GetSteerAngle());
+    const float vz = std::max(local.GetZ(), 0.0f);
+    float rDes = vz * std::tan(steer) / 2.7f;
+    const float rMax = 0.95f * 9.81f / std::max(vz, 3.0f);
+    rDes = std::clamp(rDes, -rMax, rMax);
+    alpha += 2.6f * (rDes - yawRate) * (1.0f - drift) * (1.0f - inputHand) * sstep(3.0f, 10.0f, vz);
+    // hand-brake turn: the steering kicks the tail out
+    alpha += -inputRight * 2.2f * inputHand * sstep(5.0f, 15.0f, speed);
+    if (drift > 0.01f) {
+        // drift angle hold: a PD controller on the slip angle. The angle it holds is ~24 deg
+        // with the throttle down; steering into the turn opens it (to ~40), counter-steer
+        // closes it, lifting off straightens the car. Loose while the hand brake swings the tail.
+        const float sgn = bodySlip >= 0.0f ? 1.0f : -1.0f;
+        const float into = inputRight * sgn;                   // + = steering into the turn, - = counter-steer
+        const float thr = std::max(inputForward, 0.0f);
+        const float hold = sgn * std::clamp(0.42f + 0.28f * into, 0.04f, 0.72f) * (0.35f + 0.65f * thr);
+        const float dSlip = slipRateInit ? (bodySlip - prevSlip) / dt : 0.0f;
+        float pd = 7.0f * (bodySlip - hold) + 1.6f * std::clamp(dSlip, -6.0f, 6.0f);
+        pd = std::clamp(pd, -9.0f, 9.0f);
+        alpha += pd * drift * (1.0f - 0.75f * inputHand);
+        if (std::abs(yawRate) > 2.4f) alpha -= (yawRate > 0.0f ? 1.0f : -1.0f) * 3.0f * (std::abs(yawRate) - 2.4f);   // spin limiter
+        // throttle keeps the slide going: a push along the direction of travel
+        Vec3 flat = v - up * v.Dot(up);
+        float fl = flat.Length();
+        if (inputForward > 0.0f && fl > 1.0f) car->AddForce(flat * (mass * 3.4f * inputForward * drift / fl));
+    }
+    car->SetAngularVelocity(w + up * (alpha * dt));
+    prevSlip = bodySlip;
+    slipRateInit = true;
 }
 
 void PhysicsWorld::resetVehicle(const glm::vec3& pos, float yawDeg) {
@@ -601,6 +875,9 @@ void PhysicsWorld::resetVehicle(const glm::vec3& pos, float yawDeg) {
     m->cur = m->prev = m->sample();   // teleport: no blending from the old pose
     m->gearbox = Impl::Gearbox{};
     m->traction = 1.0f;
+    m->drift = m->bodySlip = m->yawRate = m->prevSlip = 0.0f;
+    m->slipRateInit = false;
+    m->nitroActive = false;
     m->haveState = true;
 }
 

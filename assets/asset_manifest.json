@@ -65,6 +65,32 @@
     "modifications": "none"
   },
   {
+    "id": "kloofendal_overcast_puresky",
+    "name": "Kloofendal Overcast (Pure Sky)",
+    "type": "hdri",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/kloofendal_overcast_puresky",
+    "author": "Greg Zaal",
+    "license": "CC0-1.0",
+    "files": [
+      "hdri/kloofendal_overcast_puresky_4k.hdr"
+    ],
+    "modifications": "none"
+  },
+  {
+    "id": "overcast_soil_puresky",
+    "name": "Overcast Soil (Pure Sky)",
+    "type": "hdri",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/overcast_soil_puresky",
+    "author": "Jarod Guest, Sergej Majboroda",
+    "license": "CC0-1.0",
+    "files": [
+      "hdri/overcast_soil_puresky_4k.hdr"
+    ],
+    "modifications": "none"
+  },
+  {
     "id": "laminate_floor_02",
     "name": "Laminate Floor 02",
     "type": "texture",
@@ -363,6 +389,223 @@
       "textures/poly_wool_herringbone/poly_wool_herringbone_diffuse_2k.jpg",
       "textures/poly_wool_herringbone/poly_wool_herringbone_nor_gl_2k.jpg",
       "textures/poly_wool_herringbone/poly_wool_herringbone_rough_2k.jpg"
+    ],
+    "modifications": "none"
+  },
+  {
+    "id": "asphalt_01",
+    "name": "Asphalt 01",
+    "type": "texture",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/asphalt_01",
+    "author": "Dario Barresi, Charlotte Baglioni",
+    "license": "CC0-1.0",
+    "files": [
+      "textures/asphalt_01/asphalt_01_diffuse_4k.jpg",
+      "textures/asphalt_01/asphalt_01_nor_gl_4k.jpg",
+      "textures/asphalt_01/asphalt_01_rough_4k.jpg",
+      "textures/asphalt_01/asphalt_01_displacement_4k.jpg"
+    ],
+    "modifications": "none"
+  },
+  {
+    "id": "aerial_asphalt_01",
+    "name": "Aerial Asphalt 01",
+    "type": "texture",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/aerial_asphalt_01",
+    "author": "Rob Tuytel",
+    "license": "CC0-1.0",
+    "files": [
+      "textures/aerial_asphalt_01/aerial_asphalt_01_diffuse_4k.jpg",
+      "textures/aerial_asphalt_01/aerial_asphalt_01_rough_4k.jpg"
+    ],
+    "modifications": "none (found through BlenderKit, asset b03af8df-ff8d-444a-b0f1-e957ec9bc420)"
+  },
+  {
+    "id": "asphalt_02",
+    "name": "Asphalt 02",
+    "type": "texture",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/asphalt_02",
+    "author": "Rob Tuytel",
+    "license": "CC0-1.0",
+    "files": [
+      "textures/asphalt_02/asphalt_02_diffuse_2k.jpg",
+      "textures/asphalt_02/asphalt_02_nor_gl_2k.jpg",
+      "textures/asphalt_02/asphalt_02_rough_2k.jpg",
+      "textures/asphalt_02/asphalt_02_displacement_2k.jpg"
+    ],
+    "modifications": "none"
+  },
+  {
+    "id": "tarred_gravel",
+    "name": "Tarred Gravel",
+    "type": "texture",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/tarred_gravel",
+    "author": "Dimitrios Savva",
+    "license": "CC0-1.0",
+    "files": [
+      "textures/tarred_gravel/tarred_gravel_diffuse_2k.jpg",
+      "textures/tarred_gravel/tarred_gravel_nor_gl_2k.jpg",
+      "textures/tarred_gravel/tarred_gravel_rough_2k.jpg",
+      "textures/tarred_gravel/tarred_gravel_displacement_2k.jpg"
+    ],
+    "modifications": "none"
+  },
+  {
+    "id": "forest_floor",
+    "name": "Forest Floor",
+    "type": "texture",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/forest_floor",
+    "author": "eye-candy.xyz",
+    "license": "CC0-1.0",
+    "files": [
+      "textures/forest_floor/forest_floor_diffuse_2k.jpg",
+      "textures/forest_floor/forest_floor_nor_gl_2k.jpg",
+      "textures/forest_floor/forest_floor_rough_2k.jpg",
+      "textures/forest_floor/forest_floor_displacement_2k.jpg"
+    ],
+    "modifications": "none"
+  },
+  {
+    "id": "leaves_forest_ground",
+    "name": "Leaves Forest Ground",
+    "type": "texture",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/leaves_forest_ground",
+    "author": "Dario Barresi, Dimitrios Savva",
+    "license": "CC0-1.0",
+    "files": [
+      "textures/leaves_forest_ground/leaves_forest_ground_diffuse_2k.jpg",
+      "textures/leaves_forest_ground/leaves_forest_ground_nor_gl_2k.jpg",
+      "textures/leaves_forest_ground/leaves_forest_ground_rough_2k.jpg",
+      "textures/leaves_forest_ground/leaves_forest_ground_displacement_2k.jpg"
+    ],
+    "modifications": "none"
+  },
+  {
+    "id": "forest_leaves_04",
+    "name": "Forest Leaves 04",
+    "type": "texture",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/forest_leaves_04",
+    "author": "Rob Tuytel",
+    "license": "CC0-1.0",
+    "files": [
+      "textures/forest_leaves_04/forest_leaves_04_diffuse_2k.jpg",
+      "textures/forest_leaves_04/forest_leaves_04_nor_gl_2k.jpg",
+      "textures/forest_leaves_04/forest_leaves_04_rough_2k.jpg",
+      "textures/forest_leaves_04/forest_leaves_04_displacement_2k.jpg"
+    ],
+    "modifications": "none"
+  },
+  {
+    "id": "brown_mud_leaves_01",
+    "name": "Brown Mud Leaves 01",
+    "type": "texture",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/brown_mud_leaves_01",
+    "author": "Rob Tuytel",
+    "license": "CC0-1.0",
+    "files": [
+      "textures/brown_mud_leaves_01/brown_mud_leaves_01_diffuse_2k.jpg",
+      "textures/brown_mud_leaves_01/brown_mud_leaves_01_nor_gl_2k.jpg",
+      "textures/brown_mud_leaves_01/brown_mud_leaves_01_rough_2k.jpg",
+      "textures/brown_mud_leaves_01/brown_mud_leaves_01_displacement_2k.jpg"
+    ],
+    "modifications": "none"
+  },
+  {
+    "id": "forest_ground_04",
+    "name": "Forest Ground 04",
+    "type": "texture",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/forest_ground_04",
+    "author": "Rob Tuytel, Rico Cilliers",
+    "license": "CC0-1.0",
+    "files": [
+      "textures/forest_ground_04/forest_ground_04_diffuse_2k.jpg",
+      "textures/forest_ground_04/forest_ground_04_nor_gl_2k.jpg",
+      "textures/forest_ground_04/forest_ground_04_rough_2k.jpg",
+      "textures/forest_ground_04/forest_ground_04_displacement_2k.jpg"
+    ],
+    "modifications": "none"
+  },
+  {
+    "id": "concrete_wall_008",
+    "name": "Concrete Wall 008",
+    "type": "texture",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/concrete_wall_008",
+    "author": "Dario Barresi, Charlotte Baglioni",
+    "license": "CC0-1.0",
+    "files": [
+      "textures/concrete_wall_008/concrete_wall_008_diffuse_2k.jpg",
+      "textures/concrete_wall_008/concrete_wall_008_nor_gl_2k.jpg",
+      "textures/concrete_wall_008/concrete_wall_008_rough_2k.jpg"
+    ],
+    "modifications": "none"
+  },
+  {
+    "id": "concrete_moss",
+    "name": "Concrete Moss",
+    "type": "texture",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/concrete_moss",
+    "author": "Rob Tuytel",
+    "license": "CC0-1.0",
+    "files": [
+      "textures/concrete_moss/concrete_moss_diffuse_2k.jpg",
+      "textures/concrete_moss/concrete_moss_nor_gl_2k.jpg",
+      "textures/concrete_moss/concrete_moss_rough_2k.jpg"
+    ],
+    "modifications": "none"
+  },
+  {
+    "id": "mossy_rock",
+    "name": "Mossy Rock",
+    "type": "texture",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/mossy_rock",
+    "author": "Rob Tuytel",
+    "license": "CC0-1.0",
+    "files": [
+      "textures/mossy_rock/mossy_rock_diffuse_2k.jpg",
+      "textures/mossy_rock/mossy_rock_nor_gl_2k.jpg",
+      "textures/mossy_rock/mossy_rock_rough_2k.jpg"
+    ],
+    "modifications": "none"
+  },
+  {
+    "id": "japanese_cedar_bark",
+    "name": "Japanese Cedar Bark",
+    "type": "texture",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/japanese_cedar_bark",
+    "author": "Charlotte Baglioni",
+    "license": "CC0-1.0",
+    "files": [
+      "textures/japanese_cedar_bark/japanese_cedar_bark_diffuse_2k.jpg",
+      "textures/japanese_cedar_bark/japanese_cedar_bark_nor_gl_2k.jpg",
+      "textures/japanese_cedar_bark/japanese_cedar_bark_rough_2k.jpg"
+    ],
+    "modifications": "none"
+  },
+  {
+    "id": "trident_maple_bark",
+    "name": "Trident Maple Bark",
+    "type": "texture",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/trident_maple_bark",
+    "author": "Charlotte Baglioni",
+    "license": "CC0-1.0",
+    "files": [
+      "textures/trident_maple_bark/trident_maple_bark_diffuse_2k.jpg",
+      "textures/trident_maple_bark/trident_maple_bark_nor_gl_2k.jpg",
+      "textures/trident_maple_bark/trident_maple_bark_rough_2k.jpg"
     ],
     "modifications": "none"
   },
@@ -689,6 +932,196 @@
     "modifications": "none (see docs/ASSETS.md for Blender steps)"
   },
   {
+    "id": "fern_02",
+    "name": "Fern 02",
+    "type": "model",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/fern_02",
+    "author": "Rob Tuytel, Rico Cilliers",
+    "license": "CC0-1.0",
+    "files": [
+      "models/fern_02/fern_02.gltf",
+      "models/fern_02/textures/fern_02_diff_2k.jpg",
+      "models/fern_02/textures/fern_02_arm_2k.jpg",
+      "models/fern_02/fern_02.bin",
+      "models/fern_02/textures/fern_02_nor_gl_2k.jpg"
+    ],
+    "modifications": "none (see docs/ASSETS.md for Blender steps)"
+  },
+  {
+    "id": "shrub_03",
+    "name": "Shrub 03",
+    "type": "model",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/shrub_03",
+    "author": "Rico Cilliers",
+    "license": "CC0-1.0",
+    "files": [
+      "models/shrub_03/shrub_03.gltf",
+      "models/shrub_03/shrub_03.bin",
+      "models/shrub_03/textures/shrub_03_nor_gl_2k.jpg",
+      "models/shrub_03/textures/shrub_03_diff_2k.jpg",
+      "models/shrub_03/textures/shrub_03_arm_2k.jpg"
+    ],
+    "modifications": "none (see docs/ASSETS.md for Blender steps)"
+  },
+  {
+    "id": "shrub_04",
+    "name": "Shrub 04",
+    "type": "model",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/shrub_04",
+    "author": "Rico Cilliers",
+    "license": "CC0-1.0",
+    "files": [
+      "models/shrub_04/shrub_04.gltf",
+      "models/shrub_04/textures/shrub_04_arm_2k.jpg",
+      "models/shrub_04/shrub_04.bin",
+      "models/shrub_04/textures/shrub_04_nor_gl_2k.jpg",
+      "models/shrub_04/textures/shrub_04_diff_2k.jpg"
+    ],
+    "modifications": "none (see docs/ASSETS.md for Blender steps)"
+  },
+  {
+    "id": "nettle_plant",
+    "name": "Nettle Plant",
+    "type": "model",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/nettle_plant",
+    "author": "Rob Tuytel, Rico Cilliers",
+    "license": "CC0-1.0",
+    "files": [
+      "models/nettle_plant/nettle_plant.gltf",
+      "models/nettle_plant/textures/nettle_plant_nor_gl_2k.jpg",
+      "models/nettle_plant/nettle_plant.bin",
+      "models/nettle_plant/textures/nettle_plant_diff_2k.jpg",
+      "models/nettle_plant/textures/nettle_plant_arm_2k.jpg"
+    ],
+    "modifications": "none (see docs/ASSETS.md for Blender steps)"
+  },
+  {
+    "id": "weed_plant_02",
+    "name": "Weed Plant 02",
+    "type": "model",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/weed_plant_02",
+    "author": "Rob Tuytel, Rico Cilliers",
+    "license": "CC0-1.0",
+    "files": [
+      "models/weed_plant_02/weed_plant_02.gltf",
+      "models/weed_plant_02/textures/weed_plant_02_nor_gl_2k.jpg",
+      "models/weed_plant_02/textures/weed_plant_02_arm_2k.jpg",
+      "models/weed_plant_02/textures/weed_plant_02_diff_2k.jpg",
+      "models/weed_plant_02/weed_plant_02.bin"
+    ],
+    "modifications": "none (see docs/ASSETS.md for Blender steps)"
+  },
+  {
+    "id": "rock_moss_set_01",
+    "name": "Rock Moss Set 01",
+    "type": "model",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/rock_moss_set_01",
+    "author": "Kless Gyzen",
+    "license": "CC0-1.0",
+    "files": [
+      "models/rock_moss_set_01/rock_moss_set_01.gltf",
+      "models/rock_moss_set_01/rock_moss_set_01.bin",
+      "models/rock_moss_set_01/textures/rock_moss_set_01_diff_2k.jpg",
+      "models/rock_moss_set_01/textures/rock_moss_set_01_nor_gl_2k.jpg",
+      "models/rock_moss_set_01/textures/rock_moss_set_01_rough_2k.jpg"
+    ],
+    "modifications": "none (see docs/ASSETS.md for Blender steps)"
+  },
+  {
+    "id": "rock_moss_set_02",
+    "name": "Rock Moss Set 02",
+    "type": "model",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/rock_moss_set_02",
+    "author": "Kless Gyzen",
+    "license": "CC0-1.0",
+    "files": [
+      "models/rock_moss_set_02/rock_moss_set_02.gltf",
+      "models/rock_moss_set_02/textures/rock_moss_set_02_diff_2k.jpg",
+      "models/rock_moss_set_02/rock_moss_set_02.bin",
+      "models/rock_moss_set_02/textures/rock_moss_set_02_nor_gl_2k.jpg",
+      "models/rock_moss_set_02/textures/rock_moss_set_02_rough_2k.jpg"
+    ],
+    "modifications": "none (see docs/ASSETS.md for Blender steps)"
+  },
+  {
+    "id": "tree_stump_01",
+    "name": "Tree Stump 01",
+    "type": "model",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/tree_stump_01",
+    "author": "Rob Tuytel",
+    "license": "CC0-1.0",
+    "files": [
+      "models/tree_stump_01/tree_stump_01.gltf",
+      "models/tree_stump_01/tree_stump_01.bin",
+      "models/tree_stump_01/textures/tree_stump_01_nor_gl_2k.jpg",
+      "models/tree_stump_01/textures/tree_stump_01_diff_2k.jpg",
+      "models/tree_stump_01/textures/tree_stump_01_arm_2k.jpg"
+    ],
+    "modifications": "none (see docs/ASSETS.md for Blender steps)"
+  },
+  {
+    "id": "dead_tree_trunk",
+    "name": "Dead Tree Trunk",
+    "type": "model",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/dead_tree_trunk",
+    "author": "Rob Tuytel",
+    "license": "CC0-1.0",
+    "files": [
+      "models/dead_tree_trunk/dead_tree_trunk.gltf",
+      "models/dead_tree_trunk/textures/dead_tree_trunk_diff_2k.jpg",
+      "models/dead_tree_trunk/textures/dead_tree_trunk_arm_2k.jpg",
+      "models/dead_tree_trunk/textures/dead_tree_trunk_nor_gl_2k.jpg",
+      "models/dead_tree_trunk/dead_tree_trunk.bin"
+    ],
+    "modifications": "none (see docs/ASSETS.md for Blender steps)"
+  },
+  {
+    "id": "root_cluster_01",
+    "name": "Root Cluster 01",
+    "type": "model",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/root_cluster_01",
+    "author": "Jenelle van Heerden, Rico Cilliers",
+    "license": "CC0-1.0",
+    "files": [
+      "models/root_cluster_01/root_cluster_01.gltf",
+      "models/root_cluster_01/textures/root_cluster_01_nor_gl_2k.jpg",
+      "models/root_cluster_01/textures/root_cluster_01_arm_2k.jpg",
+      "models/root_cluster_01/textures/root_cluster_01_diff_2k.jpg",
+      "models/root_cluster_01/root_cluster_01.bin"
+    ],
+    "modifications": "none (see docs/ASSETS.md for Blender steps)"
+  },
+  {
+    "id": "modular_electricity_poles",
+    "name": "Modular Electricity Poles",
+    "type": "model",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/modular_electricity_poles",
+    "author": "James Ray Cock",
+    "license": "CC0-1.0",
+    "files": [
+      "models/modular_electricity_poles/modular_electricity_poles.gltf",
+      "models/modular_electricity_poles/textures/modular_electricity_poles_pieces_nor_gl_2k.jpg",
+      "models/modular_electricity_poles/textures/modular_electricity_poles_diff_2k.jpg",
+      "models/modular_electricity_poles/textures/modular_electricity_poles_arm_2k.jpg",
+      "models/modular_electricity_poles/modular_electricity_poles.bin",
+      "models/modular_electricity_poles/textures/modular_electricity_poles_nor_gl_2k.jpg",
+      "models/modular_electricity_poles/textures/modular_electricity_poles_pieces_arm_2k.jpg",
+      "models/modular_electricity_poles/textures/modular_electricity_poles_pieces_diff_2k.jpg"
+    ],
+    "modifications": "none (see docs/ASSETS.md for Blender steps)"
+  },
+  {
     "id": "Marble016",
     "name": "Marble016",
     "type": "texture",
@@ -802,6 +1235,20 @@
       "downloads/blenderkit/armchair_boucle/armchair_boucle.glb"
     ],
     "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "sports_seat",
+    "name": "Sports car seat",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/76b5b0c5-faf8-450b-ac36-e3ad81f0e1a7/",
+    "author": "Pierre-Louis Baril",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/sports_seat/sports_seat.glb",
+      "models/car_cabin/sports_seat.glb"
+    ],
+    "modifications": "Phase 8.4: re-exported by tools/blender/build_cabin_parts.py without Draco (Assimp cannot read it), decimated from 117k to 16k triangles (baked normal maps keep the detail), JPEG textures; the back pad's baked map is replaced by the cabin's microfibre at load time"
   },
   {
     "id": "art_abstract_large",
@@ -982,6 +1429,162 @@
     "license": "BlenderKit Royalty Free",
     "files": [
       "downloads/blenderkit/nightstand_fluted/nightstand_fluted.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "p8_autumn_scan",
+    "name": "Tree Autumn",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/32088d1c-dc12-4b04-84cc-52fc8c007f69/",
+    "author": "REAL SCANS",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/p8_autumn_scan/p8_autumn_scan.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "p8_cedar_a",
+    "name": "Tall Evergreen Tree 1",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/4396612e-ccb5-4f26-8a33-fc2f16e2ba9e/",
+    "author": "EB Adventure Photoscans",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/p8_cedar_a/p8_cedar_a.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "p8_cedar_b",
+    "name": "Evergreen Mid-Poly Tree",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/e08861d6-1f34-420b-8d40-dcadee15f22f/",
+    "author": "EB Adventure Photoscans",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/p8_cedar_b/p8_cedar_b.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "p8_cedar_c",
+    "name": "Evergreen Mid-Poly Tree",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/4ae53373-a789-4384-9c43-08d0298d1099/",
+    "author": "EB Adventure Photoscans",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/p8_cedar_c/p8_cedar_c.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "p8_cedar_d",
+    "name": "Evergreen Mid-Poly Tree",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/97af91fb-2b43-4f83-aaed-650c337ec43b/",
+    "author": "EB Adventure Photoscans",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/p8_cedar_d/p8_cedar_d.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "p8_cedar_e",
+    "name": "Large Evergreen Tree Mid-Poly",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/dfc59893-b720-4c32-85c8-bf232095cba8/",
+    "author": "EB Adventure Photoscans",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/p8_cedar_e/p8_cedar_e.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "p8_cedar_f",
+    "name": "Large Evergreen Tree Mid-Poly 2",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/2315c1fa-1191-48c4-8c2b-b14f48dbaf9b/",
+    "author": "EB Adventure Photoscans",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/p8_cedar_f/p8_cedar_f.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "p8_cedar_g",
+    "name": "Large Evergreen Tree Mid-Poly",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/61caab39-9e10-4317-9109-e9fa6af7645d/",
+    "author": "EB Adventure Photoscans",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/p8_cedar_g/p8_cedar_g.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "p8_maple_orange",
+    "name": "Trident Maple Tree",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/e425a2bc-db3f-4b32-9d9d-e6ffbe58d622/",
+    "author": "Maxtree Sichuan Maishicui Digital Technology Co., Ltd.,",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/p8_maple_orange/p8_maple_orange.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "p8_maple_orange2",
+    "name": "Trident maple tree",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/1917822d-a0f4-40ee-bd32-5c4b1c401fda/",
+    "author": "Maxtree Sichuan Maishicui Digital Technology Co., Ltd.,",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/p8_maple_orange2/p8_maple_orange2.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "p8_maple_red",
+    "name": "Trident Maple Tree",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/00b226b6-5902-4b0f-87e5-0b0a61a0383f/",
+    "author": "Maxtree Sichuan Maishicui Digital Technology Co., Ltd.,",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/p8_maple_red/p8_maple_red.glb"
+    ],
+    "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "p8_maple_yellow",
+    "name": "Trident maple tree",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/d1df85fc-0c89-4dd4-bad3-5e51a8c2b7a6/",
+    "author": "Maxtree Sichuan Maishicui Digital Technology Co., Ltd.,",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/p8_maple_yellow/p8_maple_yellow.glb"
     ],
     "modifications": "prepared in Blender: see assets/asset_recipes.json"
   },

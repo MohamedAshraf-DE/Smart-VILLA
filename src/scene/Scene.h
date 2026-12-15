@@ -22,6 +22,7 @@ struct Collider {
     std::string name;
     AABB box;
     bool enabled = true;
+    float trunkRadius = 0.0f;   // positive for tapered mountain trees
 };
 
 struct CameraBookmark {
@@ -62,6 +63,7 @@ struct ColorGrade {
 struct EnvironmentSettings {
     std::vector<SkySetup> skies;
     int   skyA = 0, skyB = 0;     // cross-fade between two skies
+    int   overcastSky = -1;       // Phase 8: sky blended in with the rain (overcast light, no sun)
     float skyBlend = 0.0f;        // 0 = A, 1 = B
     float skyIntensity = 1.0f;    // global multiplier on sky radiance
     glm::vec3 skyTint{1.0f};
@@ -93,6 +95,7 @@ public:
     std::vector<LightGroup> groups;
     std::vector<ProbeVolume> probes;
     std::vector<Collider> colliders;
+    std::vector<std::vector<glm::vec3>> roadsideHulls;
     std::vector<CameraBookmark> bookmarks;
     EnvironmentSettings environment;
     GrassField grass;
@@ -110,6 +113,15 @@ public:
     std::vector<AABB> walkSurfaces;
     std::vector<AABB> staticBoxes;   // every procedural box (export / layout validation only)
     std::function<float(float, float)> terrainHeight;
+    // Phase 8: the mountain road. Static triangle collision (the paved road, its walls, ditches
+    // and guardrails, authored in Blender) and a fine terrain height field over a square region
+    // (x0, z0, step, samples per side; samples = 0: none) that replaces the coarse fields there.
+    std::vector<glm::vec3> collisionTriangles;
+    std::vector<glm::vec3> barrierTriangles;   // Phase 8.3: guardrails, walls, poles (low friction: the car slides along them)
+    glm::vec4 fineTerrain{0.0f};
+    // Textures bound to fixed units for every frame (the forest-floor / road texture sets of the
+    // terrain and road shading, which need more maps than one material carries)
+    std::vector<std::pair<int, TexturePtr>> globalTextures;
     float groundHeight(float x, float z, float feetY, float maxStep = 0.45f) const;
 
     int  addGroup(const std::string& name, bool on);

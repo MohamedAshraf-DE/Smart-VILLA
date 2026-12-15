@@ -1,5 +1,5 @@
 #pragma once
-// Directional (sun) shadow maps: two fixed cascades in one depth texture array.
+// Directional (sun) shadow maps: two main cascades and a road overlap layer.
 //
 // The scene is rendered from the sun with an ORTHOGRAPHIC projection (parallel rays)
 // into a depth texture. When shading, each point is transformed into this "light
@@ -7,9 +7,9 @@
 // blocks it -> in shadow.
 //   cascade 0: tight box around the house and terraces (~7 mm per texel)
 //   cascade 1: the whole site (garden, trees, boundary walls)
-// The boxes are fixed in world space (not fitted to the camera), so the shadows never
-// shimmer while moving, and the maps are only re-rendered when the sun or a shadow
-// caster actually changes (see Renderer::renderSunShadows).
+//   cascade 2: fixed north approach through the first mountain bend
+// Out on the mountain the main pair follows the camera on a snapped grid.
+// Renderer::renderSunShadows maintains static and moving caster layers.
 #include "render/GL.h"
 #include "render/Mesh.h"
 
@@ -19,7 +19,7 @@ namespace sv {
 
 class ShadowMap {
 public:
-    static constexpr int kCascades = 2;
+    static constexpr int kCascades = 3;
     ~ShadowMap();
     bool init(int size);
     void fit(int cascade, const glm::vec3& sunDirection, const AABB& bounds);
@@ -42,8 +42,8 @@ private:
     GLuint m_fbo[kCascades] = {}, m_depth = 0, m_compareSampler = 0, m_rawSampler = 0;
     GLuint m_staticFbo[kCascades] = {}, m_static = 0;
     int m_size = 0;
-    glm::mat4 m_viewProj[kCascades] = {glm::mat4(1.0f), glm::mat4(1.0f)};
-    float m_texelWorld[kCascades] = {0.01f, 0.01f}, m_depthRange[kCascades] = {1.0f, 1.0f};
+    glm::mat4 m_viewProj[kCascades] = {glm::mat4(1.0f), glm::mat4(1.0f), glm::mat4(1.0f)};
+    float m_texelWorld[kCascades] = {0.01f, 0.01f, 0.01f}, m_depthRange[kCascades] = {1.0f, 1.0f, 1.0f};
 };
 
 // Shared helper: comparison + raw samplers for a depth texture.

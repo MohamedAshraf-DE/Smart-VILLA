@@ -611,7 +611,9 @@ bool VillaScene::build(Scene& scene, Animator& animator, TextureCache& textures)
         sky("sunset", "qwantani_sunset_puresky_4k.hdr", true, {-0.88f, 0.47f}),         // low sun in the west
         sky("blue hour", "qwantani_dusk_2_puresky_4k.hdr", true, {-0.9f, 0.43f}),       // afterglow on the west
         sky("night", "qwantani_night_puresky_4k.hdr", false, {0.0f, 1.0f}),
+        sky("overcast", "kloofendal_overcast_puresky_4k.hdr", false, {0.0f, 1.0f}),   // Phase 8: rain light
     };
+    scene.environment.overcastSky = 4;
     scene.sun.angularRadius = 0.0075f;
     scene.shadowBounds = AABB{{-14.0f, -1.6f, -12.0f}, {18.0f, 10.8f, 21.0f}};   // Phase 5: + roof terrace
     // coarse cascade: the whole estate and the loop road (centre line +-31.5 x -46..50, falling

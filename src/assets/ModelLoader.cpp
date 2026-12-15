@@ -159,7 +159,7 @@ void thinCards(std::vector<Vertex>& verts, std::vector<uint32_t>& idx, float kee
     idx.swap(out);
 }
 
-std::shared_ptr<Mesh> convertMesh(const aiMesh* am, ModelStats& stats, const Material* mat, float farLod) {
+std::shared_ptr<Mesh> convertMesh(const aiMesh* am, ModelStats& stats, const Material* mat, float farLod, bool obstacle) {
     std::vector<Vertex> verts(am->mNumVertices);
     for (unsigned i = 0; i < am->mNumVertices; ++i) {
         Vertex& v = verts[i];
@@ -212,6 +212,18 @@ std::shared_ptr<Mesh> convertMesh(const aiMesh* am, ModelStats& stats, const Mat
     stats.triangles += idx.size() / 3;
     auto mesh = std::make_shared<Mesh>();
     mesh->upload(verts, idx);
+    if (obstacle && !verts.empty()) {
+        // Keep 26 extreme points from the actual scan, independent of the visual LOD.
+        for (int x = -1; x <= 1; ++x)
+            for (int y = -1; y <= 1; ++y)
+                for (int z = -1; z <= 1; ++z) {
+                    if (!x && !y && !z) continue;
+                    glm::vec3 dir(x, y, z), best = verts.front().position;
+                    for (const Vertex& v : verts)
+                        if (glm::dot(v.position - best, dir) > 0.0f) best = v.position;
+                    mesh->collisionPoints.push_back(best);
+                }
+    }
     return mesh;
 }
 
@@ -226,7 +238,13 @@ std::unique_ptr<SceneNode> convertNode(LoadContext& ctx, const aiNode* an) {
     for (unsigned i = 0; i < an->mNumMeshes; ++i) {
         unsigned mi = an->mMeshes[i];
         const aiMesh* am = ctx.scene->mMeshes[mi];
-        if (!ctx.meshes[mi]) ctx.meshes[mi] = convertMesh(am, ctx.stats, ctx.materials[am->mMaterialIndex].get(), ctx.farLod);
+        if (!ctx.meshes[mi]) {
+            const auto& path = ctx.modelPath;
+            bool obstacle = path.find("models/p8/") != std::string::npos && path.find("_lod0.glb") != std::string::npos &&
+                            (path.find("/rock_") != std::string::npos || path.find("/deadwood/") != std::string::npos ||
+                             path.find("/stump/") != std::string::npos);
+            ctx.meshes[mi] = convertMesh(am, ctx.stats, ctx.materials[am->mMaterialIndex].get(), ctx.farLod, obstacle);
+        }
         node->addMesh(ctx.meshes[mi], ctx.materials[am->mMaterialIndex]);
     }
     for (unsigned c = 0; c < an->mNumChildren; ++c) node->addChild(convertNode(ctx, an->mChildren[c]));

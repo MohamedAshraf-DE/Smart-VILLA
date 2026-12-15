@@ -54,6 +54,13 @@ public:
     // between lodMin and lodMax metres from the node's origin (distance bands of LOD0/1/2).
     float lodMin = 0.0f, lodMax = 1e9f;
     bool hasLod() const { return lodMin > 0.0f || lodMax < 1e8f; }
+    // Static subtree (the mountain forest: ~12k plants): after it is built nothing below it moves
+    // or changes, so world matrices are computed once and the renderer caches its draw items,
+    // re-evaluating only the LOD band of each level per frame. Set after building; never cleared.
+    bool frozen = false;
+    unsigned lastRenderedFrame = 0;
+    glm::mat4 lastRenderedWorld{1.0f};   // updated only on draw-list traversal, independent of physics steps
+    int renderCache = -1;   // renderer's slot for the frozen subtree's cached draw items
 
     const std::string& name() const { return m_name; }
     const glm::mat4& world() const { return m_world; }

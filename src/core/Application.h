@@ -36,6 +36,8 @@ struct AppOptions {
     bool rain = false;                // --rain (Phase 7): start in full rain on wet ground
     std::string musicTest;            // --music-test OUT.wav (Phase 7): music decks offline check            // Phase 7: interactive sessions start fullscreen unless --windowed
     bool vsync = true;
+    bool offscreen = false;        // fixed-size FBO for unattended recordings and benchmarks
+    bool taa = true;
     bool glDebug = false;
     bool capture = false;
     double benchmarkSeconds = 0.0;
@@ -43,6 +45,8 @@ struct AppOptions {
     std::string captureOnly;
     int benchmarkView = -1;
     bool benchmarkDrive = false;   // --drive: benchmark while the car laps the loop road (autopilot)
+    bool mountainDrive = false;    // --mountain: the autopilot drives up the Phase 8 mountain road instead
+    bool benchmarkCockpit = false; // --cockpit (with --drive): seen from the driver's seat
     std::string recordDir;
     bool edgeTest = false;            // --edgetest (Phase 6 hotfix): drive off / onto the paving edges, log the suspension
     bool garageTest = false;          // --garage: scripted drive in, door cycle, obstruction, reverse out (log + exit, or --record)
@@ -50,6 +54,8 @@ struct AppOptions {
     std::string engineSweep;           // --engine-sweep OUT.wav: render a scripted rev sweep (audio check) and exit            // --no-interp: no render interpolation of the car (diagnostics)
     bool entryTest = false;           // --entrytest (Phase 6 hotfix): frames right after getting into the car
     bool keytest = false;             // --keytest: scripted key presses through the GLUT callbacks
+    bool driveTest = false;           // --drivetest (Phase 8.4): nitro, hand-brake drift and a crash on the mountain road
+    bool cockpitTest = false;         // --cockpittest (Phase 8): driver's seat, instruments, head motion, view glide
     std::vector<std::string> looks;   // --look "ex,ey,ez;tx,ty,tz;fov;phase;name" (repeatable): quick shots
                // --record DIR: offline walkthrough frames (JPEG, 30 fps)           // --view N: benchmark a fixed viewpoint instead of the tour          // --only <text>: capture just the shots whose name contains it
 };
@@ -82,6 +88,7 @@ private:
     void drawOverlay();
     void onKey(unsigned char k);
     void onSpecial(int k);
+    void seatToast(int step);   // Phase 8: seat height toast
     void onMouseMove(int x, int y);
     void toast(const std::string& msg);
     void setVSync(bool on);
@@ -120,11 +127,14 @@ private:
     };
     void buildCaptureScript();
     void buildKeyTest();
+    void buildCockpitTest();
+    void buildDriveTest();
     void buildEntryTest();
     void stepCapture();
     void stepBenchmark(double dt);
     void writeBenchmark();
     void writeValidationReport();
+    int m_lastView = -1;
     void resetDefaults();
 
     AppOptions m_opt;
@@ -163,6 +173,7 @@ private:
 
     // UI state
     bool m_showHelp = false, m_showStats = false, m_mouseCaptured = false;
+    glm::vec2 m_testDrag{0.0f};   // --cockpittest: mouse drag (pixels per frame) while the left button is 'held'
     bool m_developerMode = false;
     std::string m_toast;
     double m_toastTime = -10.0;
@@ -211,6 +222,7 @@ private:
     Smooth m_carSmooth, m_camSmooth, m_carVert;
     FrameStats m_benchFrames;
     std::vector<std::vector<GpuProfiler::Result>> m_benchGpu;
+    std::vector<double> m_benchCpuMs;   // CPU time per frame (frame start to the swap)
     std::vector<SystemSnapshot> m_benchSys;
     double m_benchSysTimer = 0.0;
     int m_glErrorsAtEnd = 0;

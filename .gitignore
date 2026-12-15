@@ -71,3 +71,15 @@ Desktop.ini
 *.tmp
 *.bak
 ~$*
+
+# ---------------------------------------------------------------------------
+# Phase 8: large binary sources kept on disk, not in git
+# ---------------------------------------------------------------------------
+# Supplied reference material (original MRoadGen project, reference video)
+/MRoadGen*.blend
+/vid/
+# Working Blender projects and generated world data (recreate with world/scripts)
+world/blender/*.blend
+world/blender/*.blend1
+world/export/
+world/sources/

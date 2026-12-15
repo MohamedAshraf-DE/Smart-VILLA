@@ -18,6 +18,7 @@
 #include <windows.h>
 
 namespace sv {
+namespace villa { const std::vector<glm::vec3>& mountainRoute(); }
 
 static Application* g_app = nullptr;
 
@@ -25,9 +26,13 @@ static Application* g_app = nullptr;
 // GLUT callback trampolines
 // ---------------------------------------------------------------------------------
 void Application::sDisplay() { if (g_app) g_app->frame(); }
-void Application::sIdle() { glutPostRedisplay(); }
+void Application::sIdle() {
+    // Hidden windows get no display events. Drive the same loop from idle instead.
+    if (g_app && g_app->m_opt.offscreen) sDisplay();
+    else glutPostRedisplay();
+}
 void Application::sReshape(int w, int h) {
-    if (!g_app) return;
+    if (!g_app || g_app->m_opt.offscreen) return;
     g_app->m_winW = w; g_app->m_winH = h;
     if (g_app->m_renderer) g_app->m_renderer->resize(w, h);
 }
@@ -175,6 +180,7 @@ int Application::run(int argc, char** argv) {
     // Ask Windows for real pixels (otherwise a 150 % display scale would blur the image).
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
+    m_opt.offscreen = m_opt.offscreen && (m_opt.benchmarkSeconds > 0.0 || !m_opt.recordDir.empty() || m_opt.capture);
     glutInit(&argc, argv);
     // Modern OpenGL through FreeGLUT: request a 4.5 CORE profile context (no fixed-function API).
     glutInitContextVersion(4, 5);
@@ -185,7 +191,9 @@ int Application::run(int argc, char** argv) {
     glutInitWindowSize(m_opt.width, m_opt.height);
     int sw = glutGet(GLUT_SCREEN_WIDTH), sh = glutGet(GLUT_SCREEN_HEIGHT);
     glutInitWindowPosition(std::max(0, (sw - m_opt.width) / 2), std::max(0, (sh - m_opt.height) / 2 - 20));
+    if (m_opt.offscreen) glutInitWindowPosition(sw + 10, sh + 10);
     glutCreateWindow("Smart Villa - OpenGL");
+    if (m_opt.offscreen) glutHideWindow();
     // Phase 7: interactive sessions open fullscreen at the display's native resolution (the
     // process is per-monitor DPI aware, so these are real pixels); F11 leaves / re-enters it.
     // Automated runs (capture, tests, benchmark, recording) keep their fixed window size.
@@ -198,7 +206,7 @@ int Application::run(int argc, char** argv) {
     // are pumped until the window really covers the screen, before anything is sized.
     glutDisplayFunc([] {});
     glutReshapeFunc(sReshape);
-    if (m_opt.fullscreen || (!automated && !m_opt.windowed)) {
+    if (!m_opt.offscreen && (m_opt.fullscreen || (!automated && !m_opt.windowed))) {
         glutFullScreen();
         for (int i = 0; i < 100; ++i) {
             glutMainLoopEvent();
@@ -209,13 +217,14 @@ int Application::run(int argc, char** argv) {
     }
 
     if (!initGL()) return 1;
-    Win32Keyboard::install();
-    m_winW = glutGet(GLUT_WINDOW_WIDTH);
-    m_winH = glutGet(GLUT_WINDOW_HEIGHT);
+    if (!m_opt.offscreen) Win32Keyboard::install();
+    m_winW = m_opt.offscreen ? m_opt.width : glutGet(GLUT_WINDOW_WIDTH);
+    m_winH = m_opt.offscreen ? m_opt.height : glutGet(GLUT_WINDOW_HEIGHT);
 
     // while the scene loads only the loading screen draws (input callbacks come after)
     glutDisplayFunc([] {});
     m_renderer = std::make_unique<Renderer>();
+    m_renderer->settings.taa = m_opt.taa;
     if (!m_renderer->init(m_winW, m_winH)) { LOG_ERROR("renderer init failed"); return 1; }
     m_overlay = std::make_unique<TextOverlay>();
     if (!m_overlay->init(std::max(17.0f, m_winH / 46.0f))) LOG_WARN("overlay unavailable");
@@ -234,7 +243,7 @@ int Application::run(int argc, char** argv) {
     loading::report(1.0f, "Ready");
     loading::handler() = nullptr;
 
-    glutDisplayFunc(sDisplay);
+    if (!m_opt.offscreen) glutDisplayFunc(sDisplay);
     glutIdleFunc(sIdle);
     glutReshapeFunc(sReshape);
     glutKeyboardFunc(sKeyDown);
@@ -271,6 +280,7 @@ bool Application::initGL() {
     }
     while (glGetError() != GL_NO_ERROR) {}   // GLEW's core-profile probe leaves a harmless INVALID_ENUM
     LOG_INFO("OpenGL %s | GLSL %s", glGetString(GL_VERSION), glGetString(GL_SHADING_LANGUAGE_VERSION));
+    LOG_INFO("GL_RENDERER: %s | GL_VENDOR: %s", glGetString(GL_RENDERER), glGetString(GL_VENDOR));
     LOG_INFO("GPU: %s (%s)", glGetString(GL_RENDERER), glGetString(GL_VENDOR));
     GLint major = 0, minor = 0, profile = 0;
     glGetIntegerv(GL_MAJOR_VERSION, &major);
@@ -333,7 +343,7 @@ bool Application::initScene() {
         m_physics.buildKinematic(m_animator);
         m_camera.walker = [this](const glm::vec3& v, float dt) { return m_physics.moveCharacter(v, dt); };
         m_camera.placeWalker = [this](const glm::vec3& feet) { m_physics.placeCharacter(feet); };
-        if (m_villa.carNode) m_car.bind(m_scene, m_villa.carNode, m_physics, m_villa.groupCar);
+        if (m_villa.carNode) m_car.bind(m_scene, m_villa.carNode, m_physics, m_villa.groupCar, &m_renderer->textures());
         for (int i = 0; i < 30; ++i) { m_car.update(1.0f / 60.0f, m_in, false, m_scene); m_physics.step(1.0f / 60.0f); }   // settle on its springs
         LOG_INFO("physics world built in %.2f s", t.elapsed());
     } else {
@@ -601,7 +611,7 @@ void Application::updateWeather(float dt) {
     w.wetness = m_wet;
     w.cameraVelocity = m_eyeVel;
     w.car = m_car.bound();
-    if (w.car) w.carInv = glm::inverse(m_car.bodyMatrix());   // the cockpit eye is at (0.37, 1.08, 0.32) in this frame
+    if (w.car) w.carInv = glm::inverse(m_car.bodyMatrix());   // the driver's eye is at (0.37, 1.07, -0.10) in this frame
     if (audio::active()) {
         // under a roof (the cover map has a surface above the head): muffled; in the
         // driver's seat: the patter on the car roof
@@ -641,7 +651,7 @@ void Application::enterCar() {
     audio::play(audio::Sfx::EngineStart, 0.8f);
     if (m_carMusicResume) audio::carMusicPause(false);   // the stereo carries on where it stopped
     m_carMusicResume = false;
-    toast("Driving: W/S throttle & brake/reverse, A/D steer, Space hand brake, C cockpit view, L lights, R remote, "
+    toast("Driving: W/S throttle & brake/reverse, A/D steer, Space hand brake, C seat view, V bonnet camera, L lights, I interior lights, PgUp/PgDn seat height, R remote, J wind, "
           "1-4 music, M music on/off, E get out");
 }
 
@@ -720,8 +730,11 @@ void Application::onKey(unsigned char k) {
     }
     if (m_driving) {   // while driving these keys belong to the car
         switch (k) {
-            case 'c': case 'v': m_car.toggleView(); m_renderer->cameraCut(); toast(m_car.cockpit() ? "Driver's seat view" : "Chase camera"); return;
+            // Phase 8: no camera cut - the view glides between the chase camera and the seat
+            case 'c': m_car.toggleView(); toast(m_car.cockpit() ? "Driver's seat view" : "Chase camera"); return;
+            case 'v': m_car.toggleHood(); toast(m_car.hood() ? "Bonnet camera" : "Chase camera"); return;   // Phase 8
             case 'l': m_car.setLights(!m_car.lightsOn()); toast(std::string("Headlights: ") + onoff(m_car.lightsOn())); return;
+            case 'i': toast(std::string("Interior lights: ") + m_car.cycleCabinLights()); return;   // Phase 8
             case 'r': remoteOpen(); return;
             // Phase 7: the car stereo (keys 1-4 pick a track, M plays / pauses)
             case '1': case '2': case '3': case '4': carMusicKey(k - '1'); return;
@@ -760,6 +773,10 @@ void Application::onKey(unsigned char k) {
         case '5': toggleInteractive("masterSlider"); break;
         case '6': toggleInteractive("masterDoor"); break;
         case 't': toggleInteractive("tv"); break;
+        case 'j':   // Phase 8.3: wind on / off - trees, plants and the lawn ease to rest or back into the wind
+            s.wind = !s.wind;
+            toast(s.wind ? "Wind: on (trees and plants sway)" : "Wind: off (the vegetation settles)");
+            break;
         case 'q':   // Phase 7: rain on / off (eases in and out)
             m_rainTarget = m_rainTarget > 0.5f ? 0.0f : 1.0f;
             toast(m_rainTarget > 0.5f ? "Rain: starting" : "Rain: stopping");
@@ -831,12 +848,21 @@ void Application::onKey(unsigned char k) {
     }
 }
 
+void Application::seatToast(int step) {
+    toast("Seat height: " + std::to_string(step) + " / " + std::to_string(CarController::seatSteps()) +
+          (m_car.cockpit() ? "" : "  (C: driver's seat view)"));
+}
+
 void Application::onSpecial(int k) {
     RenderSettings& s = m_renderer->settings;
     auto onoff = [](bool b) { return b ? "on" : "off"; };
     if (m_wakeT >= 0.0f) {   // Phase 7: arrows skip the wake-up; F11 still leaves fullscreen
         if (k == GLUT_KEY_LEFT || k == GLUT_KEY_RIGHT || k == GLUT_KEY_UP || k == GLUT_KEY_DOWN) m_wakeSkip = true;
         if (k != GLUT_KEY_F11) return;
+    }
+    if (m_driving && (k == GLUT_KEY_PAGE_UP || k == GLUT_KEY_PAGE_DOWN)) {   // Phase 8: seat height
+        seatToast(m_car.adjustSeat(k == GLUT_KEY_PAGE_UP ? 1 : -1));
+        return;
     }
     switch (k) {
         case GLUT_KEY_F1: m_showHelp = !m_showHelp; break;
@@ -873,6 +899,10 @@ void Application::onSpecial(int k) {
 // Frame
 // ---------------------------------------------------------------------------------
 void Application::update(float dt) {
+    if (m_opt.capture && m_testDrag != glm::vec2(0.0f)) {   // --cockpittest: a held left-button drag, per frame
+        m_in.mouseDown[0] = true;
+        m_in.mouseDelta += m_testDrag;
+    }
     m_in.shift = m_in.specialDown[GLUT_KEY_SHIFT_L] || m_in.specialDown[GLUT_KEY_SHIFT_R];
     m_in.ctrl = m_in.specialDown[GLUT_KEY_CTRL_L] || m_in.specialDown[GLUT_KEY_CTRL_R];
     m_in.alt = m_in.specialDown[GLUT_KEY_ALT_L] || m_in.specialDown[GLUT_KEY_ALT_R];
@@ -900,8 +930,19 @@ void Application::update(float dt) {
         }
         m_car.control(dt, m_in, m_driving);
         m_physics.step(dt);
-        m_car.pose(m_scene, m_driving);   // interpolated between the last two physics steps
+        m_car.pose(m_scene, m_driving, dt);   // interpolated between the last two physics steps
+        if (m_driving && m_car.cockpit() && m_in.wheel != 0.0f)   // Phase 8: the wheel sets the seat height
+            seatToast(m_car.adjustSeat(m_in.wheel > 0.0f ? 1 : -1));
         if (m_driving) m_car.updateCamera(dt, m_in, m_camera, m_scene);
+        // Phase 8.4: tyre smoke, skid marks, sparks and exhaust flames
+        m_renderer->effects.clear();
+        m_car.appendEffects(m_renderer->effects);
+    }
+    {   // Phase 8: in the driver's seat the exposure is metered for the road (eases with the glide)
+        float seat = m_driving ? m_car.seatWeight() : 0.0f;
+        // ... in daylight only: after dark the cabin is lit by its own lamps and must not be darkened
+        float day = std::clamp((std::log2(std::max(m_scene.environment.skyIntensity, 1e-4f)) + 5.0f) / 5.0f, 0.0f, 1.0f);
+        m_renderer->viewExposureEV = -0.8f * seat * day;
     }
     syncSwitches();
     m_villa.update(m_scene, dt);
@@ -930,7 +971,8 @@ void Application::update(float dt) {
 
 void Application::frame() {
     if (!m_running) return;
-    {   // the image always matches the window (fullscreen toggles, missed resize events)
+    const auto cpuStart = std::chrono::steady_clock::now();   // CPU frame time: frame start to the swap
+    if (!m_opt.offscreen) {   // the image always matches the window (fullscreen toggles, missed resize events)
         int w = glutGet(GLUT_WINDOW_WIDTH), h = glutGet(GLUT_WINDOW_HEIGHT);
         if (w > 0 && h > 0 && (w != m_renderer->width() || h != m_renderer->height())) {
             m_winW = w;
@@ -950,8 +992,19 @@ void Application::frame() {
     if (m_opt.benchmarkSeconds > 0.0) stepBenchmark(dt);
     if (m_opt.garageTest) stepGarage(dt);
     if (m_opt.edgeTest) stepEdge(dt);
-    update(static_cast<float>(dt));
+    {
+        const auto u0 = std::chrono::steady_clock::now();
+        update(static_cast<float>(dt));
+        static double acc = 0; static int nf = 0;
+        acc += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - u0).count();
+        if (std::getenv("SV_CPU_PROFILE") && ++nf == 300) { LOG_INFO("cpu profile: update %.2f ms/frame", acc / nf); acc = 0; nf = 0; }
+    }
 
+    // The seat and bonnet glide smoothly. Drop old camera history at the
+    // start of either glide without snapping the exposure to the new view.
+    const int view = !m_driving ? 0 : m_car.cockpit() ? 2 : m_car.hood() ? 3 : 1;
+    if (view != m_lastView) m_renderer->invalidateHistory();
+    m_lastView = view;
     m_renderer->render(m_scene, m_camera, static_cast<float>(dt), static_cast<float>(m_time));
     if (m_recordFrame >= 0) {
         char name[32];
@@ -970,6 +1023,8 @@ void Application::frame() {
     }
     if (m_opt.capture) stepCapture();
     m_renderer->present();
+    if (m_opt.benchmarkSeconds > 0.0 && m_benchTime > 3.0)
+        m_benchCpuMs.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - cpuStart).count());
     glutSwapBuffers();
 
     // stats
@@ -1108,13 +1163,35 @@ void Application::drawOverlay() {
         o.text((W - w) * 0.5f + pad, Hh * 0.78f + pad * 0.5f, msg, text);
     }
     if (m_driving) {   // compact dashboard, bottom centre
-        char b[128];
-        int gear = m_car.gear();
-        std::snprintf(b, sizeof(b), "%3.0f km/h   %s   %4.0f rpm   %s", std::abs(m_car.speedKmh()),
-                      gear < 0 ? "R" : gear == 0 ? "N" : ("D" + std::to_string(gear)).c_str(), m_car.rpm(), m_car.lightsOn() ? "lights" : "");
-        float w = o.measure(b) + 2 * pad;
-        o.rect((W - w) * 0.5f, Hh - lh * 2.4f, w, lh + pad, panel);
-        o.text((W - w) * 0.5f + pad, Hh - lh * 2.4f + pad * 0.5f, b, text);
+        // Phase 8: in the driver's seat the car's own instruments show this, so the text
+        // read-out is left out there (it fades back in on the way out to the chase camera)
+        const float hudAlpha = 1.0f - m_car.seatWeight();
+        if (hudAlpha > 0.01f) {
+            char b[128];
+            int gear = m_car.gear();
+            std::snprintf(b, sizeof(b), "%3.0f km/h   %s   %4.0f rpm   %s", std::abs(m_car.speedKmh()),
+                          gear < 0 ? "R" : gear == 0 ? "N" : ("D" + std::to_string(gear)).c_str(), m_car.rpm(), m_car.lightsOn() ? "lights" : "");
+            float w = o.measure(b) + 2 * pad;
+            o.rect((W - w) * 0.5f, Hh - lh * 2.4f, w, lh + pad, glm::vec4(panel.r, panel.g, panel.b, panel.a * hudAlpha));
+            o.text((W - w) * 0.5f + pad, Hh - lh * 2.4f + pad * 0.5f, b, glm::vec4(text.r, text.g, text.b, hudAlpha));
+        }
+        // Phase 8.4: nitro gauge (all views): a slim bar at the bottom right, blue while it
+        // fires, dim and blinking while an emptied tank refills to its 25 % restart
+        {
+            const float bw = std::max(140.0f, W * 0.11f), bh = std::max(6.0f, lh * 0.32f);
+            const float bx = W - bw - pad * 3.0f, by = Hh - lh * 1.6f;
+            const float tank = m_car.nitroTank();
+            const bool on = m_car.nitroOn(), locked = m_car.nitroLocked();
+            const float blink = locked ? 0.45f + 0.35f * static_cast<float>(std::sin(m_time * 8.0) > 0.0) : 1.0f;
+            o.text(bx, by - lh * 1.05f, "NITRO  [Shift]", glm::vec4(dim.r, dim.g, dim.b, 0.85f));
+            o.rect(bx - 2.0f, by - 2.0f, bw + 4.0f, bh + 4.0f, glm::vec4(panel.r, panel.g, panel.b, panel.a));
+            glm::vec4 fill = on ? glm::vec4(0.45f, 0.75f, 1.0f, 1.0f) : glm::vec4(0.25f, 0.52f, 0.95f, 0.85f * blink);
+            o.rect(bx, by, bw * tank, bh, fill);
+            if (m_car.driftDeg() != 0.0f && std::abs(m_car.speedKmh()) > 20.0f) {
+                o.text(bx, by - lh * 2.2f, "DRIFT  " + std::to_string(static_cast<int>(std::abs(m_car.driftDeg()))) + " deg",
+                       glm::vec4(1.0f, 0.78f, 0.35f, 0.95f));
+            }
+        }
         // Phase 7: the stereo, one quiet line above the dashboard
         const int tr = audio::carMusicTrack();
         if (tr >= 0) {
@@ -1151,11 +1228,12 @@ void Application::drawOverlay() {
             {"USE", {{"E or click", "what the prompt shows: doors, switches, TV, radio, taps"}, {"U", "Smart Home panel (every room)"},
                      {"E at the car", "get in / out of the Mercedes"}, {"R", "gate / garage remote"}}},
             {"DRIVE", {{"W / S", "throttle / brake, reverse"}, {"A / D", "steer"}, {"Space", "hand brake"},
-                       {"C  L", "driver's seat view / headlights"}, {"1 2 3 4", "music: play song 1-4 (while driving)"},
+                       {"C  V", "driver's seat view / bonnet camera"}, {"L  I", "headlights / interior lights"},
+                       {"PgUp / PgDn", "seat height (or the mouse wheel in the seat)"}, {"1 2 3 4", "music: play song 1-4 (while driving)"},
                        {"M", "music on / off (while driving)"}}},
             {"VIEWS", {{"V", "next viewpoint"}, {"B", "cinematic tour (move to take over)"}}}};
         static const std::vector<Group> right = {
-            {"LIGHT, TIME & WEATHER", {{"K", "afternoon > sunset > blue hour > night"}, {"Q", "rain on / off"},
+            {"LIGHT, TIME & WEATHER", {{"K", "afternoon > sunset > blue hour > night"}, {"Q  J", "rain on / off  /  wind on / off"},
                               {"L / O", "all interior / exterior lights"},
                               {"P / F / T", "pool lights / fireplace / TV"}, {"X  + -", "auto exposure / exposure EV"}}},
             {"SHORTCUTS", {{"1 2 3", "entrance / dining sliders / curtains"}, {"4 5 6", "garage / balcony slider / bedroom door"}}},
@@ -1235,6 +1313,10 @@ void Application::drawOverlay() {
 // ---------------------------------------------------------------------------------
 void Application::resetDefaults() {
     RenderSettings fresh;
+    fresh.taa = m_opt.taa;
+    if (const char* dv = std::getenv("SV_DEBUG_VIEW"))   // development switch: --look shots of a debug view (see DebugView)
+        fresh.debugView = static_cast<DebugView>(std::clamp(std::atoi(dv), 0, static_cast<int>(DebugView::Count) - 1));
+    m_renderer->invalidateHistory();
     fresh.manualExposure = m_renderer->settings.manualExposure;
     m_renderer->settings = fresh;
     m_captureOverlay = m_showHelp = m_showStats = false; m_wakeT = -1.0f; m_wakeHold = false;
@@ -1279,6 +1361,8 @@ void Application::buildCaptureScript() {
 
     if (m_opt.keytest) { buildKeyTest(); return; }
     if (m_opt.entryTest) { buildEntryTest(); return; }
+    if (m_opt.cockpitTest) { buildCockpitTest(); return; }
+    if (m_opt.driveTest) { buildDriveTest(); return; }
 
     // --- quick shots from the command line: --look "ex,ey,ez;tx,ty,tz;fov;phase;name"
     if (!m_opt.looks.empty()) {
@@ -1446,6 +1530,8 @@ void Application::buildKeyTest() {
     step("k06_rain_falling", nullptr, 400);
     step("k07_q_rain_off", [=] { press('q'); }, 10);
     step("k08_rain_stopped", nullptr, 400);
+    step("k08_j_wind_off", [=] { press('j'); }, 120);   // Phase 8.3: the vegetation settles over 1.5 s
+    step("k08_j_wind_on", [=] { press('j'); }, 30);
     step("k09_v_next_view", [=] { press('v'); }, 90);
     // living room, facing the TV: hover prompt, E toggles it; T toggles it back
     step("k10_face_tv", [=] { pose({-7.0f, 1.65f, -2.2f}, 0.0f, 5.0f); }, 30);
@@ -1492,6 +1578,8 @@ void Application::buildKeyTest() {
     step("k47_2_music_abd", [=] { press('2'); }, 30);     // Phase 7: car stereo keys (no audio device in tests)
     step("k47_m_music_pause", [=] { press('m'); }, 10);
     step("k47_q_rain_off", [=] { press('q'); }, 10);
+    step("k47_j_wind_off", [=] { press('j'); }, 30);     // Phase 8.3: J also works from the driver's seat
+    step("k47_j_wind_on", [=] { press('j'); }, 10);
     step("k48_d_steer_right", [=] { down('w'); down('d'); }, 120);
     step("k49_release", [=] { up('w'); up('d'); down(' '); }, 200);
     step("k50_e_get_out", [=] { up(' '); press('e'); }, 60);
@@ -1500,6 +1588,240 @@ void Application::buildKeyTest() {
     step("k52_face_radio", [=] { pose({2.75f, 3.6f + 1.62f, 1.35f}, 13.0f, -48.0f); }, 30);
     step("k53_e_radio", [=] { press('e'); }, 20);
     step("k54_e_radio_off", [=] { press('e'); }, 20);
+    m_shots.push_back({"__done", [this] { writeValidationReport(); glutLeaveMainLoop(); }, 1});
+}
+
+// ---------------------------------------------------------------------------------
+// --cockpittest (Phase 8): the driver's seat, played through the same keyboard callbacks
+// as --keytest. Walk to the car, get in, glide to the seat, wait for the needle sweep,
+// open the gate, launch, accelerate, steer right and left, brake hard, look left / right /
+// down at the cluster with a left-button mouse drag (injected per frame into the input
+// state, as the GLUT motion callback would), headlights on, night, glide back out to the
+// chase camera, get out. Each step saves a frame to screenshots/phase8/cockpit/ and logs
+// the camera (in the car's frame), the head model and what the instruments show.
+// ---------------------------------------------------------------------------------
+// --drivetest (Phase 8.4): the driving dynamics, through the keyboard callbacks. Get in at the
+// villa, then the car is set down on the mountain road: a nitro run on the straightest
+// stretch, a hand-brake drift on the plaza, and a run straight on into the sharpest bend
+// (a barrier impact). Each step saves a chase-camera frame to screenshots/phase8/drive/ and
+// logs speed, slip angle, drift, nitro and the tank.
+void Application::buildDriveTest() {
+    m_captureDir = paths::output("screenshots") + "phase8/drive/";
+    std::filesystem::create_directories(m_captureDir);
+    auto press = [](unsigned char k) { Win32Keyboard::msgVk = 0x10000; sKeyDown(k, 0, 0); sKeyUp(k, 0, 0); };
+    auto down = [](unsigned char k) { Win32Keyboard::msgVk = 0x10000; sKeyDown(k, 0, 0); };
+    auto up = [](unsigned char k) { Win32Keyboard::msgVk = 0x10000; sKeyUp(k, 0, 0); };
+    auto state = [this](const std::string& step) {
+        const VehicleState& v = m_car.vehicle();
+        glm::vec3 c = m_car.position();
+        LOG_INFO("drive %-20s car (%.1f, %.1f, %.1f) %.1f km/h gear %d rpm %.0f | slip %.1f deg yaw %.2f rad/s drift %.2f | nitro %s tank %.2f%s | fx %zu",
+                 step.c_str(), c.x, c.y, c.z, m_car.speedKmh(), m_car.gear(), m_car.rpm(), glm::degrees(v.bodySlip), v.yawRate, v.drift,
+                 m_car.nitroOn() ? "ON" : "off", m_car.nitroTank(), m_car.nitroLocked() ? " (refill)" : "", m_renderer->effects.size());
+    };
+    auto step = [&, state](const std::string& name, std::function<void()> act, int frames) {
+        m_shots.push_back({name, [this, act] { m_captureOverlay = true; if (act) act(); }, frames});
+        m_shots.push_back({"__state_" + name, [state, name] { state(name); }, 1});
+    };
+    auto pose = [this](glm::vec3 p, float yaw, float pitch) {
+        m_camera.setMode(Camera::Mode::FirstPerson); m_camera.noclip = false;
+        m_camera.setPose(p, yaw, pitch); m_camera.flyTo(CameraBookmark{"", p, yaw, pitch, 62.0f}, 0.001f);
+    };
+    const auto& r = villa::mountainRoute();
+    if (r.size() < 40) { m_shots.push_back({"__done", [this] { glutLeaveMainLoop(); }, 1}); return; }
+    const std::vector<glm::vec3>* rp = &r;   // the route outlives the steps; this function's locals do not
+    auto heading = [rp](size_t i) {
+        const auto& q = *rp;
+        glm::vec3 d = q[std::min(i + 1, q.size() - 1)] - q[i > 0 && i + 1 >= q.size() ? i - 1 : i];
+        return glm::normalize(glm::vec2(d.x, d.z));
+    };
+    std::vector<float> s(r.size(), 0.0f);
+    for (size_t i = 1; i < r.size(); ++i) s[i] = s[i - 1] + glm::length(glm::vec2(r[i].x - r[i - 1].x, r[i].z - r[i - 1].z));
+    auto ahead = [&](size_t i, float dist) { size_t j = i; while (j + 1 < r.size() && s[j] - s[i] < dist) ++j; return j; };
+    // straightest 120 m (least heading change), and the sharpest 25 m bend
+    size_t straight = 0, bend = 0;
+    float bestS = 1e9f, bestB = -1.0f;
+    for (size_t i = 10; ahead(i, 120.0f) + 2 < r.size(); ++i) {
+        size_t j = ahead(i, 120.0f);
+        float turn = 0.0f;
+        for (size_t k = i; k < j; ++k) turn += std::acos(std::clamp(glm::dot(heading(k), heading(k + 1)), -1.0f, 1.0f));
+        if (turn < bestS) { bestS = turn; straight = i; }
+        size_t b = ahead(i, 25.0f);
+        float sharp = std::acos(std::clamp(glm::dot(heading(i), heading(b)), -1.0f, 1.0f));
+        if (s[i] > 80.0f && sharp > bestB) { bestB = sharp; bend = i; }
+    }
+    auto placeAt = [this, rp, heading](size_t i, float lateral) {
+        const auto& q = *rp;
+        glm::vec2 t = heading(i), left{t.y, -t.x};
+        glm::vec2 p = glm::vec2(q[i].x, q[i].z) + left * lateral;
+        m_car.park({p.x, q[i].y + 0.25f, p.y}, glm::degrees(std::atan2(t.x, t.y)));
+        m_car.clearEffects();
+        m_car.resetCamera();
+    };
+    // a guardrail beside the road ~60-140 m along: the car is aimed at it at 30 degrees from 18 m
+    glm::vec3 rail(0.0f);
+    glm::vec2 railT(0.0f, 1.0f);
+    float railRoadY = 0.0f;
+    glm::vec2 railR(0.0f);
+    {
+        const auto& tri = m_scene.barrierTriangles;
+        float best = 1e9f;
+        for (size_t i = ahead(straight, 60.0f); i < ahead(straight, 140.0f); i += 2) {
+            glm::vec2 R(r[i].x, r[i].z);
+            for (size_t k = 0; k + 2 < tri.size(); k += 3) {
+                glm::vec3 c = (tri[k] + tri[k + 1] + tri[k + 2]) / 3.0f;
+                float lat = glm::length(glm::vec2(c.x, c.z) - R), dy = c.y - r[i].y;
+                if (lat < 3.0f || lat > 6.5f || dy < 0.2f || dy > 0.9f) continue;
+                float score = std::abs(lat - 4.5f) + std::abs(static_cast<float>(i - ahead(straight, 100.0f))) * 0.05f;
+                if (score < best) { best = score; rail = c; railT = heading(i); railRoadY = r[i].y; railR = R; }
+            }
+            if (best < 0.6f) break;
+        }
+    }
+    LOG_INFO("drivetest: straight from sample %zu (turn %.1f deg over 120 m), guardrail at (%.1f, %.1f, %.1f)",
+             straight, glm::degrees(bestS), rail.x, rail.y, rail.z);
+    (void)bend;
+    // the plaza (34 x 24 m, flat) starts where the route ends: run up from just before it
+    const glm::vec2 plazaT = glm::normalize(glm::vec2(r.back().x - r[r.size() - 5].x, r.back().z - r[r.size() - 5].z));
+    const glm::vec3 plazaStart = r.back() - glm::vec3(plazaT.x, 0.0f, plazaT.y) * 3.0f;
+
+    step("d00_at_car", [=] { pose({11.35f, 1.65f, -11.0f}, 90.0f, -10.0f); }, 30);
+    step("d01_e_get_in", [=] { press('e'); }, 40);
+    // nitro run on the straight
+    step("d02_on_straight", [=] { placeAt(straight, 1.75f); }, 60);
+    step("d03_launch", [=] { down('w'); }, 70);
+    step("d04_nitro_on", [=] { sSpecialDown(GLUT_KEY_SHIFT_L, 0, 0); }, 20);
+    step("d05_nitro_flames", nullptr, 25);
+    step("d06_nitro_more", nullptr, 40);
+    step("d07_nitro_off", [=] { sSpecialUp(GLUT_KEY_SHIFT_L, 0, 0); }, 10);
+    step("d08_lift_pop", [=] { up('w'); }, 4);
+    step("d09_brake", [=] { down('s'); }, 90);
+    step("d10_stopped", [=] { up('s'); }, 30);
+    // hand-brake drift on the plaza
+    step("d20_plaza_runup", [=] {
+        m_car.park(plazaStart + glm::vec3(0.0f, 0.3f, 0.0f), glm::degrees(std::atan2(plazaT.x, plazaT.y)));
+        m_car.clearEffects();
+        m_car.resetCamera();
+    }, 60);
+    step("d21_accelerate", [=] { down('w'); sSpecialDown(GLUT_KEY_SHIFT_L, 0, 0); }, 105);
+    step("d22_handbrake_right", [=] { sSpecialUp(GLUT_KEY_SHIFT_L, 0, 0); down('d'); down(' '); }, 14);
+    step("d23_drift_entry", [=] { up(' '); }, 12);
+    step("d24_countersteer", [=] { up('d'); down('a'); }, 10);
+    step("d25_drift_hold", [=] { up('a'); }, 16);
+    step("d26_drift_late", nullptr, 16);
+    step("d27_straighten", [=] { up('a'); up('w'); down(' '); }, 70);
+    step("d28_settled", [=] { up(' '); }, 40);
+    step("d29_burnout", [=] { down('w'); down('a'); }, 60);
+    step("d30_donut", nullptr, 50);
+    step("d31_stop", [=] { up('w'); up('a'); down(' '); }, 90);
+    // into a guardrail at 30 degrees: impact, sparks, scraping along it, shake
+    step("d40_crash_run", [=] {
+        up(' ');
+        glm::vec2 B(rail.x, rail.z), t = railT, n = glm::normalize(B - railR);
+        glm::vec2 side = glm::dot(n, glm::vec2(t.y, -t.x)) > 0.0f ? glm::vec2(t.y, -t.x) : glm::vec2(-t.y, t.x);   // towards the rail
+        glm::vec2 h = glm::normalize(t * std::cos(glm::radians(30.0f)) + side * std::sin(glm::radians(30.0f)));
+        glm::vec2 p = B - h * 11.0f;
+        m_car.park({p.x, railRoadY + 0.3f, p.y}, glm::degrees(std::atan2(h.x, h.y)));
+        m_car.clearEffects();
+        m_car.resetCamera();
+    }, 60);
+    step("d41_full_throttle", [=] { down('w'); sSpecialDown(GLUT_KEY_SHIFT_L, 0, 0); }, 40);
+    step("d42_approach", nullptr, 20);
+    for (int i = 0; i < 12; ++i) step("d43_impact_" + std::string(i < 10 ? "0" : "") + std::to_string(i), nullptr, 4);
+    step("d44_release", [=] { up('w'); sSpecialUp(GLUT_KEY_SHIFT_L, 0, 0); down(' '); }, 60);
+    step("d45_after", [=] { up(' '); }, 30);
+    step("d46_e_get_out", [=] { press('e'); }, 20);
+    m_shots.push_back({"__done", [this] { writeValidationReport(); glutLeaveMainLoop(); }, 1});
+}
+
+void Application::buildCockpitTest() {
+    m_captureDir = paths::output("screenshots") + "phase8/cockpit/";
+    auto special = [](int k) { sSpecialDown(k, 0, 0); sSpecialUp(k, 0, 0); };
+    std::filesystem::create_directories(m_captureDir);
+    auto press = [](unsigned char k) { Win32Keyboard::msgVk = 0x10000; sKeyDown(k, 0, 0); sKeyUp(k, 0, 0); };
+    auto down = [](unsigned char k) { Win32Keyboard::msgVk = 0x10000; sKeyDown(k, 0, 0); };
+    auto up = [](unsigned char k) { Win32Keyboard::msgVk = 0x10000; sKeyUp(k, 0, 0); };
+    auto drag = [this](float dx, float dy) {
+        m_testDrag = glm::vec2(dx, dy);
+        if (dx == 0.0f && dy == 0.0f) m_in.mouseDown[0] = false;
+    };
+    auto state = [this](const std::string& step) {
+        const CarCockpit& c = m_car.cabin();
+        const VehicleState& v = m_car.vehicle();
+        glm::vec3 p = m_camera.position();
+        glm::vec3 e = glm::vec3(glm::inverse(m_car.bodyMatrix()) * glm::vec4(p, 1.0f));
+        glm::vec3 h = m_car.headOffset() * 1000.0f;
+        glm::vec2 look = m_car.headLook();
+        LOG_INFO("cockpit %-22s %s %-7s blend %.2f | eye in car (%.3f, %.3f, %.3f) yaw %.1f pitch %.1f roll %.2f fov %.1f | "
+                 "head (%.1f, %.1f) deg offset (%.1f, %.1f, %.1f) mm | %.1f km/h %.0f rpm gear %d steer %.2f deg | "
+                 "rim %.1f deg  needles speed %.1f rpm %.1f  display %d '%c' | seat %.3f | interior %d exposure view %.2f EV | toast \"%s\"",
+                 step.c_str(), m_driving ? "DRIVING" : "walking", m_car.cockpit() ? "seat" : m_car.hood() ? "bonnet" : "chase", m_car.viewBlend(), e.x, e.y, e.z,
+                 m_camera.yawDeg(), m_camera.pitchDeg(), m_camera.rollDeg(), m_camera.fovDeg(), look.x, look.y, h.x, h.y, h.z,
+                 m_car.speedKmh(), m_car.rpm(), m_car.gear(), -glm::degrees(v.steer), c.rimDeg(), c.speedNeedleDeg(), c.tachNeedleDeg(),
+                 c.shownSpeed(), c.gearGlyph(), m_car.seatLift(), static_cast<int>(m_car.cabinLights()), m_renderer->viewExposureEV, m_toast.c_str());
+    };
+    auto step = [&, state](const std::string& name, std::function<void()> act, int frames) {
+        m_shots.push_back({name, [this, act] { m_captureOverlay = true; if (act) act(); }, frames});
+        m_shots.push_back({"__state_" + name, [state, name] { state(name); }, 1});
+    };
+    auto pose = [this](glm::vec3 p, float yaw, float pitch) {
+        m_camera.setMode(Camera::Mode::FirstPerson); m_camera.noclip = false;
+        m_camera.setPose(p, yaw, pitch); m_camera.flyTo(CameraBookmark{"", p, yaw, pitch, 62.0f}, 0.001f);
+    };
+    step("c00_at_car", [=] { pose({11.35f, 1.65f, -11.0f}, 90.0f, -10.0f); }, 30);
+    step("c01_e_get_in_chase", [=] { press('e'); }, 40);
+    step("c02_c_glide_0.17s", [=] { press('c'); }, 10);
+    step("c03_glide_0.33s", nullptr, 10);
+    step("c04_glide_0.50s", nullptr, 10);
+    step("c05_seat", nullptr, 30);
+    step("c06_seat_idle", nullptr, 90);   // the ignition sweep is over
+    // lighting breakdown of the cabin (labelled debug views)
+    step("c06a_debug_direct", [this] { m_renderer->settings.debugView = DebugView::DirectOnly; }, 4);
+    step("c06b_debug_indirect", [this] { m_renderer->settings.debugView = DebugView::IndirectOnly; }, 4);
+    step("c06c_debug_reflections", [this] { m_renderer->settings.debugView = DebugView::Reflections; }, 4);
+    step("c06d_debug_albedo", [this] { m_renderer->settings.debugView = DebugView::Albedo; }, 4);
+    step("c06e_final", [this] { m_renderer->settings.debugView = DebugView::None; }, 30);
+    step("c07_r_gate", [=] { press('r'); }, 440);
+    step("c08_w_launch_0.5s", [=] { down('w'); }, 30);
+    step("c09_w_1.5s", nullptr, 60);
+    step("c09a_v_bonnet_road", [=] { press('v'); }, 60);   // the same stretch from the bonnet ...
+    step("c09b_c_seat_road", [=] { press('c'); }, 60);     // ... and back in the seat
+    step("c10_w_5s", nullptr, 90);   // straight out through the gate
+    step("c11_d_steer_right", [=] { down('d'); }, 18);
+    step("c12_a_steer_left", [=] { up('d'); down('a'); }, 30);
+    step("c12_straight", [=] { up('a'); }, 30);
+    step("c13_brake_0.33s", [=] { up('w'); down(' '); }, 20);
+    step("c14_brake_stopped", nullptr, 160);
+    step("c14a_pgdn_seat_lowest", [=] { for (int i = 0; i < 3; ++i) special(GLUT_KEY_PAGE_DOWN); }, 60);
+    step("c14b_pgup_seat_highest", [=] { for (int i = 0; i < 6; ++i) special(GLUT_KEY_PAGE_UP); }, 60);
+    step("c14c_pgdn_seat_default", [=] { for (int i = 0; i < 2; ++i) special(GLUT_KEY_PAGE_DOWN); }, 60);
+    step("c14d_v_bonnet_glide", [=] { press('v'); }, 20);
+    step("c14e_bonnet", nullptr, 50);
+    step("c14f_bonnet_drive", [=] { up(' '); down('w'); }, 70);
+    step("c14g_c_seat_from_bonnet", [=] { up('w'); down(' '); press('c'); }, 80);
+    step("c14h_seat_default_road", nullptr, 10);
+    step("c15_look_left", [=] { up(' '); drag(-14.0f, 0.0f); }, 40);
+    step("c16_look_right", [=] { drag(14.0f, 0.0f); }, 80);
+    step("c16a_look_back", nullptr, 70);   // still dragging: over the shoulder to the rear window
+    step("c17_released_hold", [=] { drag(0.0f, 0.0f); }, 20);
+    step("c18_recentred", nullptr, 150);
+    step("c19_look_down_cluster", [=] { drag(0.0f, 6.0f); }, 15);
+    step("c20_l_lights", [=] { drag(0.0f, 0.0f); press('l'); }, 20);
+    step("c21_hand_brake", [=] { down(' '); }, 20);
+    step("c22_k_night", [=] { up(' '); press('k'); press('k'); press('k'); }, 330);
+    step("c23_night_drive", [=] { down('w'); }, 150);
+    step("c23a_i_interior_full", [=] { up('w'); down(' '); press('i'); }, 90);
+    step("c23b_i_interior_off", [=] { press('i'); }, 90);
+    step("c23c_i_interior_ambient", [=] { press('i'); }, 90);
+    step("c23d_night_look_left", [=] { drag(-14.0f, 0.0f); }, 40);
+    step("c23e_night_drive_on", [=] { drag(0.0f, 0.0f); up(' '); down('w'); }, 120);
+    step("c23f_v_bonnet_night", [=] { press('v'); }, 60);
+    step("c23g_c_seat_night", [=] { press('c'); }, 50);
+    step("c24_c_glide_out_0.17s", [=] { press('c'); }, 10);
+    step("c25_glide_out_0.50s", nullptr, 20);
+    step("c26_chase", [=] { up('w'); down(' '); }, 120);
+    step("c27_c_seat_again", [=] { up(' '); press('c'); }, 60);
+    step("c28_e_get_out", [=] { press('c'); }, 60);
+    step("c29_out", [=] { press('e'); }, 30);
     m_shots.push_back({"__done", [this] { writeValidationReport(); glutLeaveMainLoop(); }, 1});
 }
 
@@ -1537,6 +1859,30 @@ void Application::stepRecording() {
     m_recordTime += 1.0 / 30.0;
     if (m_opt.garageTest) {   // --record DIR --garage: stepGarage drives the scene and ends the program
         if (m_recordFrame < 0 && m_recordTime >= 1.5) { std::filesystem::create_directories(m_opt.recordDir); m_recordFrame = 0; }
+        return;
+    }
+    if (m_opt.mountainDrive) {   // --record DIR --mountain: Phase 8 film, out of the gate and up the mountain road
+        // daylight (rain with --rain); chase camera, the driver's seat from 12 s to 24 s, then
+        // the chase camera again for the arrival at the scenic plaza
+        const double warmup = 1.5, length = 62.0;
+        if (m_recordFrame < 0 && m_recordTime >= warmup && m_car.bound()) {
+            std::filesystem::create_directories(m_opt.recordDir);
+            m_villa.setPhase(m_scene, DayPhase::Day, 0.0f);
+            m_renderer->resetExposure();
+            m_animator.set("gate", true, true);
+            enterCar();
+            m_recordFrame = 0;
+        }
+        const double t = m_recordTime - warmup;
+        if (m_recordFrame >= 0) {
+            stepAutopilot();
+            bool seat = t > 12.0 && t < 24.0;
+            if (seat != m_car.cockpit()) m_car.toggleView();
+        }
+        if (t >= length) {
+            LOG_INFO("recorded %d frames to %s", m_recordFrame, m_opt.recordDir.c_str());
+            glutLeaveMainLoop();
+        }
         return;
     }
     if (m_opt.benchmarkDrive) {   // --record DIR --drive: driving demo at sunset (gate remote, then a lap and a half)
@@ -1809,6 +2155,22 @@ void Application::stepGarage(double dt) {
 void Application::stepAutopilot() {
     static std::vector<glm::vec2> path;
     static int loopStart = 0;
+    static bool oneWay = false;
+    if (path.empty() && m_opt.mountainDrive && !villa::mountainRoute().empty()) {
+        // Phase 8: out of the gate, across the loop road and up the mountain road in the left lane
+        // (Japan drives on the left) to the plaza at the top, where the car stops
+        for (float z = -14.0f; z > -44.0f; z -= 4.0f) path.push_back({13.0f, z});
+        const auto& r = villa::mountainRoute();
+        for (size_t i = 0; i + 1 < r.size(); i += 4) {
+            glm::vec2 t = glm::normalize(glm::vec2(r[i + 1].x - r[i].x, r[i + 1].z - r[i].z));
+            glm::vec2 left{t.y, -t.x};
+            path.push_back(glm::vec2(r[i].x, r[i].z) + left * 1.75f);
+        }
+        glm::vec2 e{r.back().x, r.back().z}, t = glm::normalize(e - glm::vec2(r[r.size() - 5].x, r[r.size() - 5].z));
+        for (float d = 5.0f; d <= 15.0f; d += 5.0f) path.push_back(e + t * d);   // onto the plaza
+        loopStart = static_cast<int>(path.size()) - 1;
+        oneWay = true;
+    }
     if (path.empty()) {
         for (float z = -14.0f; z > -40.0f; z -= 4.0f) path.push_back({13.0f, z});
         loopStart = static_cast<int>(path.size());
@@ -1846,8 +2208,17 @@ void Application::stepAutopilot() {
         turn = std::max(turn, std::abs(std::atan2(f.x * dk.y - f.y * dk.x, glm::dot(f, dk))));
     }
     float v = m_car.speed(), want = glm::mix(14.0f, 4.5f, std::clamp(turn / 1.2f, 0.0f, 1.0f));
+    float brakeGain = 0.0f;
+    if (oneWay) {   // the mountain road: brisker on the open stretches, and a smooth stop on the plaza
+        want = glm::mix(19.0f, 6.5f, std::clamp(turn / 0.9f, 0.0f, 1.0f));
+        float toEnd = glm::length(path.back() - p);
+        want = std::min(want, std::sqrt(2.0f * 2.5f * std::max(toEnd - 2.0f, 0.0f)));   // 2.5 m/s^2 to rest
+        brakeGain = 0.3f;
+    }
     // proportional throttle (the gearbox short-shifts on a light pedal), brake when well over
     float fwd = v < want ? std::clamp(0.25f + (want - v) * 0.3f, 0.0f, 1.0f) : v > want + 1.5f ? -1.0f : 0.0f;
+    if (brakeGain > 0.0f && v > want + 0.3f) fwd = v > 0.5f ? -std::clamp(0.15f + (v - want) * brakeGain, 0.0f, 1.0f) : 0.0f;   // progressive braking
+    if (brakeGain > 0.0f && want < 0.3f && v < 0.5f) fwd = 0.0f;
     m_car.setAutopilot(true, fwd, steer);
     static int frames = 0;
     if (++frames % 60 == 0) LOG_INFO("autopilot: car (%.1f, %.1f, %.1f) %.0f km/h gear %d %.0f rpm waypoint %d", p3.x, p3.y, p3.z, v * 3.6f, m_car.gear(), m_car.rpm(), m_autoWaypoint);
@@ -1863,6 +2234,7 @@ void Application::stepBenchmark(double dt) {
             m_animator.set("gate", true, true);
             enterCar();
             m_car.setLights(true);
+            if (m_opt.benchmarkCockpit && !m_car.cockpit()) m_car.toggleView();   // Phase 8: from the driver's seat
         } else if (m_opt.benchmarkView >= 0 && m_opt.benchmarkView < static_cast<int>(m_scene.bookmarks.size())) {
             const CameraBookmark& b = m_scene.bookmarks[static_cast<size_t>(m_opt.benchmarkView)];
             m_camera.noclip = true;           // fixed view: profile one composition
@@ -1891,9 +2263,14 @@ void Application::writeBenchmark() {
     std::string base = dir + "benchmark_" + std::to_string(m_renderer->width()) + "x" + std::to_string(m_renderer->height()) + "_" + m_opt.benchmarkLabel;
     {
         std::ofstream csv(base + "_frames.csv");
-        csv << "frame,ms\n";
+        csv << "frame,ms,gpu_ms,shadow_ms,cpu_ms\n";
         const auto& s = m_benchFrames.samplesMs();
-        for (size_t i = 0; i < s.size(); ++i) csv << i << "," << s[i] << "\n";
+        for (size_t i = 0; i < s.size(); ++i) {
+            double g = 0, sh = 0;
+            if (i < m_benchGpu.size())
+                for (auto& r : m_benchGpu[i]) { g += r.ms; if (r.name == "Shadows") sh = r.ms; }
+            csv << i << "," << s[i] << "," << g << "," << sh << "," << (i < m_benchCpuMs.size() ? m_benchCpuMs[i] : 0.0) << "\n";
+        }
     }
     std::map<std::string, std::pair<double, int>> gpu;
     for (auto& frame : m_benchGpu)
@@ -1912,10 +2289,18 @@ void Application::writeBenchmark() {
     j << "  \"resolution\": [" << m_renderer->width() << ", " << m_renderer->height() << "],\n";
     j << "  \"label\": \"" << m_opt.benchmarkLabel << "\",\n";
     j << "  \"quality\": \"Ultra\",\n";
+    j << "  \"taa\": " << (m_renderer->settings.taa ? "true" : "false") << ",\n";
     j << "  \"vsync\": false,\n";
     j << "  \"gpu\": \"" << reinterpret_cast<const char*>(glGetString(GL_RENDERER)) << "\",\n";
     j << "  \"seconds\": " << m_opt.benchmarkSeconds << ",\n";
     j << "  \"frames\": " << m_benchFrames.count() << ",\n";
+    if (!m_benchCpuMs.empty()) {
+        std::vector<double> c = m_benchCpuMs;
+        std::sort(c.begin(), c.end());
+        double sum = 0;
+        for (double v : c) sum += v;
+        j << "  \"cpu_frame_ms\": {\"avg\": " << sum / c.size() << ", \"p95\": " << c[c.size() * 95 / 100] << ", \"p99\": " << c[c.size() * 99 / 100] << "},\n";
+    }
     j << "  \"avg_fps\": " << m_benchFrames.averageFps() << ",\n";
     j << "  \"one_percent_low_fps\": " << m_benchFrames.onePercentLowFps() << ",\n";
     j << "  \"frame_ms\": {\"avg\": " << m_benchFrames.averageMs() << ", \"min\": " << m_benchFrames.minMs()

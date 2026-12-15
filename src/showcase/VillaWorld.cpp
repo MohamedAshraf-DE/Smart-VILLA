@@ -184,6 +184,7 @@ void initLandscape() {
     }
     LOG_INFO("landscape: FastNoise2 FBm(OpenSimplex2) %dx%d grid at %.0f m in %.1f ms (range %.2f..%.2f, SIMD level %u)", kN, kN, kStep,
              t.elapsed() * 1000.0, mm[0], mm[1], 0u);
+    initMountain();   // Phase 8: the mountain road's terrain is part of the height function
 }
 
 // Phase 6 hotfix: the lawn meets the paving flush. The paving (entrance court, forecourt,
@@ -219,7 +220,7 @@ float worldHeight(float x, float z) {
     h += (roadHeight(z) - h) * wR;
     float wD = (1.0f - smoothstep(3.6f, 6.0f, std::abs(x - 13.55f))) * smoothstep(-48.0f, -45.0f, z) * (1.0f - smoothstep(-16.0f, -12.0f, z));
     h += (-0.02f - h) * wD;
-    return flushWithPaving(x, z, h);
+    return mountainHeight(x, z, flushWithPaving(x, z, h));
 }
 
 // ------------------------------------------------------------------------------------------
@@ -339,13 +340,15 @@ void buildWorld(Ctx& c, SceneNode* root) {
                     if (mesh) { tn->addMesh(mesh, terrainMat); ++patches; }
                 }
         };
-        auto platform = [](float x, float z) { return x > TX0 - 1e-3f && x < TX1 + 1e-3f && z > TZ0 - 1e-3f && z < TZ1 + 1e-3f; };
+        auto platform = [](float x, float z) { return (x > TX0 - 1e-3f && x < TX1 + 1e-3f && z > TZ0 - 1e-3f && z < TZ1 + 1e-3f) || inMountainRegion(x, z); };
+        auto mountain = [](float x, float z) { return inMountainRegion(x, z); };   // Phase 8: its own mesh (MountainWorld.cpp)
         ring(72.0f, 1.2f, 0.0f, 30, true, platform);      // the estate and the road: fine
-        ring(408.0f, 4.0f, 72.0f, 34, true, nullptr);     // landscape
-        ring(2400.0f, 24.0f, 408.0f, 25, true, nullptr);  // hills and coast to the horizon
+        ring(408.0f, 4.0f, 72.0f, 34, true, mountain);    // landscape
+        ring(2400.0f, 24.0f, 408.0f, 25, true, mountain); // hills and coast to the horizon
         ring(7200.0f, 120.0f, 2400.0f, 20, false, nullptr);
         LOG_INFO("terrain: %d patches, %.0fk triangles (1.2 / 4 / 24 / 120 m rings)", patches, tris / 1000.0);
     }
+    buildMountain(c, root, terrainMat);   // Phase 8: the mountain road and its terrain
 
     // ======================================================= the sea
     {
@@ -416,6 +419,7 @@ void buildWorld(Ctx& c, SceneNode* root) {
             // kerbs: 15 cm upstand both sides (top + the face towards the road)
             for (float sgn : {-1.0f, 1.0f}) {
                 if (sgn < 0 && A.n.y < -0.9f && A.p.x > 9.8f && A.p.x < 17.2f) continue;   // dropped kerb at the driveway
+                if (sgn > 0 && A.n.y < -0.9f && A.p.x > 4.0f && A.p.x < 23.1f && inMountainRegion(13.55f, -60.0f)) continue;   // Phase 8: the mountain road junction
                 float o0 = sgn * ROAD_HALF, o1 = sgn * (ROAD_HALF + 0.18f);
                 if (sgn < 0) std::swap(o0, o1);
                 up(kb, P(A, o0, 0.15f), P(A, o1, 0.15f), P(B, o1, 0.15f), P(B, o0, 0.15f), {along, o0}, {along, o1}, {along + seg, o1}, {along + seg, o0});
@@ -450,6 +454,7 @@ void buildWorld(Ctx& c, SceneNode* root) {
             float seg = glm::length(B.p - A.p);
             if (along >= next) {
                 vec2 q = A.p + A.n * (ROAD_HALF + 0.9f);
+                if (inMountainRegion(q.x, q.y) && std::abs(q.x - 13.55f) < 11.0f) { next += 26.0f; along += seg; continue; }   // the junction
                 lamp({q.x, roadHeight(q.y), q.y}, -A.n, "street light");
                 next += 26.0f;
             }
@@ -550,6 +555,7 @@ void buildWorld(Ctx& c, SceneNode* root) {
                 float dOut = std::max({std::abs(px) - 23.5f, -38.0f - pz, pz - 35.5f});
                 if (dOut < 6.0f || std::abs(roadSdf(px, pz)) < 8.0f) continue;
                 if (std::abs(px - 13.55f) < 8.0f && pz < -36.0f && pz > -50.0f) continue;   // keep the gate approach open
+                if (inMountainRegion(px, pz)) continue;   // Phase 8: the mountain forest is planted from its own scatter
                 float h = worldHeight(px, pz);
                 if (h < SEA_LEVEL + 2.2f || slopeAt(px, pz) > 0.45f) continue;
                 float n = noiseAt(px * 2.3f, pz * 2.3f);
@@ -571,6 +577,7 @@ void buildWorld(Ctx& c, SceneNode* root) {
                 vec2 q = path[i].p + path[i].n * side * (ROAD_HALF + 2.6f + 0.8f * hash2(path[i].p.x, side));
                 if (side < 0 && std::max({std::abs(q.x) - 23.5f, -38.0f - q.y, q.y - 35.5f}) < 1.0f) continue;
                 if (std::abs(q.x - 13.55f) < 6.0f && q.y < -36.0f) continue;
+                if (inMountainRegion(q.x, q.y)) continue;
                 if (hash2(q.x, q.y) < 0.55f) continue;
                 if (c.placeLod({"models/prepared/shrub_green.glb", "models/prepared/shrub_green.glb#far"}, {0.0f, 30.0f, 1e9f}, {q.x, worldHeight(q.x, q.y) - 0.05f, q.y}, q.x * 17.0f, 1.1f, "plant")) ++shrubs;
             }
@@ -594,7 +601,7 @@ void buildWorld(Ctx& c, SceneNode* root) {
                             NV{-90, -330, 0, 22, 12}, NV{230, -380, 25, 18, 12}, NV{-420, -260, -30, 16, 10}, NV{440, -230, 12, 20, 12},
                             NV{-260, 30, 5, 14, 9}, NV{270, 25, -5, 15, 10}, NV{-520, 60, 15, 18, 11}, NV{560, 40, -12, 17, 11}}) {
             float g = worldHeight(v.x, v.z);
-            if (g < SEA_LEVEL + 4.0f) continue;
+            if (g < SEA_LEVEL + 4.0f || inMountainRegion(v.x, v.z)) continue;
             SceneNode* node = root->addChild("neighbouring villa");
             node->transform.position = {v.x, g, v.z};
             node->transform.rotation = arch::yawQuat(v.yaw);
@@ -686,4 +693,28 @@ void buildRooftop(Ctx& c, SceneNode* root) {
     a.flush(root);
 }
 
+} // namespace sv::villa
+
+// ------------------------------------------------------------------------------------------
+// Phase 8: the base landscape as a raw float grid (row-major, z rows of nx samples), with a
+// small JSON header next to it. The Blender world pipeline (world/scripts) designs the
+// mountain road on these exact heights, so its cut and fill blend back into this terrain.
+namespace sv::villa {
+void exportHeights(const std::string& path, float x0, float z0, int nx, int nz, float step) {
+    initLandscape();
+    setMountainEnabled(false);   // the base landscape the road is designed on
+    std::vector<float> h(static_cast<size_t>(nx) * nz);
+    for (int j = 0; j < nz; ++j)
+        for (int i = 0; i < nx; ++i) h[static_cast<size_t>(j) * nx + i] = worldHeight(x0 + i * step, z0 + j * step);
+    if (FILE* f = std::fopen(path.c_str(), "wb")) {
+        std::fwrite(h.data(), sizeof(float), h.size(), f);
+        std::fclose(f);
+    }
+    if (FILE* f = std::fopen((path + ".json").c_str(), "w")) {
+        std::fprintf(f, "{\"x0\": %g, \"z0\": %g, \"nx\": %d, \"nz\": %d, \"step\": %g, \"format\": \"float32 row-major, rows along +z\", "
+                        "\"axes\": \"OpenGL: +X east, +Y up, +Z south\"}\n", x0, z0, nx, nz, step);
+        std::fclose(f);
+    }
+    LOG_INFO("exported %dx%d heights at %.2f m to %s", nx, nz, step, path.c_str());
+}
 } // namespace sv::villa

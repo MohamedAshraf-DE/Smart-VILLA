@@ -9,10 +9,17 @@ in VS_OUT {
     vec3 normal;
     vec4 tangent;
     vec2 uv;
+    vec3 restPos;   // position before the wind: shadow lookups (the cached shadow map does not sway)
 } fs;
 flat in float vLodFade;
 
 layout(location = 0) out vec4 outNormal;
+
+#ifdef WRITE_MOTION
+in vec4 vPrevClip;
+uniform vec2 uJitter;
+layout(location = 1) out vec4 outMotion;
+#endif
 
 void main() {
     if (lodDiscard(vLodFade)) discard;
@@ -26,6 +33,14 @@ void main() {
             if (coverage <= 0.0) discard;
         } else if (a < uAlphaCutoff) discard;
     }
+#ifdef WRITE_MOTION
+    // Both endpoints use the unjittered pixel grid. Interpolate clip coordinates
+    // before dividing by w. Linear depths avoid cancellation near the far plane.
+    vec2 prev = (vPrevClip.xy / max(vPrevClip.w, 1e-5) * 0.5 + 0.5) * uScreen.xy;
+    vec2 delta = prev - (gl_FragCoord.xy + uJitter);
+    float depth = 1.0 / gl_FragCoord.w;
+    outMotion = vec4(clamp(delta, -32000.0, 32000.0), vPrevClip.w, uModes.x == 1 ? -depth : depth);
+#endif
     vec3 N = normalize(fs.normal);
     if (uModes.y == 1 && !gl_FrontFacing) N = -N;
     outNormal = vec4(normalize(mat3(uView) * N), coverage);

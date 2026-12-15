@@ -61,10 +61,12 @@ void ShadowMap::restoreStatic(int cascade) const {
 }
 
 void ShadowMap::fit(int cascade, const glm::vec3& sunDir, const AABB& bounds) {
-    glm::vec3 c = bounds.center();
-    float radius = glm::length(bounds.size()) * 0.5f;
+    // Light space has a FIXED origin (the world origin, looking down the sun direction): the
+    // texel snap below then holds the shadow raster still in the world. With the origin at the
+    // box centre, a box that follows the camera (the mountain road) re-rasterised every caster
+    // on a shifted grid at each step, and all foliage shadows jumped at once.
     glm::vec3 up = std::abs(sunDir.y) > 0.99f ? glm::vec3(0, 0, 1) : glm::vec3(0, 1, 0);
-    glm::mat4 view = glm::lookAt(c + sunDir * radius * 2.0f, c, up);
+    glm::mat4 view = glm::lookAt(sunDir, glm::vec3(0.0f), up);
 
     // Tight orthographic box: project the 8 corners of the bounds into light space.
     AABB ls = bounds.transformed(view);

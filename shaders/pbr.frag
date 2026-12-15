@@ -15,12 +15,27 @@
 #include "common/grass.glsl"
 #include "common/weather.glsl"
 uniform vec4 uFade;   // z: ground-normal bend of lawn grass (see pbr.vert)
+// Phase 8: texture sets of the mountain road and the forest floor (Scene::globalTextures)
+layout(binding = 25) uniform sampler2D uRoadHeight;    // asphalt scan displacement: water fills the low pores first
+layout(binding = 26) uniform sampler2D uForestAlbedo;  // leaf and needle litter
+layout(binding = 27) uniform sampler2D uForestNormal;
+layout(binding = 28) uniform sampler2D uSoilAlbedo;    // bare soil and stones (cut slopes)
+layout(binding = 29) uniform sampler2D uSoilNormal;
+layout(binding = 30) uniform sampler2D uRoadAlbedo;    // asphalt scan (shows through worn paint)
+layout(binding = 31) uniform sampler2D uGroundCover;   // Phase 8.1: grass / moss weight (world/scripts/scatter_forest.py)
+layout(binding = 23) uniform sampler2D uRoadMacro;     // Phase 8.3: 30 m aerial asphalt scan (cracks, sealant, stains)
+const vec4 GROUND_RECT = vec4(-280.0, -1400.0, 1020.0, 1360.0);   // x0, z0, width, depth (m) of uGroundCover
 
+float cellEdge(vec2 p);
+
+uniform vec2 uForestTree;
+in vec2 vCrown;
 in VS_OUT {
     vec3 worldPos;
     vec3 normal;
     vec4 tangent;
     vec2 uv;
+    vec3 restPos;   // position before the wind: shadow lookups (the cached shadow map does not sway)
 } fs;
 flat in float vLodFade;
 
@@ -45,6 +60,14 @@ vec3 shadeLocal(uint i, vec3 P, vec3 N, vec3 Ng, vec3 V, vec3 albedo, float meta
     float atten = win * win / max(d2, 0.01);
     if (l.dirCosOuter.w > -1.5)
         atten *= smoothstep(l.dirCosOuter.w, l.params.x, dot(-L, l.dirCosOuter.xyz));
+    if (l.params.w > 0.0) {
+        // Phase 8: low-beam headlamp. Elevation of the ray relative to the beam axis (deg):
+        // below the axis the intensity drops ~2.3x per degree (the road far ahead, lit at a
+        // grazing angle, gets the hot spot; the ground just in front only a 0.5 % floor), above it
+        // a sharp cut-off (no glare into the trees and the sky)
+        float e = degrees(asin(clamp(-L.y, -1.0, 1.0)) - asin(clamp(l.dirCosOuter.y, -1.0, 1.0)));
+        atten *= e < 0.0 ? max(exp(e * 0.85 * l.params.w), 0.005) : exp(-e * 2.5 * l.params.w);
+    }
     if (atten <= 0.0) return vec3(0.0);
     float vis = 1.0;
     if (l.params.y > -0.5) vis = spotShadow(int(l.params.y + 0.5), P, Ng, L, dist);
@@ -82,6 +105,20 @@ float causticEdge(vec2 p, float t) {
         }
     return d2 - d1;
 }
+// Static cell noise: distance to the nearest cell border (F2 - F1), for crack networks.
+float cellEdge(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    float d1 = 8.0, d2 = 8.0;
+    for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x) {
+            vec2 g = vec2(x, y);
+            vec2 o = 0.5 + 0.42 * sin(6.2831 * hash22(i + g));
+            float d = length(g + o - f);
+            if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
+        }
+    return d2 - d1;
+}
+
 // Returns a light multiplier with mean ~1 (caustics redistribute light, they do not add it).
 float caustics(vec2 p, float t, float blur) {
     float w = 0.07 + blur;
@@ -259,6 +296,18 @@ void main() {
     float metallic  = uPBR.x * pickChannel(texture(uMetallicMap, uv), uChannels.y);
     float roughness = uPBR.y * pickChannel(texture(uRoughnessMap, uv), uChannels.x);
     float matAO     = mix(1.0, pickChannel(texture(uOcclusionMap, uv), uChannels.z), uPBR.w);
+    if (uForestTree.x > 0.0) {
+        // Occlusion within a crown survives the switch to two crossed cards.
+        // Keep the tint tied to the root, even as the branches move.
+        float top = smoothstep(0.18, 0.96, vCrown.x);
+        float card = uForestTree.y;
+        // Phase 8.3: tree-to-tree variation between a deeper blue-green and a yellower
+        // green (it used to drift to a grey-blue, which the haze turned white).
+        vec3 variation = mix(vec3(0.84, 0.95, 0.86), vec3(1.10, 1.04, 0.84), vCrown.y);
+        albedo *= variation * mix(0.84 - 0.20 * card, 1.04, top);
+        matAO *= mix(0.69 - 0.20 * card, 1.0, top);
+        roughness = max(roughness, card > 0.5 ? 0.82 : 0.68);   // a card stands for a whole crown: no glossy sheet
+    }
     if (uFade.w == 1.0) {   // lawn blade (Phase 6): colour from the lawn albedo, varied per blade
         float v = clamp(fs.uv.y, 0.0, 1.0);   // MSAA samples outside the blade extrapolate v below 0 (pow -> NaN)
         float rb = floor(fs.uv.x * 0.5) / 16.0;
@@ -275,6 +324,7 @@ void main() {
     // Mediterranean meadow, rock on steep ground and sand / wet sand at the shoreline.
     // Weights come from the slope of the geometric normal and the height above the sea.
     float rockW = 0.0;
+    float forestW = 0.0, forestN = 0.0, forestBare = 0.0, sandW = 0.0;
     if (uChannels.w == SHADING_TERRAIN) {
         vec3 Pw = fs.worldPos;
         float slope = 1.0 - normalize(fs.normal).y;
@@ -289,7 +339,7 @@ void main() {
         rockW = smoothstep(0.22, 0.4, slope + (n1 - 0.5) * 0.18);
         float hs = Pw.y - uWater.x;
         vec3 sand = vec3(0.64, 0.57, 0.44) * (0.88 + 0.24 * n2);
-        float sandW = 1.0 - smoothstep(1.0, 3.0, hs + (n1 - 0.5) * 1.4);
+        sandW = 1.0 - smoothstep(1.0, 3.0, hs + (n1 - 0.5) * 1.4);
         float wet = 1.0 - smoothstep(-0.2, 0.6, hs);
         albedo = mix(albedo, rock, rockW);
         albedo = mix(albedo, sand * mix(1.0, 0.55, wet), sandW * (1.0 - rockW * 0.7));
@@ -297,6 +347,164 @@ void main() {
         roughness = mix(roughness, mix(0.95, 0.3, wet), sandW);
         if (uFade.w == 2.0)   // mowing stripes on the lawn, as the blades show them (Phase 6)
             albedo *= 1.0 + 0.09 * grassMapAt(Pw.xz).r * mowShade(Pw, uCamPos.xyz);
+        // Phase 8: north of the estate the meadow gives way to the mountain forest - leaf and
+        // needle litter under the trees, bare soil and stones on the cut slopes, moss in the damp
+        // hollows - and, seen from afar, the canopy itself (trees are planted near the road only)
+        forestW = smoothstep(58.0, 105.0, -Pw.z) * (1.0 - smoothstep(1500.0, 2100.0, abs(Pw.x)));
+        {   // the scenic valley below the ridge road is open grassland (world/scripts/design_world.py)
+            float va = (Pw.x - 205.0) * -0.136 + (Pw.z + 497.0) * 0.991;
+            float vb = -(Pw.x - 205.0) * 0.991 + (Pw.z + 497.0) * -0.136;
+            float valley = smoothstep(10.0, 35.0, va) * (1.0 - smoothstep(270.0, 340.0, va)) *
+                           exp(-pow(vb / (34.0 + 0.3 * max(va, 0.0)), 2.0)) * (0.75 + 0.5 * n1);
+            float zone = forestW;
+            forestW *= 1.0 - smoothstep(0.3, 0.6, valley);
+            // Phase 8.3: the open valley grassland is wild, uneven mountain grass, not the
+            // estate's pale sun-dried lawn: deeper, cooler greens in broad drifts, browner
+            // where it is drier, with darker clumps (the hills read as flat pale felt before)
+            float open = zone - forestW;
+            if (open > 0.0) {
+                float drift = valueNoise(Pw.xz * 0.021 + 3.0) * 0.6 + valueNoise(Pw.xz * 0.08 + 1.0) * 0.4;
+                float clump = smoothstep(0.45, 0.8, valueNoise(Pw.xz * 0.9 + 6.0) * 0.6 + n2 * 0.4);
+                vec3 wild = mix(vec3(0.055, 0.085, 0.030), vec3(0.115, 0.115, 0.050), drift);
+                wild *= mix(1.0, 0.62, clump) * (0.8 + 0.4 * n2);
+                albedo = mix(albedo, wild, open * 0.85 * (1.0 - rockW));
+            }
+        }
+        if (forestW > 0.0 && textureSize(uForestAlbedo, 0).x > 1) {
+            vec2 fuv = Pw.xz / 3.2;
+            vec2 fuv2 = mat2(0.8, 0.6, -0.6, 0.8) * fuv * 0.63 + 0.31;
+            float mixT = smoothstep(0.3, 0.7, n2);
+            vec3 litter = mix(texture(uForestAlbedo, fuv).rgb, texture(uForestAlbedo, fuv2).rgb, mixT);
+            vec3 soil = texture(uSoilAlbedo, Pw.xz / 2.4).rgb;
+            float bare = smoothstep(0.42, 0.7, slope + (n1 - 0.5) * 0.25);
+            vec3 g = mix(litter * (0.42 + 0.25 * n3), soil * vec3(0.62, 0.56, 0.5), bare);
+            g = mix(g, vec3(0.055, 0.085, 0.03) * (0.8 + 0.4 * n2), smoothstep(0.55, 0.8, n3) * 0.55 * (1.0 - bare));   // moss
+            // Phase 8.1: grass and moss where they grow (the verges, patches under the trees): a
+            // muted, varied green - wild grass and moss, not a lawn - broken up by the litter
+            vec2 gcUV = (Pw.xz - GROUND_RECT.xy) / GROUND_RECT.zw;
+            if (all(greaterThan(gcUV, vec2(0.0))) && all(lessThan(gcUV, vec2(1.0)))) {
+                float gc = texture(uGroundCover, gcUV).r;
+                float brk = valueNoise(Pw.xz * 1.9 + 4.0) * 0.6 + n2 * 0.4;
+                gc = smoothstep(0.25, 0.75, gc + (brk - 0.5) * 0.6);
+                vec3 grassC = mix(vec3(0.085, 0.115, 0.040), vec3(0.15, 0.16, 0.06), valueNoise(Pw.xz * 0.35 + 2.0));
+                grassC = mix(grassC, vec3(0.05, 0.075, 0.03), smoothstep(0.6, 0.9, n3));   // damp moss
+                // texture detail from the litter scan's luminance (tufts, gaps, small stones)
+                float detail = dot(texture(uForestAlbedo, Pw.xz / 1.1 + 0.37).rgb, vec3(0.3, 0.55, 0.15));
+                grassC *= 0.45 + 1.6 * detail;
+                // in the gaps between the tufts the litter shows through
+                float gap = (1.0 - smoothstep(0.15, 0.35, detail)) * 0.6;
+                g = mix(g, grassC, gc * (1.0 - bare * 0.5) * (1.0 - gap));
+            }
+            // the canopy from afar: dark cedar green with drifts of autumn maple and larch
+            float canopy = smoothstep(200.0, 520.0, viewDist) * (1.0 - bare * 0.6);
+            float aut = smoothstep(0.5, 0.75, valueNoise(Pw.xz * 0.006 + 4.0) * 0.6 + valueNoise(Pw.xz * 0.03) * 0.4);
+            vec3 crown = mix(vec3(0.030, 0.046, 0.026), vec3(0.20, 0.075, 0.025), aut * 0.8);
+            crown = mix(crown, vec3(0.21, 0.15, 0.035), smoothstep(0.62, 0.8, valueNoise(Pw.xz * 0.011 + 9.0)) * 0.6);
+            crown *= 0.75 + 0.5 * valueNoise(Pw.xz * 0.09);
+            g = mix(g, crown, canopy);
+            albedo = mix(albedo, g, forestW);
+            roughness = mix(roughness, 0.92, forestW);
+            rockW *= 1.0 - forestW;
+            sandW = 0.0;
+            forestN = forestW * (1.0 - canopy);
+            forestBare = bare;
+        }
+    }
+
+    // ---- Phase 8: mountain road (asphalt and road paint) --------------------------------
+    // fs.uv on the asphalt = (lateral offset from the centre line, station) in metres
+    float roadWater = -1.0;   // >= 0 on the road: how readily water stands there (0..1)
+    if (uChannels.w == SHADING_ROAD) {
+        vec3 Pw = fs.worldPos;
+        float n1 = valueNoise(Pw.xz * 0.11), n2 = valueNoise(Pw.xz * 0.9 + 3.7), n3 = valueNoise(Pw.xz * 3.1 + 1.3);
+        if (uWater.z < 0.5) {
+            vec2 r = fs.uv;
+            float lat = abs(r.x);
+            // a second, rotated and shifted sample of the scan blended by noise: no visible repeat
+            vec2 uv2 = mat2(0.8, 0.6, -0.6, 0.8) * uv * 0.71 + vec2(0.37, 0.61);
+            float m = smoothstep(0.35, 0.65, valueNoise(Pw.xz * 0.35 + 2.0));
+            albedo = mix(albedo, texture(uAlbedoMap, uv2).rgb * uBaseColor.rgb, m);
+            roughness = mix(roughness, uPBR.y * texture(uRoughnessMap, uv2).r, m);
+            albedo *= 0.8 + 0.32 * n1;   // oxidised binder in places, darker where it is younger
+            // wheel paths: polished and darkened by rubber, very slightly rutted (water stands there)
+            float wander = 0.13 * sin(r.y * 0.085) + 0.09 * (n1 - 0.5);
+            vec2 delta = (vec2(lat - wander) - vec2(0.95, 2.55)) / (0.32 + 0.10 * n2);
+            float track = dot(exp(-delta * delta), vec2(1.0)) * (0.72 + 0.45 * n2);
+            // The scanned aggregate is lost in the distance. Fade its response
+            // with the footprint instead of sharpening unresolved grains.
+            float nearGrain = 1.0 - smoothstep(0.018, 0.09, length(fwidth(r)));
+            float grain = (texture(uRoadHeight, uv).r - 0.5) * nearGrain;
+            albedo *= 1.0 - 0.14 * track + grain * 0.34;
+            roughness *= 1.0 - 0.16 * track + grain * 0.24;
+            // Phase 8.3: macro layer from a 30 m aerial scan of weathered asphalt (Poly Haven
+            // aerial_asphalt_01, found through BlenderKit): real crack sealant, tyre arcs, oil and
+            // water stains, in road space so it follows the bends. Only its luminance is used,
+            // relative to the scan's mean, softened and slightly blurred (the fine aggregate
+            // comes from the 2.6 m scan above). This replaces the procedural crack network,
+            // whose stretched cell edges read as long straight lines across the lanes.
+            float crack = 0.0;
+            if (textureSize(uRoadMacro, 0).x > 1) {
+                vec2 muv = vec2(r.x + 11.3, r.y) / 30.0;
+                float aerL = dot(texture(uRoadMacro, muv, 1.0).rgb, vec3(0.2126, 0.7152, 0.0722)) / 0.129;
+                float aerB = dot(texture(uRoadMacro, muv, 4.0).rgb, vec3(0.2126, 0.7152, 0.0722)) / 0.129;   // stains, patches
+                float macro = pow(clamp(aerL, 0.3, 2.2), 0.5) * pow(clamp(aerB, 0.6, 1.5), 0.2);
+                albedo *= mix(1.0, macro, 0.8);
+                crack = smoothstep(0.62, 0.38, aerL / max(aerB, 0.2)) * nearGrain;   // dark, thin features: sealant and cracks
+                roughness = mix(roughness, 0.5, crack * 0.5);
+                roughness *= mix(1.0, 1.08 - 0.16 * smoothstep(0.6, 1.0, 1.0 / max(aerB, 0.5)), 0.6);   // darker = polished by tyres
+            }
+            // repair patches: occasional rectangles of newer, darker asphalt with sealed seams
+            float cell = floor(r.y / 37.0);
+            float hp = hash12(vec2(cell, 7.1));
+            if (hp < 0.3) {
+                float s0 = cell * 37.0 + 2.0 + 24.0 * hash12(vec2(cell, 3.3)), L = 1.8 + 6.0 * hash12(vec2(cell, 5.9));
+                float la = -3.1 + 3.6 * hash12(vec2(cell, 9.4)), lw = 1.0 + 1.9 * hash12(vec2(cell, 2.2));
+                vec2 q = vec2(r.x - la, r.y - s0), sz = vec2(lw, L);
+                vec2 dd = min(q, sz - q);
+                float inside = min(dd.x, dd.y);
+                float aa = max(fwidth(inside), 1e-4);
+                float patchW = smoothstep(-aa, aa, inside);
+                // newer binder: darker, but not a black rectangle; the edges are feathered by wear
+                float wornEdge = 0.6 + 0.4 * valueNoise(r * 3.0 + cell);
+                albedo = mix(albedo, albedo * vec3(0.78, 0.78, 0.80), patchW * wornEdge);
+                roughness = mix(roughness, roughness * 0.94, patchW);
+                float seam = 1.0 - smoothstep(0.015, 0.03 + aa, abs(inside));
+                albedo *= 1.0 - 0.3 * seam * wornEdge;
+            }
+            // edges: grit, soil and leaf litter washed onto the asphalt
+            float edge = smoothstep(2.85, 3.45, lat + (n2 - 0.5) * 0.5) * (1.0 - smoothstep(3.6, 4.2, lat));
+            vec3 dirt = mix(vec3(0.15, 0.12, 0.085), vec3(0.24, 0.11, 0.04), smoothstep(0.6, 0.8, n3));
+            albedo = mix(albedo, dirt * (0.7 + 0.6 * n3), edge * 0.6);
+            roughness = mix(roughness, 0.95, edge * 0.6);
+            roadWater = clamp(0.4 * track + 0.95 * smoothstep(2.5, 3.4, lat) * (1.0 - smoothstep(3.6, 4.2, lat)) + 0.35 * crack, 0.0, 1.0);
+        } else {
+            // paint: worn through where tyres cross it, dirty, the aggregate showing
+            float wear = smoothstep(0.5, 0.85, n3 * 0.55 + n2 * 0.3 + 0.25 * valueNoise(Pw.xz * 11.0));
+            vec3 asp = texture(uRoadAlbedo, Pw.xz / 2.6).rgb;
+            albedo = mix(albedo, asp * 0.85, wear * 0.8);
+            albedo *= 0.86 + 0.14 * n1;
+            roughness = mix(roughness, 0.88, wear * 0.6);
+            roadWater = 0.0;   // raised: a wet film, no standing water
+        }
+    }
+    if (uChannels.w == SHADING_STANDARD && uWater.z == 4.0) {
+        // Dust collects under the folded rail and along the sheltered lip.
+        vec3 p = fs.restPos;
+        float deposits = valueNoise(p.xz * 0.65) * 0.45 + valueNoise(p.xz * 4.5) * 0.28
+                       + 0.27 * max(-normalize(fs.normal).y, 0.0);
+        float grime = smoothstep(0.22, 0.81, deposits);
+        albedo *= mix(vec3(1.0), vec3(0.67, 0.61, 0.54), grime);
+        roughness += 0.23 * grime;
+    }
+    // Phase 8: retaining walls - run-off streaks below the coping, moss and algae patches
+    if (uChannels.w == SHADING_STANDARD && uWater.z > 2.5 && uWater.z < 3.5) {
+        vec3 Pw = fs.worldPos;
+        float hcoord = Pw.x * 0.7 + Pw.z * 0.7;
+        float streak = valueNoise(vec2(hcoord * 2.3, Pw.y * 0.08)) * 0.7 + valueNoise(vec2(hcoord * 7.0, Pw.y * 0.2)) * 0.3;
+        albedo *= mix(1.0, 0.55, smoothstep(0.45, 0.85, streak));
+        float moss = smoothstep(0.55, 0.8, valueNoise(Pw.xz * 0.6 + Pw.y * 0.3) * 0.7 + valueNoise(Pw.xz * 3.0 + Pw.y) * 0.3);
+        albedo = mix(albedo, vec3(0.05, 0.075, 0.025), moss * 0.7);
+        roughness = mix(roughness, 0.95, moss);
     }
 
     // ---- normal: geometric -> tangent frame -> normal map ----------------------------
@@ -311,6 +519,11 @@ void main() {
         vec2 nxy = texture(uNormalMap, uv * uUV2.zw).rg * 2.0 - 1.0;
         float c = cos(uUV2.x), s = sin(uUV2.x);
         nxy = vec2(c * nxy.x + s * nxy.y, -s * nxy.x + c * nxy.y) * uPBR.z * (1.0 - rockW);   // undo the UV rotation (grass relief fades out on rock and sand)
+        if (forestN > 0.0) {   // Phase 8: forest floor / cut-slope relief (world-aligned maps: T = +x, B = -z)
+            vec2 fl = texture(uForestNormal, fs.worldPos.xz / 3.2).rg * 2.0 - 1.0;
+            vec2 so = texture(uSoilNormal, fs.worldPos.xz / 2.4).rg * 2.0 - 1.0;
+            nxy = mix(nxy, mix(fl, so, forestBare), forestN);
+        }
         vec3 nts = vec3(nxy, sqrt(max(1.0 - dot(nxy, nxy), 0.0)));
         N = normalize(T * nts.x + B * nts.y + Ng * nts.z);
     }
@@ -331,11 +544,28 @@ void main() {
             // grass, leaves and the lawn hold drops, not a film: darker, only a little glossier
             bool vegetation = foliage || uFade.w > 0.0 || uChannels.w == SHADING_TERRAIN;
             albedo *= 1.0 - (vegetation ? 0.25 : 0.45) * w * porous;
-            roughness = vegetation ? mix(roughness, roughness * 0.75, w)
-                                   : mix(roughness, roughness * 0.25 + 0.05, w * 0.85);
+            if (roadWater >= 0.0)   // asphalt: the film fills the texture slowly - matt-wet (a soft sheen), not a mirror
+                roughness = mix(roughness, roughness * 0.62 + 0.12, w);
+            else
+                roughness = vegetation ? mix(roughness, roughness * 0.75, w)
+                                       : mix(roughness, roughness * 0.25 + 0.05, w * 0.85);
             float flat_ = vegetation ? 0.0 : smoothstep(0.95, 0.995, Ng.y);
             float pn = valueNoise(P.xz * 0.28) * 0.7 + valueNoise(P.xz * 1.3 + 5.0) * 0.3;
             float pud = smoothstep(0.56, 0.7, pn) * flat_ * smoothstep(0.3, 0.9, uWeather.y) * expo;
+            if (roadWater >= 0.0) {
+                // Phase 8: on the road the water runs off the crown and the superelevation and stands
+                // where the road holds it: the gutters at the low edge, the wheel-path ruts, the
+                // patch seams - and, as the rain goes on, in the low pores of the aggregate itself
+                // (the scan's height map: the film rises through the texture, Lagarde 2013)
+                float hgt = texture(uRoadHeight, uv).r;
+                float level = smoothstep(0.15, 1.0, uWeather.y);
+                // low spots: a broad, sparse depression field (settlement) on top of the gutters and ruts
+                float dip = 0.75 * smoothstep(0.72, 0.92, valueNoise(P.xz * 0.21 + 5.0) * 0.75 + valueNoise(P.xz * 0.9) * 0.25);
+                float pool = max(roadWater * 0.9, dip) + (valueNoise(P.xz * 1.7 + 3.0) - 0.5) * 0.3;
+                pud = smoothstep(0.0, 0.12, level * pool - 0.35 - hgt * 0.3) * flat_ * expo;
+                float pores = smoothstep(0.0, 0.2, level * 0.62 - hgt) * w;   // the deepest pores of the aggregate glint
+                roughness = mix(roughness, 0.18, pores * 0.35);
+            }
             albedo *= 1.0 - 0.25 * pud;
             roughness = mix(roughness, 0.03, pud);
             N = normalize(mix(N, Ng, pud));
@@ -367,9 +597,17 @@ void main() {
     float shadow = 1.0;
     if (uSunDir.w > 0.5) {
         vec3 L = uSunDir.xyz;
-        shadow = sunShadow(P, Ng);
-        if (shadow > 0.0 && viewDist < 25.0) shadow *= contactShadow(P, Ng, L, 0.25);
+        // swaying leaves keep their own shadow: looked up where the leaf rests, since the
+        // cached shadow map holds the plants unanimated (otherwise leaves slide in and out of
+        // their own shadow texels and the canopy shimmers)
+        shadow = sunShadow((foliage || uForestTree.x > 0.0) ? fs.restPos : P, Ng);
+        // not on leaves: a screen-space march through alpha-tested cards finds the card's own
+        // neighbours, and the result flickers as the camera or the wind moves them
+        if (shadow > 0.0 && viewDist < 25.0 && !foliage) shadow *= contactShadow(P, Ng, L, 0.25);
         vec3 sunRad = uSunColor.rgb * shadow;
+        // Phase 8: inside the car the sun has come through tinted glass (the shadow map lets
+        // glass through untouched); about 60 % of it is transmitted
+        if (uModes.x != 2 && inCarCabin(P)) sunRad *= 0.6;
         if (uWater.y > 0.0 && P.y < uWater.x) {   // underwater: caustics, light absorbed on the way down
             float depthW = uWater.x - P.y;
             // project along the refracted sun ray up to the surface (Snell: sin t = sin i / 1.33)
@@ -418,6 +656,9 @@ void main() {
         vec2 brdf = texture(uBrdfLUT, vec2(NdotV, roughness)).rg;
         diffuseIBL = kd * albedo * irr;
         specularIBL = pre * (F * brdf.x + brdf.y) * specOn;
+        // Phase 8.3: inside a crown most needles see other needles, not the sky: the sky
+        // reflection of the forest trees is occluded much more than their diffuse light
+        if (uForestTree.x > 0.0 && foliage) specularIBL *= mix(0.55, 0.35, uForestTree.y);
         ambient = diffuseIBL * multiBounceAO(ao, albedo) + specularIBL * specularOcclusion(NdotV, ao, roughness);
         if (foliage) ambient += albedo * irr * 0.25 * ao;
         if (ex.sheenRoughness > 0.0) ambient += ex.sheenColor * irr * (0.08 + 0.25 * pow(max(1.0 - NdotV, 0.0), 4.0)) * ao;
@@ -459,7 +700,14 @@ void main() {
 
     // ---- exterior aerial perspective ----------------------------------------------
     if (uFeatures2.z > 0.0) {
-        float fog = 1.0 - exp(-uFeatures2.z * max(viewDist - uFogColor.w, 0.0));
+        float od = uFeatures2.z * max(viewDist - uFogColor.w, 0.0);
+        if (uFog2.w > 0.0) {   // height fog: density w * exp(-(y - base) / falloff), integrated along the view ray
+            float H = uFog2.z, dy = P.y - uCamPos.y;
+            float atEye = exp(clamp(-(uCamPos.y - uFog2.y) / H, -20.0, 1.5));
+            float k = abs(dy) > 0.05 ? (1.0 - exp(clamp(-dy / H, -20.0, 20.0))) / (dy / H) : 1.0;
+            od += uFog2.w * viewDist * atEye * k * smoothstep(2.0, 25.0, viewDist);
+        }
+        float fog = 1.0 - exp(-od);
         vec3 fogLight = uFogColor.rgb;
         if (uModes.x >= 2) fogLight *= 1.0 - dot(outTransmit.rgb, vec3(1.0 / 3.0));
         color = mix(color, fogLight, fog);

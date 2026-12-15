@@ -26,6 +26,7 @@ SceneNode* SceneNode::addChild(std::unique_ptr<SceneNode> child) {
 }
 
 void SceneNode::updateWorld(const glm::mat4& parentWorld) {
+    if (frozen && renderCache >= 0) return;   // static subtree, already cached by the renderer
     m_world = parentWorld * transform.matrix();
     for (auto& c : m_children) c->updateWorld(m_world);
 }

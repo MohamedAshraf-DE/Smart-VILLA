@@ -36,6 +36,8 @@ public:
     void draw() const;
     void drawInstanced(int instances) const;   // one call, N copies (transforms from the instance buffer)
 
+    // Optional local support points shared by instances of roadside obstacles.
+    std::vector<glm::vec3> collisionPoints;
     const AABB& bounds() const { return m_bounds; }
     GLsizei indexCount() const { return m_indexCount; }
     size_t  gpuBytes() const { return m_bytes; }

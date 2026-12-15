@@ -128,6 +128,45 @@ std::vector<float> synth(Sfx s) {
                 o[i] += 0.15f * std::min(1.0f, t * 200.0f) * std::exp(-t * 12.0f) * std::sin(2 * kPi * 1760.0f * t);
             }
             break;
+        case Sfx::Impact:   // low body thump, panel ring and a burst of crunch
+            o.assign(len(0.9f), 0.0f);
+            for (size_t i = 0; i < o.size(); ++i) {
+                float t = i / static_cast<float>(kRate);
+                o[i] += 0.9f * std::exp(-t * 14.0f) * std::sin(2 * kPi * (48.0f + 30.0f * std::exp(-t * 20.0f)) * t);
+                o[i] += 0.22f * std::exp(-t * 6.0f) * (std::sin(2 * kPi * 433.0f * t) + 0.7f * std::sin(2 * kPi * 711.0f * t + 1.3f) +
+                                                        0.5f * std::sin(2 * kPi * 1187.0f * t + 0.4f));
+            }
+            rumble(0.35f, 0.9f, 2600.0f, 0.002f, 18.0f);
+            break;
+        case Sfx::Scrape:   // metal on metal: band-limited noise with a rough, warbling tone
+            o.assign(len(0.28f), 0.0f);
+            rumble(0.28f, 0.6f, 3800.0f, 0.02f, 3.0f);
+            for (size_t i = 0; i < o.size(); ++i) {
+                float t = i / static_cast<float>(kRate);
+                float env = std::min(1.0f, t / 0.02f) * std::min(1.0f, (0.28f - t) / 0.06f);
+                o[i] += 0.12f * env * std::sin(2 * kPi * (1900.0f + 300.0f * std::sin(2 * kPi * 23.0f * t)) * t) * (0.6f + 0.4f * noise(r));
+            }
+            break;
+        case Sfx::Nitro: {  // a rising whoosh
+            o.assign(len(1.1f), 0.0f);
+            float y = 0.0f;
+            for (size_t i = 0; i < o.size(); ++i) {
+                float t = i / static_cast<float>(kRate);
+                float cutoff = 300.0f + 2600.0f * std::min(1.0f, t / 0.5f);
+                float a = 1.0f - std::exp(-2 * kPi * cutoff / kRate);
+                y += a * (noise(r) - y);
+                float env = std::min(1.0f, t / 0.08f) * std::exp(-std::max(0.0f, t - 0.35f) * 4.0f);
+                o[i] += 0.55f * env * y;
+            }
+            break;
+        }
+        case Sfx::Pop:      // an exhaust backfire: a sharp low crack
+            o.assign(len(0.18f), 0.0f);
+            for (size_t i = 0; i < o.size(); ++i) {
+                float t = i / static_cast<float>(kRate);
+                o[i] += 0.8f * std::exp(-t * 45.0f) * (std::sin(2 * kPi * 95.0f * t) + 0.8f * noise(r) * std::exp(-t * 90.0f));
+            }
+            break;
         default: break;
     }
     return o;

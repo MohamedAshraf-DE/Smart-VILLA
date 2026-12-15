@@ -32,6 +32,9 @@ PH_HDRIS = [
     ("qwantani_sunset_puresky", "4k"),           # sunset
     ("qwantani_dusk_2_puresky", "4k"),           # blue hour
     ("qwantani_night_puresky", "4k"),            # night
+    # Phase 8: overcast / rain light for the mountain road
+    ("kloofendal_overcast_puresky", "4k"),
+    ("overcast_soil_puresky", "4k"),
 ]
 PH_TEXTURES = [
     # id, resolution, maps wanted (Poly Haven map keys)
@@ -56,6 +59,23 @@ PH_TEXTURES = [
     ("velour_velvet", "2k", ["Diffuse", "nor_gl", "Rough"]),        # accent chairs, headboards
     ("leather_white", "2k", ["Diffuse", "nor_gl", "Rough"]),        # dining chairs, stools
     ("poly_wool_herringbone", "2k", ["Diffuse", "nor_gl", "Rough"]),  # rugs
+    # Phase 8: the mountain road (asphalt scans with height for puddles), verges, walls, bark
+    ("asphalt_01", "4k", ["Diffuse", "nor_gl", "Rough", "Displacement"]),
+    ("asphalt_02", "2k", ["Diffuse", "nor_gl", "Rough", "Displacement"]),
+    # Phase 8.3: 30 m aerial scan of weathered asphalt (cracks, sealant, tyre marks): the road's
+    # macro layer. Found through BlenderKit (asset b03af8df-ff8d-444a-b0f1-e957ec9bc420, CC0).
+    ("aerial_asphalt_01", "4k", ["Diffuse", "Rough"]),
+    ("tarred_gravel", "2k", ["Diffuse", "nor_gl", "Rough", "Displacement"]),
+    ("forest_floor", "2k", ["Diffuse", "nor_gl", "Rough", "Displacement"]),
+    ("leaves_forest_ground", "2k", ["Diffuse", "nor_gl", "Rough", "Displacement"]),
+    ("forest_leaves_04", "2k", ["Diffuse", "nor_gl", "Rough", "Displacement"]),
+    ("brown_mud_leaves_01", "2k", ["Diffuse", "nor_gl", "Rough", "Displacement"]),
+    ("forest_ground_04", "2k", ["Diffuse", "nor_gl", "Rough", "Displacement"]),
+    ("concrete_wall_008", "2k", ["Diffuse", "nor_gl", "Rough"]),
+    ("concrete_moss", "2k", ["Diffuse", "nor_gl", "Rough"]),
+    ("mossy_rock", "2k", ["Diffuse", "nor_gl", "Rough"]),
+    ("japanese_cedar_bark", "2k", ["Diffuse", "nor_gl", "Rough"]),
+    ("trident_maple_bark", "2k", ["Diffuse", "nor_gl", "Rough"]),
 ]
 PH_MODELS = [
     ("mid_century_lounge_chair", "2k"),
@@ -76,6 +96,18 @@ PH_MODELS = [
     ("boulder_01", "2k"),
     ("standing_picture_frame_02", "1k"),
     ("wooden_bowl_01", "1k"),
+    # Phase 8: forest understorey and roadside
+    ("fern_02", "2k"),
+    ("shrub_03", "2k"),
+    ("shrub_04", "2k"),
+    ("nettle_plant", "2k"),
+    ("weed_plant_02", "2k"),
+    ("rock_moss_set_01", "2k"),
+    ("rock_moss_set_02", "2k"),
+    ("tree_stump_01", "2k"),
+    ("dead_tree_trunk", "2k"),
+    ("root_cluster_01", "2k"),
+    ("modular_electricity_poles", "2k"),
 ]
 # Extra single maps needed by the Blender preparation step (e.g. leaf alpha that the
 # JPEG-based glTF package cannot carry in its base-colour image).

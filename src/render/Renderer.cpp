@@ -6,6 +6,10 @@
 #include "core/Timer.h"
 
 #include <algorithm>
+#include <chrono>
+#include <cstdlib>
+#include <functional>
+#include <functional>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -14,6 +18,32 @@
 #include <random>
 #include <stb_image_write.h>
 
+namespace sv { namespace cpuprof {
+// development CPU profiler (SV_CPU_PROFILE=1): average ms per frame of the renderer's CPU stages
+struct Acc { const char* name; double ms = 0; };
+static std::vector<Acc>& table() { static std::vector<Acc> t; return t; }
+static bool enabled() { static int e = std::getenv("SV_CPU_PROFILE") ? 1 : 0; return e != 0; }
+struct Scope {
+    Acc* a = nullptr; std::chrono::steady_clock::time_point t0;
+    explicit Scope(const char* n) {
+        if (!enabled()) return;
+        for (Acc& x : table()) if (x.name == n) { a = &x; break; }
+        if (!a) { table().reserve(64); table().push_back({n}); a = &table().back(); }
+        t0 = std::chrono::steady_clock::now();
+    }
+    ~Scope() { if (a) a->ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); }
+};
+static void frameEnd() {
+    if (!enabled()) return;
+    static int frames = 0;
+    if (++frames < 300) return;
+    std::string line = "cpu profile (ms/frame):";
+    char b[96];
+    for (Acc& x : table()) { std::snprintf(b, sizeof(b), " %s %.2f |", x.name, x.ms / frames); line += b; x.ms = 0; }
+    LOG_INFO("%s", line.c_str());
+    frames = 0;
+}
+} }
 namespace sv {
 
 const char* debugViewName(DebugView v) {
@@ -93,8 +123,8 @@ Renderer::~Renderer() {
     if (m_spotFBO) glDeleteFramebuffers(1, &m_spotFBO);
     if (m_captureDepth) glDeleteRenderbuffers(1, &m_captureDepth);
     if (m_spotCompare) glDeleteSamplers(1, &m_spotCompare);
-    delBuf(m_frameUBO); delBuf(m_lightUBO); delBuf(m_probeUBO); delBuf(m_instanceSSBO); delBuf(m_lightSSBO);
-    delBuf(m_spotMatrixSSBO); delBuf(m_histogramSSBO); delBuf(m_exposureSSBO);
+    delBuf(m_frameUBO); delBuf(m_lightUBO); delBuf(m_probeUBO); delBuf(m_instanceSSBO); delBuf(m_motionSSBO); delBuf(m_lightSSBO);
+    delBuf(m_spotMatrixSSBO); delBuf(m_histogramSSBO); delBuf(m_exposureSSBO); delBuf(m_fxSSBO);
     if (m_emptyVAO) glDeleteVertexArrays(1, &m_emptyVAO);
     m_textures.clear();
 }
@@ -111,9 +141,13 @@ bool Renderer::reloadShaders() {
     ok &= m_bloomUp.load("bloom_up", "fullscreen.vert", "bloom_up.frag");
     ok &= m_tonemap.load("tonemap", "fullscreen.vert", "tonemap.frag");
     ok &= m_rain.load("rain", "rain.vert", "rain.frag");
+    ok &= m_fx.load("fx", "fx.vert", "fx.frag");
     ok &= m_clusterCull.loadCompute("cluster_cull", "cluster_cull.comp", "CLUSTER_WRITE");
     ok &= m_histogram.loadCompute("histogram", "histogram.comp");
     ok &= m_exposure.loadCompute("exposure", "exposure.comp");
+    ok &= m_velocity.load("motion", "pbr.vert", "prepass.frag", "WRITE_MOTION");
+    ok &= m_taa.loadCompute("taa", "taa.comp");
+    invalidateHistory();
     ok &= m_ibl.reloadShaders();
     return ok;
 }
@@ -130,6 +164,8 @@ bool Renderer::init(int width, int height) {
     m_frameUBO = makeBuffer(sizeof(gpu::FrameData));
     m_lightUBO = makeBuffer(sizeof(gpu::LightData));
     m_probeUBO = makeBuffer(sizeof(gpu::ProbeData));
+    m_motionSSBO = makeBuffer(sizeof(glm::mat4), GL_STREAM_DRAW);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, m_motionSSBO);
     m_instanceSSBO = makeBuffer(sizeof(gpu::Instance) * m_instanceCapacity, GL_STREAM_DRAW);
     m_lightSSBO = makeBuffer(sizeof(gpu::Light) * gpu::kMaxLights);
     m_spotMatrixSSBO = makeBuffer(sizeof(glm::mat4) * gpu::kMaxSpotShadows);
@@ -211,6 +247,7 @@ void Renderer::createTargets() {
     m_opaqueColor = makeTexture2D(GL_RGBA16F, w, h);
     m_opaqueFBO = makeFBO(m_opaqueColor);
     m_prevMips = std::min(7, 1 + static_cast<int>(std::floor(std::log2(std::max(w, h)))));
+    m_nextColor = makeTexture2D(GL_RGBA16F, w, h, m_prevMips);
     m_prevColor = makeTexture2D(GL_RGBA16F, w, h, m_prevMips);
     m_hasPrevFrame = false;
 
@@ -218,6 +255,8 @@ void Renderer::createTargets() {
     m_preNormal = makeTexture2D(GL_RGBA16F, w, h, 1, GL_NEAREST);
     m_preDepth = makeTexture2D(GL_DEPTH_COMPONENT32F, w, h, 1, GL_NEAREST);
     m_preFBO = makeFBO(m_preNormal, m_preDepth);
+    m_motion = makeTexture2D(GL_RGBA16F, w, h, 1, GL_NEAREST);
+    glNamedFramebufferTexture(m_preFBO, GL_COLOR_ATTACHMENT1, m_motion, 0);
 
     m_aoRaw = makeTexture2D(GL_R8, w, h);
     m_aoFBO = makeFBO(m_aoRaw);
@@ -255,7 +294,7 @@ void Renderer::destroyTargets() {
     auto delBuf = [](GLuint& b) { if (b) glDeleteBuffers(1, &b); b = 0; };
     delFbo(m_msaaFBO); delTex(m_msaaColor); delRbo(m_msaaDepth);
     delFbo(m_hdrFBO); delTex(m_hdrColor); delRbo(m_hdrDepth);
-    delFbo(m_opaqueFBO); delTex(m_opaqueColor); delTex(m_prevColor);
+    delFbo(m_opaqueFBO); delTex(m_opaqueColor); delTex(m_prevColor); delTex(m_nextColor); delTex(m_motion);
     delFbo(m_preFBO); delTex(m_preNormal); delTex(m_preDepth);
     delFbo(m_aoFBO); delTex(m_aoRaw); delFbo(m_aoBlurFBO); delTex(m_aoBlur);
     for (GLuint& t : m_bloomTex) delTex(t);
@@ -269,6 +308,7 @@ size_t Renderer::estimatedTargetBytes() const {
     size_t px = static_cast<size_t>(m_width) * m_height;
     size_t b = px * settings.msaaSamples * (8 + 4);        // MSAA colour + depth
     b += px * (8 + 4) + px * 8 + px * 8 * 4 / 3;           // hdr, opaque copy, previous frame (mips)
+    b += px * 8 + px * 8 * 4 / 3;                          // motion and second history pyramid
     b += px * (8 + 4) + px * 2 + px * 4;                   // prepass, ao x2, ldr
     b += px * 4 / 3;                                       // bloom chain (approx)
     b += m_shadow.gpuBytes();                              // sun cascades
@@ -288,6 +328,22 @@ void Renderer::resize(int width, int height) {
 // Environment: every sky of the time-of-day cycle is loaded once, its sun extracted and
 // its irradiance / pre-filtered maps computed, so changing time of day is a cross-fade.
 // ----------------------------------------------------------------------------------
+// Phase 8: the skies actually lit and drawn this frame. With rain the overcast sky is cross-faded
+// in over the time-of-day sky (when no time-of-day fade is running): soft, directionless light.
+void Renderer::skyPair(const EnvironmentSettings& e, int& a, int& b, float& t, float& rainMix) const {
+    a = std::clamp(e.skyA, 0, skyCount() - 1);
+    b = std::clamp(e.skyB, 0, skyCount() - 1);
+    t = a == b ? 0.0f : std::clamp(e.skyBlend, 0.0f, 1.0f);
+    rainMix = 0.0f;
+    const float r = std::clamp(weather.rain, 0.0f, 1.0f);
+    if (e.overcastSky >= 0 && e.overcastSky < skyCount() && r > 0.0f && (t < 0.02f || t > 0.98f)) {
+        a = t > 0.5f ? b : a;
+        b = e.overcastSky;
+        float x = std::clamp(r / 0.7f, 0.0f, 1.0f);
+        t = rainMix = 0.9f * x * x * (3.0f - 2.0f * x);
+    }
+}
+
 void Renderer::updateSunFromEnvironment(Scene& scene) {
     if (m_skies.empty() || scene.sunOverride) return;
     const EnvironmentSettings& e = scene.environment;
@@ -299,6 +355,10 @@ void Renderer::updateSunFromEnvironment(Scene& scene) {
     glm::vec3 dir = glm::mix(A.sunDir, B.sunDir, t);
     scene.sun.direction = glm::length(dir) > 1e-3f ? glm::normalize(dir) : B.sunDir;
     glm::vec3 irr = glm::mix(irrA, irrB, t) * e.sunIntensityScale;
+    int ra, rb;
+    float rt, rainMix;
+    skyPair(e, ra, rb, rt, rainMix);
+    irr *= 1.0f - 0.97f * rainMix / 0.9f;   // under rain cloud the sun is gone (a trace of direction stays)
     float m = std::max(irr.r, std::max(irr.g, irr.b));
     scene.sun.color = m > 0 ? irr / m : glm::vec3(1.0f);
     scene.sun.intensity = m;
@@ -348,18 +408,116 @@ bool Renderer::loadEnvironment(Scene& scene) {
 // ----------------------------------------------------------------------------------
 // Draw list, culling and instancing
 // ----------------------------------------------------------------------------------
+// Flattens a frozen subtree once: its draw items with their final matrices, grouped by the LOD
+// level node that gates them (one level of LOD nesting; deeper nesting is not cached).
+bool Renderer::cacheFrozen(SceneNode& root) {
+    root.updateWorld(root.parent() ? root.parent()->world() : glm::mat4(1.0f));
+    FrozenSet set;
+    std::vector<DrawItem> ungated;
+    std::vector<int> gateOf;
+    bool ok = true;
+    std::function<void(const SceneNode&, int)> walk = [&](const SceneNode& n, int gate) {
+        if (!n.visible) return;
+        if (n.hasLod()) {
+            if (gate >= 0) { ok = false; return; }
+            set.gates.push_back({glm::vec3(n.world()[3]), n.lodMin, n.lodMax, 0, 0});
+            gate = static_cast<int>(set.gates.size()) - 1;
+        }
+        for (const MeshDraw& d : n.draws()) {
+            DrawItem it;
+            it.mesh = d.mesh.get();
+            it.material = d.material.get();
+            it.model = n.world();
+            it.normal = glm::inverseTranspose(glm::mat3(it.model));
+            it.bounds = d.mesh->bounds().transformed(it.model);
+            it.distance = 0.0f;
+            it.dynamic = false;
+            it.lod = gate >= 0;
+            if (gate < 0) ungated.push_back(it);
+            else { set.items.push_back(it); gateOf.push_back(gate); }
+        }
+        for (auto& c : n.children()) walk(*c, gate);
+    };
+    walk(root, -1);
+    if (!ok) return false;
+    std::vector<int> order(set.items.size());
+    for (int i = 0; i < static_cast<int>(order.size()); ++i) order[i] = i;
+    std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return gateOf[a] < gateOf[b]; });
+    std::vector<DrawItem> sorted = ungated;
+    set.ungated = static_cast<int>(ungated.size());
+    for (int k = 0; k < static_cast<int>(order.size()); ++k) {
+        FrozenGate& g = set.gates[gateOf[order[k]]];
+        if (g.count == 0) g.first = static_cast<int>(sorted.size());
+        ++g.count;
+        sorted.push_back(set.items[order[k]]);
+    }
+    set.items = std::move(sorted);
+    // farthest distance at which any level is still drawn (band end + half its fade zone, plus
+    // the spread of the levels' origins): beyond it the whole set is rejected with one test
+    if (set.ungated == 0 && !set.gates.empty()) {
+        set.origin = glm::vec3(root.world()[3]);
+        float reach = 0.0f;
+        for (const FrozenGate& g : set.gates)
+            reach = std::max(reach, g.lodMax + 0.5f * std::clamp(0.20f * g.lodMax, 1.5f, 17.0f) + glm::length(g.origin - set.origin));
+        if (reach < 1e8f) set.maxVisible2 = reach * reach;
+    }
+    root.renderCache = static_cast<int>(m_frozen.size());
+    m_frozen.push_back(std::move(set));
+    return true;
+}
+
 void Renderer::buildDrawList(Scene& scene, const glm::vec3& eye) {
     m_items.clear();
     scene.root.updateWorld(glm::mat4(1.0f));
-    struct Entry { const SceneNode* node; bool dynamic; float fade; };
-    std::vector<Entry> stack{{&scene.root, false, 1.0f}};
+    ++m_renderFrame;
+    m_previousModels.clear();
+    struct Entry { SceneNode* node; bool dynamic; float fade; bool lod; };
+    // LOD band of a level at the current eye: -3 hidden, else the cross-fade code (see below)
+    auto lodState = [&](const glm::vec3& origin, float lodMin, float lodMax) -> float {
+        float d = glm::length(origin - eye) / std::max(settings.lodBias, 0.1f);
+        // Frozen forest only. Give the crown silhouette a longer overlap
+        // with its impostor without changing the switch distance.
+        auto width = [](float b) { return std::clamp(0.20f * b, 1.5f, 17.0f); };
+        const bool hasIn = lodMin > 0.0f, hasOut = lodMax < 1e8f;
+        float wIn = hasIn ? width(lodMin) : 0.0f, wOut = hasOut ? width(lodMax) : 0.0f;
+        if (d < lodMin - 0.5f * wIn || d >= lodMax + 0.5f * wOut) return -3.0f;
+        if (hasOut && d > lodMax - 0.5f * wOut) return -1.0f - std::clamp((d - (lodMax - 0.5f * wOut)) / wOut, 0.0f, 1.0f);
+        if (hasIn && d < lodMin + 0.5f * wIn) return std::clamp((d - (lodMin - 0.5f * wIn)) / wIn, 0.0f, 0.999f);
+        return 1.0f;
+    };
+    std::vector<Entry> stack{{&scene.root, false, 1.0f, false}};
     while (!stack.empty()) {
         Entry e = stack.back();
         stack.pop_back();
-        const SceneNode* n = e.node;
+        SceneNode* n = e.node;
         if (!n->visible) continue;
+        if (n->frozen && !e.dynamic && !e.lod) {
+            if (n->renderCache < 0 && !cacheFrozen(*n)) {
+                n->frozen = false;   // not cacheable: drawn the ordinary way
+            } else {
+                const FrozenSet& fs = m_frozen[n->renderCache];
+                const float lb = std::max(settings.lodBias, 0.1f);
+                if (glm::dot(fs.origin - eye, fs.origin - eye) > fs.maxVisible2 * lb * lb) continue;
+                for (int i = 0; i < fs.ungated; ++i) {
+                    m_items.push_back(fs.items[i]);
+                    m_items.back().lodFade = e.fade;
+                    m_items.back().distance = glm::length(fs.items[i].bounds.center() - eye);
+                }
+                for (const FrozenGate& g : fs.gates) {
+                    float fade = lodState(g.origin, g.lodMin, g.lodMax);
+                    if (fade < -2.5f) continue;
+                    for (int i = g.first; i < g.first + g.count; ++i) {
+                        m_items.push_back(fs.items[i]);
+                        m_items.back().lodFade = fade;
+                        m_items.back().distance = glm::length(fs.items[i].bounds.center() - eye);
+                    }
+                }
+                continue;
+            }
+        }
         const bool dyn = e.dynamic || n->dynamic;
         float fade = e.fade;
+        const bool inLod = e.lod || n->hasLod();
         if (n->hasLod()) {   // distance band of this LOD level, measured to the node origin
             // Refinement pass: instead of a hard switch at each band edge B, both levels are drawn
             // over a fade zone of width w(B) = clamp(0.15 B, 1.5, 8) m centred on B, with
@@ -378,18 +536,32 @@ void Renderer::buildDrawList(Scene& scene, const glm::vec3& eye) {
                 fade = f;
             }
         }
+        // Snapshot per node before batching. Draw order changes with culling,
+        // and the wheels, instruments and doors can move relative to the body.
+        int motionIndex = -1;
+        if (m_temporal && !n->draws().empty()) {
+            if (m_hasPrevFrame && n->lastRenderedFrame == m_renderFrame - 1 && n->world() != n->lastRenderedWorld) {
+                motionIndex = static_cast<int>(m_previousModels.size());
+                m_previousModels.push_back(n->lastRenderedWorld);
+            }
+            n->lastRenderedFrame = m_renderFrame;
+            n->lastRenderedWorld = n->world();
+        }
         for (const MeshDraw& d : n->draws()) {
             DrawItem it;
+            it.motionIndex = motionIndex;
             it.mesh = d.mesh.get();
             it.material = d.material.get();
             it.model = n->world();
+            it.normal = glm::inverseTranspose(glm::mat3(it.model));
             it.bounds = d.mesh->bounds().transformed(it.model);
             it.distance = glm::length(it.bounds.center() - eye);
             it.dynamic = dyn;
             it.lodFade = fade;
+            it.lod = inLod;
             m_items.push_back(it);
         }
-        for (auto& c : n->children()) stack.push_back({c.get(), dyn, fade});
+        for (auto& c : n->children()) stack.push_back({c.get(), dyn, fade, inLod});
     }
 }
 
@@ -443,7 +615,8 @@ void Renderer::collect(const glm::mat4& viewProj, Filter f, bool skipGlass, cons
     for (int k = 0; k < n; ++k) {
         const DrawItem& it = m_items[m_scratchIdx[k]];
         m_instanceScratch[k].model = it.model;
-        m_instanceScratch[k].normalMat = glm::mat4(glm::inverseTranspose(glm::mat3(it.model)));
+        m_instanceScratch[k].normalMat = glm::mat4(it.normal);
+        m_instanceScratch[k].normalMat[3][0] = static_cast<float>(it.motionIndex);
         m_instanceScratch[k].normalMat[3][3] = it.lodFade;   // LOD cross-fade code (unused element of the 3x3 normal matrix)
         const DrawItem* prev = k > 0 ? &m_items[m_scratchIdx[k - 1]] : nullptr;
         if (prev && prev->mesh == it.mesh && prev->material == it.material && f != Filter::Transparent) {
@@ -500,7 +673,7 @@ void Renderer::uploadLights(const Scene& scene, float time) {
         g.posRange = glm::vec4(l.position, l.range);
         g.color = glm::vec4(l.color * l.intensity * level * flick, l.sourceRadius);
         g.dirCosOuter = glm::vec4(glm::normalize(l.direction), l.cosOuter);
-        g.params = glm::vec4(l.cosInner, static_cast<float>(tile), l.contactShadow ? 1.0f : 0.0f, 0.0f);
+        g.params = glm::vec4(l.cosInner, static_cast<float>(tile), l.contactShadow ? 1.0f : 0.0f, l.beamProfile);
         L.push_back(g);
     }
     m_stats.lights = static_cast<int>(L.size());
@@ -517,6 +690,12 @@ void Renderer::uploadLightData(const Scene& scene) {
     for (int c = 0; c < ShadowMap::kCascades; ++c) {
         D.sunViewProj[c] = m_shadow.viewProj(c);
         D.sunShadow[c] = glm::vec4(m_shadow.texelWorldSize(c), m_shadow.depthRange(c), 0, 0);
+    }
+    // Fully cover the old cascade switch at 25 m beyond the north edge.
+    if (!scene.collisionTriangles.empty() && scene.siteBounds.valid()) {
+        const float north = scene.siteBounds.min.z;
+        D.sunShadow[2].z = 1.0f - glm::smoothstep(25.0f, 54.0f, north - m_eye.z);
+        D.sunShadow[2].w = north;
     }
     D.lightCount = glm::ivec4(m_stats.lights, static_cast<int>(m_spotLights.size()), 0, 0);
     const float tiles = static_cast<float>(m_spotAtlasSize / m_spotTile);
@@ -535,6 +714,10 @@ unsigned long long Renderer::casterHash(const AABB& region, int dynamic) const {
     };
     for (const DrawItem& it : m_items) {
         if (!it.material->castShadow || isTransparent(*it.material) || it.dynamic != (dynamic == 1)) continue;
+        // Phase 8: LOD levels switch as the camera moves (thousands of trees on the mountain road):
+        // they do not invalidate the cached static layer - it keeps the levels it was drawn with
+        // until the cascade itself moves or another caster changes
+        if (it.lod && dynamic == 0) continue;
         const AABB& b = it.bounds;
         if (b.valid() && (b.max.x < region.min.x || b.min.x > region.max.x || b.max.y < region.min.y || b.min.y > region.max.y ||
                           b.max.z < region.min.z || b.min.z > region.max.z))
@@ -559,6 +742,12 @@ unsigned long long Renderer::casterHash(const AABB& region, int dynamic) const {
 // ----------------------------------------------------------------------------------
 void Renderer::uploadProbes(const Scene& scene, bool capture) {
     gpu::ProbeData P{};
+    P.unionMin = glm::vec4(1e9f);
+    P.unionMax = glm::vec4(-1e9f);
+    for (int i = 0; i < std::min(gpu::kMaxProbes, static_cast<int>(scene.probes.size())); ++i) {
+        P.unionMin = glm::min(P.unionMin, glm::vec4(scene.probes[i].box.min - glm::vec3(0.2f), 0.0f));
+        P.unionMax = glm::max(P.unionMax, glm::vec4(scene.probes[i].box.max + glm::vec3(0.2f), 0.0f));
+    }
     for (int i = 0; i < gpu::kMaxProbes; ++i) {
         if (i < static_cast<int>(scene.probes.size())) {
             const ProbeVolume& p = scene.probes[i];
@@ -583,11 +772,6 @@ void Renderer::uploadFrame(const Scene& scene, const glm::mat4& view, const glm:
     f.invView = glm::inverse(view);
     f.invProj = glm::inverse(proj);
     f.prevViewProj = m_prevViewProj;
-    if (m_cameraCut) {   // every point projects off screen (x = 10) -> SSR finds no history this frame
-        f.prevViewProj = glm::mat4(0.0f);
-        f.prevViewProj[3] = glm::vec4(10.0f, 0.0f, 0.0f, 1.0f);
-        if (!capture) m_cameraCut = false;
-    }
     f.camPos = glm::vec4(eye, time);
     f.screen = glm::vec4(w, h, 1.0f / w, 1.0f / h);
     f.features = glm::vec4(settings.shadows, settings.ssao && !capture, settings.normalMaps, settings.ibl);
@@ -598,25 +782,44 @@ void Renderer::uploadFrame(const Scene& scene, const glm::mat4& view, const glm:
                             settings.spotShadows ? 1.0f : 0.0f, static_cast<float>(std::min<size_t>(scene.probes.size(), gpu::kMaxProbes)));
     glm::vec3 fogCol(0.0f);
     if (!m_skies.empty()) {
-        int a = std::clamp(e.skyA, 0, skyCount() - 1), b = std::clamp(e.skyB, 0, skyCount() - 1);
+        int a, b;
+        float blend, rainMix;
+        skyPair(e, a, b, blend, rainMix);
         const Sky& A = *m_skies[a];
         const Sky& B = *m_skies[b];
         float ia = e.skies[a].intensity * e.skyIntensity, ib = e.skies[b].intensity * e.skyIntensity;
         f.skyA = glm::vec4(std::cos(glm::radians(A.yawDeg)), std::sin(glm::radians(A.yawDeg)), static_cast<float>(A.maps.prefilterMips - 1), ia);
         f.skyB = glm::vec4(std::cos(glm::radians(B.yawDeg)), std::sin(glm::radians(B.yawDeg)), static_cast<float>(B.maps.prefilterMips - 1), ib);
-        f.skyMix = glm::vec4(a == b ? 0.0f : std::clamp(e.skyBlend, 0.0f, 1.0f), 1.0f, settings.flatAmbient * e.skyIntensity, e.emissiveScale);
+        f.skyMix = glm::vec4(a == b ? 0.0f : blend, 1.0f, settings.flatAmbient * e.skyIntensity, e.emissiveScale);
         fogCol = glm::mix(A.avgRadiance * ia, B.avgRadiance * ib, f.skyMix.x) * e.skyTint;
     }
     // Phase 7: rain. Overcast light: the sky (and its image-based light) ~30 % darker, fog
     // denser and greyer; at rain = 0 every value is exactly the clear-weather one.
     const float rain = std::clamp(weather.rain, 0.0f, 1.0f);
     if (rain > 0.0f) {
-        f.skyA.w *= 1.0f - 0.3f * rain;
-        f.skyB.w *= 1.0f - 0.3f * rain;
+        f.skyA.w *= 1.0f - 0.15f * rain;
+        f.skyB.w *= 1.0f - 0.15f * rain;
         f.features2.z *= 1.0f + 2.5f * rain;
         float l = glm::dot(fogCol, glm::vec3(0.2126f, 0.7152f, 0.0722f));
-        fogCol = glm::mix(fogCol, glm::vec3(l) * glm::vec3(0.93f, 0.96f, 1.0f) * 0.8f, 0.7f * rain);
+        fogCol = glm::mix(fogCol, glm::vec3(l) * glm::vec3(0.93f, 0.96f, 1.0f) * 0.85f, 0.5f * rain);
+        // Phase 8.1, the mountain under rain cloud: a darker, cooler, wetter grey (not a milky
+        // veil), and less of the uniform distance fog - the height fog below carries the mist
+        fogCol = glm::mix(fogCol, glm::vec3(l) * glm::vec3(0.78f, 0.84f, 0.90f) * 0.55f, m_mountain * rain);
+        f.features2.z *= 1.0f - 0.45f * m_mountain * rain;
     }
+    // Phase 8.3: clear mountain air. The estate's coastal haze (0.001 / m, ~4 km visibility)
+    // veiled the forest 300 m away by a quarter with the sky's bright average and turned the
+    // dark cedar green pale; over the mountain the distance fog is a third thinner and a
+    // cooler blue (Rayleigh-like aerial perspective), so the far forest keeps its colour while
+    // the ranges behind it still recede. Rain keeps the Phase 7 / 8.1 values.
+    {
+        const float clear = m_mountain * (1.0f - rain);
+        f.features2.z *= 1.0f - 0.35f * clear;
+        fogCol = glm::mix(fogCol, fogCol * glm::vec3(0.80f, 0.92f, 1.10f), clear);
+    }
+    // Phase 8.1: height fog in the mountains - mist pools in the valleys and thins over the
+    // ridges (more of it in rain); zero on the estate
+    f.fog2 = glm::vec4(m_mountain, 4.0f, 18.0f, m_mountain * (0.0025f + 0.016f * rain));
     f.rainViewProj = m_rainVP;
     f.weather = glm::vec4(rain, std::clamp(weather.wetness, 0.0f, 1.0f), m_rainMapReady ? 1.0f : 0.0f, time);
     f.weather2 = glm::vec4(weather.cameraVelocity, m_rainRange);
@@ -667,7 +870,7 @@ void Renderer::bindGrass(const Scene& scene) {
         m_grassData = g.map.data();
     }
     glBindTextureUnit(22, m_grassTex);
-    for (Shader* s : {&m_pbr, &m_prepass}) {
+    for (Shader* s : {&m_pbr, &m_prepass, &m_velocity}) {
         s->use();
         s->set("uGrassRect", g.rect);
         s->set("uGrassLod", g.lod);
@@ -694,11 +897,16 @@ void Renderer::bindMaterial(Shader& s, const Material& m, const Scene& scene) {
     s.set("uTransmission", m.transmission);
     s.set("uClearcoat", glm::vec4(m.clearcoat, m.clearcoatRoughness, 0, 0));
     s.set("uSheen", glm::vec4(m.sheenColor, m.sheenRoughness));
-    s.set("uWater", glm::vec4(m.waterLevel, m.caustics, 0, 0));
+    s.set("uWater", glm::vec4(m.waterLevel, m.caustics, m.layer, 0));
     s.set("uWaterAbsorb", glm::vec4(m.waterAbsorption, 0));
     s.set("uWaterScatter", glm::vec4(m.waterScatter, 0));
     s.set("uWaterGlow", glm::vec4(m.waterGlow * (m.waterGlowGroup >= 0 ? sceneGroupLevel(scene, m.waterGlowGroup) : 0.0f), 0));
-    s.set("uWind", settings.wind ? m.wind : glm::vec4(0.0f));
+    s.set("uForestTree", m.forestTree);
+    s.set("uWind", m.wind);
+    {   // eased amount now and one frame ago (smoothstep: no sudden start or stop)
+        auto ease = [](float x) { return x * x * (3.0f - 2.0f * x); };
+        s.set("uWindScale", glm::vec2(ease(m_windAmount), ease(m_prevWindAmount)));
+    }
     s.set("uFade", glm::vec4(m.distanceFade, m.groundNormal, m.grassBlades ? 1.0f : m.lawnStripes ? 2.0f : 0.0f));
     TexturePtr white = m_textures.white();
     auto id = [&](const TexturePtr& t, const TexturePtr& fallback) { return t && t->id ? t->id : fallback->id; };
@@ -735,13 +943,37 @@ void Renderer::renderSunShadows(const Scene& scene) {
         m_shadowShader.use();
         m_shadowPass = true;
     };
+    // Phase 8: away from the estate (the mountain road) both cascades follow the camera, their
+    // boxes snapped to a grid (16 m / 64 m) so the cached static layer is re-rendered only when
+    // the camera crosses a cell, and texels do not swim
+    AABB site = scene.siteBounds.valid() ? scene.siteBounds : scene.shadowBounds;
+    const bool follow = m_eye.x < site.min.x - 25.0f || m_eye.x > site.max.x + 25.0f || m_eye.z < site.min.z - 25.0f ||
+                        m_eye.z > site.max.z + 25.0f;
+    AABB followBox[2];
+    if (follow) {
+        glm::vec3 c0 = glm::floor(m_eye / 16.0f) * 16.0f + 8.0f, c1 = glm::floor(m_eye / 64.0f) * 64.0f + 32.0f;
+        followBox[0] = AABB{c0 - glm::vec3(56.0f, 45.0f, 56.0f), c0 + glm::vec3(56.0f, 30.0f, 56.0f)};
+        followBox[1] = AABB{c1 - glm::vec3(224.0f, 90.0f, 224.0f), c1 + glm::vec3(224.0f, 60.0f, 224.0f)};
+    }
+    // One fixed light-space grid spans the approach and first bend. Keep
+    // dynamic casters in it too so the car shadow survives the handoff.
+    const float north = site.min.z;
+    const AABB approach{{-178.0f, -34.0f, north - 325.0f}, {206.0f, 104.0f, north + 59.0f}};
     for (int c = 0; c < ShadowMap::kCascades; ++c) {
-        const AABB& bounds = c == 0 || !scene.siteBounds.valid() ? scene.shadowBounds : scene.siteBounds;
+        if (c == 2 && (scene.collisionTriangles.empty() || !scene.siteBounds.valid() || m_eye.z <= north - 54.0f)) continue;
+        const AABB& bounds = c == 2 ? approach : follow ? followBox[c] :
+                             c == 0 || !scene.siteBounds.valid() ? scene.shadowBounds : scene.siteBounds;
         AABB r = bounds;
         r.min -= glm::vec3(4.0f);
         r.max += glm::vec3(4.0f, 30.0f, 4.0f);
-        unsigned long long hs = casterHash(r, 0) ^ sunKey, hd = casterHash(r, 1) ^ sunKey;
-        const unsigned long long emptyDyn = casterHash(AABB{glm::vec3(1e9f), glm::vec3(1e9f)}, 1) ^ sunKey;
+        unsigned long long boxKey = 1469598103934665603ull;
+        for (float v : {bounds.min.x, bounds.min.y, bounds.min.z, bounds.max.x, bounds.max.y, bounds.max.z}) {
+            uint32_t w;
+            std::memcpy(&w, &v, 4);
+            boxKey = (boxKey ^ w) * 1099511628211ull;
+        }
+        unsigned long long hs = casterHash(r, 0) ^ sunKey ^ boxKey, hd = casterHash(r, 1) ^ sunKey ^ boxKey;
+        const unsigned long long emptyDyn = casterHash(AABB{glm::vec3(1e9f), glm::vec3(1e9f)}, 1) ^ sunKey ^ boxKey;
         bool staticDirty = hs != m_sunShadowHash[c], dynDirty = hd != m_sunDynHash[c];
         if (!staticDirty && !dynDirty) continue;
         begin();
@@ -883,7 +1115,8 @@ void Renderer::renderRain() {
     if (weather.rain <= 0.001f) return;
     const float drops = 22000.0f;
     glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    // Preserve streak coverage in the otherwise unused resolved alpha.
+    glBlendFuncSeparate(GL_SRC1_ALPHA, GL_ONE_MINUS_SRC1_ALPHA, GL_ONE, GL_ZERO);
     glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LESS);
@@ -894,6 +1127,40 @@ void Renderer::renderRain() {
     m_rain.set("uDrops", drops);
     glBindVertexArray(m_emptyVAO);
     glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, static_cast<GLsizei>(drops * weather.rain) + 1);
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+}
+
+// Phase 8.4: effect sprites (Effects.h). Skid marks first (they lie on the road under the
+// smoke), then smoke, then the emissive sparks and flames; depth-tested, not depth-written.
+void Renderer::renderEffects() {
+    if (effects.empty()) return;
+    std::stable_sort(effects.begin(), effects.end(), [](const FxSprite& a, const FxSprite& b) {
+        auto rank = [](const FxSprite& s) { int k = static_cast<int>(s.axisU.w + 0.5f); return k == 2 ? 0 : k == 0 ? 1 : 2; };
+        return rank(a) < rank(b);
+    });
+    if (!m_fxSSBO || effects.size() > m_fxCapacity) {
+        if (m_fxSSBO) glDeleteBuffers(1, &m_fxSSBO);
+        m_fxCapacity = std::max<size_t>(4096, effects.size() * 2);
+        glCreateBuffers(1, &m_fxSSBO);
+        glNamedBufferStorage(m_fxSSBO, m_fxCapacity * sizeof(FxSprite), nullptr, GL_DYNAMIC_STORAGE_BIT);
+    }
+    glNamedBufferSubData(m_fxSSBO, 0, effects.size() * sizeof(FxSprite), effects.data());
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 10, m_fxSSBO);
+    glEnable(GL_BLEND);
+    glBlendFuncSeparate(GL_ONE, GL_SRC1_COLOR, GL_ONE, GL_SRC1_ALPHA);
+    glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(-2.0f, -4.0f);   // skid marks over the asphalt they were laid on
+    m_fx.use();
+    glBindVertexArray(m_emptyVAO);
+    glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, static_cast<GLsizei>(effects.size()));
+    glDisable(GL_POLYGON_OFFSET_FILL);
+    glDepthFunc(GL_LESS);
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
 }
@@ -929,14 +1196,23 @@ void Renderer::renderPrepassAndSSAO(const Scene& scene, const Camera& camera) {
     glEnable(GL_DEPTH_TEST);
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
-    glClearColor(0, 0, 1, 0);
+    const GLenum buffers[] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1};
+    glDrawBuffers(m_temporal ? 2 : 1, buffers);
+    glClearColor(0, 0, 1, 0);   // motion.w = 0 denotes sky
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    m_prepass.use();
+    Shader& pre = m_temporal ? m_velocity : m_prepass;
+    pre.use();
+    if (m_temporal) {
+        if (!m_previousModels.empty())
+            glNamedBufferData(m_motionSSBO, sizeof(glm::mat4) * m_previousModels.size(), m_previousModels.data(), GL_STREAM_DRAW);
+        pre.set("uPreviousTime", m_prevTime);
+        pre.set("uJitter", m_jitter);
+    }
     m_a2cPass = false;
     // Lawn grass (ground-normal materials) stays out of this depth: it is shaded as part of
     // the turf, so it must neither occlude the ground in SSAO nor cast screen-space contact
     // shadows (thousands of 14 cm clumps would otherwise darken the lawn in blotches).
-    drawBatches(m_prepass, m_viewOpaque, scene, true, true);
+    drawBatches(pre, m_viewOpaque, scene, true, true);
     if (!settings.ssao) return;
 
     glDisable(GL_DEPTH_TEST);
@@ -1070,14 +1346,17 @@ void Renderer::computeExposure(const Scene& scene, float dt) {
     const float minLog = -12.0f, rangeLog = 26.0f;
     m_histogram.use();
     m_histogram.set("uParams", glm::vec4(minLog, 1.0f / rangeLog, static_cast<float>(m_width), static_cast<float>(m_height)));
-    glBindImageTexture(0, m_hdrColor, 0, GL_FALSE, 0, GL_READ_ONLY, GL_RGBA16F);
+    glBindImageTexture(0, m_prevColor, 0, GL_FALSE, 0, GL_READ_ONLY, GL_RGBA16F);
     glDispatchCompute((m_width + 15) / 16, (m_height + 15) / 16, 1);
     glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
 
     const EnvironmentSettings& e = scene.environment;
     m_exposure.use();
     m_exposure.set("uParams", glm::vec4(minLog, rangeLog, std::min(dt, 0.25f), m_resetAdaptation ? 1.0f : 0.0f));
-    m_exposure.set("uClamp", glm::vec4(e.exposureMinLog2, e.exposureMaxLog2, e.exposureBias, 0.0f));
+    // Phase 8.1: under rain cloud in the mountains the meter is held lower - overcast reads as
+    // overcast instead of being metered back up to a bright grey
+    const float rainBias = -0.55f * m_mountain * std::clamp(weather.rain, 0.0f, 1.0f);
+    m_exposure.set("uClamp", glm::vec4(e.exposureMinLog2, e.exposureMaxLog2, e.exposureBias + rainBias, 0.0f));
     m_exposure.set("uSpeed", glm::vec4(settings.adaptSpeedUp, settings.adaptSpeedDown, settings.adaptMaxRate, 0.0f));
     m_exposure.set("uPercent", glm::vec4(settings.meterLowPercent, settings.meterHighPercent, static_cast<float>(m_width) * m_height, 0.0f));
     glDispatchCompute(1, 1, 1);
@@ -1085,12 +1364,25 @@ void Renderer::computeExposure(const Scene& scene, float dt) {
     m_resetAdaptation = false;
 }
 
+void Renderer::resolveTemporal() {
+    m_taa.use();
+    m_taa.set("uReset", m_hasPrevFrame ? 0 : 1);
+    m_taa.set("uJitter", m_jitter);
+    glBindTextureUnit(0, m_hdrColor);
+    glBindTextureUnit(1, m_prevColor);
+    glBindTextureUnit(2, m_motion);
+    glBindImageTexture(0, m_nextColor, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
+    glDispatchCompute((m_width + 15) / 16, (m_height + 15) / 16, 1);
+    glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT | GL_TEXTURE_UPDATE_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
+    std::swap(m_prevColor, m_nextColor);
+}
+
 void Renderer::computeBloom() {
     glDisable(GL_DEPTH_TEST);
     glBindVertexArray(m_emptyVAO);
     glDisable(GL_BLEND);
     m_bloomDown.use();
-    GLuint src = m_hdrColor;
+    GLuint src = m_prevColor;
     glm::vec2 srcTexel(1.0f / m_width, 1.0f / m_height);
     for (size_t i = 0; i < m_bloomTex.size(); ++i) {
         glBindFramebuffer(GL_FRAMEBUFFER, m_bloomFBO[i]);
@@ -1124,17 +1416,23 @@ void Renderer::toneMap(const Scene& scene) {
     m_tonemap.use();
     const ColorGrade& g = scene.environment.grade;
     m_tonemap.set("uBloomStrength", settings.bloom && !m_bloomTex.empty() ? settings.bloomStrength : 0.0f);
-    m_tonemap.set("uExposureEV", settings.exposureEV);
+    m_tonemap.set("uExposureEV", settings.exposureEV + viewExposureEV);
     m_tonemap.set("uAutoExposure", settings.autoExposure ? 1 : 0);
     m_tonemap.set("uManualExposure", settings.manualExposure);
     m_tonemap.set("uOperator", static_cast<int>(settings.toneMapper));
     m_tonemap.set("uRawDebug", settings.debugView != DebugView::None ? 1 : 0);
+    m_tonemap.set("uTemporal", m_temporal ? 1 : 0);
     m_tonemap.set("uVignette", settings.vignette);
     m_tonemap.set("uWake", glm::vec3(settings.wakeLids, settings.wakeDim, settings.wakeBlur));
     m_tonemap.set("uWhiteBalance", g.whiteBalance);
-    m_tonemap.set("uGrade", glm::vec4(g.contrast, g.saturation, 0.0f, 0.0f));
-    glBindTextureUnit(0, m_hdrColor);
-    glBindTextureUnit(1, m_bloomTex.empty() ? m_hdrColor : m_bloomTex[0]);
+    // Phase 8.3: the mountain grade. AgX rolls bright colours off towards white; under the
+    // open mountain sky the sunlit grass and the cedar canopy came out pale and milky. North
+    // of the estate the grade adds saturation and a little contrast (the AgX "punchy" idea),
+    // eased in with the same factor as the mountain fog. The estate keeps its own grade.
+    const float mg = m_mountain * (settings.debugView == DebugView::None ? 1.0f : 0.0f);
+    m_tonemap.set("uGrade", glm::vec4(g.contrast * (1.0f + 0.06f * mg), g.saturation * (1.0f + 0.22f * mg), 0.0f, 0.0f));
+    glBindTextureUnit(0, m_prevColor);
+    glBindTextureUnit(1, m_bloomTex.empty() ? m_prevColor : m_bloomTex[0]);
     glDrawArrays(GL_TRIANGLES, 0, 3);
 }
 
@@ -1147,21 +1445,47 @@ void Renderer::render(Scene& scene, const Camera& camera, float dt, float time) 
     m_stats.shadowRenders = 0;
     m_stats.probeFacesThisFrame = 0;
     m_time = time;
+    {   // Phase 8.3: the wind fades in and out instead of the plants snapping to rest
+        m_prevWindAmount = m_windAmount;
+        const float target = settings.wind ? 1.0f : 0.0f;
+        m_windAmount += std::clamp(target - m_windAmount, -dt / 1.5f, dt / 1.5f);
+    }
     m_gpu.beginFrame();
     // new frame: fresh instance storage (orphaning), no wait for last frame's draws
     glNamedBufferData(m_instanceSSBO, sizeof(gpu::Instance) * m_instanceCapacity, nullptr, GL_STREAM_DRAW);
     m_instanceOffset = 0;
 
     const glm::vec3 eye = camera.position();
+    const bool temporal = settings.taa && settings.debugView == DebugView::None;
+    if (temporal != m_temporal || glm::distance(eye, m_eye) > 4.0f ||
+        glm::dot(camera.forward(), m_prevForward) < 0.90f ||
+        std::abs(camera.fovDeg() - m_prevFov) > 8.0f || time < m_prevTime || time - m_prevTime > 0.2f)
+        invalidateHistory();
+    m_temporal = temporal;
+    m_prevForward = camera.forward();
+    m_prevFov = camera.fovDeg();
+    m_eye = eye;
+    {   // how far out of the estate the camera is: the mountain atmosphere fades in over 25..90 m
+        AABB site = scene.siteBounds.valid() ? scene.siteBounds : scene.shadowBounds;
+        float out = 0.0f;
+        if (site.valid())
+            out = std::max(std::max(site.min.x - eye.x, eye.x - site.max.x), std::max(site.min.z - eye.z, eye.z - site.max.z));
+        float t = std::clamp((out - 25.0f) / 65.0f, 0.0f, 1.0f);
+        m_mountain = t * t * (3.0f - 2.0f * t);
+    }
     updateSunFromEnvironment(scene);
-    buildDrawList(scene, eye);
+    { cpuprof::Scope ps("drawlist"); buildDrawList(scene, eye); }
     uploadLights(scene, time);
     if ((weather.rain > 0.0f || weather.wetness > 0.0f) && !m_rainMapReady) buildRainMap(scene);
     glBindTextureUnit(24, m_rainMap);
+    for (const auto& [unit, tex] : scene.globalTextures)
+        if (tex && tex->id) glBindTextureUnit(unit, tex->id);
 
     // sky maps of the current time-of-day cross-fade
     if (!m_skies.empty()) {
-        int a = std::clamp(scene.environment.skyA, 0, skyCount() - 1), b = std::clamp(scene.environment.skyB, 0, skyCount() - 1);
+        int a, b;
+        float blend, rainMix;
+        skyPair(scene.environment, a, b, blend, rainMix);
         glBindTextureUnit(10, m_skies[a]->maps.irradiance);
         glBindTextureUnit(11, m_skies[a]->maps.prefiltered);
         glBindTextureUnit(12, m_skies[b]->maps.irradiance);
@@ -1170,12 +1494,14 @@ void Renderer::render(Scene& scene, const Camera& camera, float dt, float time) 
         glBindTextureUnit(21, m_skies[b]->env.equirect);
     }
 
-    { GpuScope s(m_gpu, "Shadows"); renderSunShadows(scene); renderSpotShadows(scene); }
+    { GpuScope s(m_gpu, "Shadows"); cpuprof::Scope ps("sunshadow"); renderSunShadows(scene); }
+    { cpuprof::Scope ps("spotshadow"); renderSpotShadows(scene); }
     uploadLightData(scene);
     bindGrass(scene);
 
     {
         GpuScope s(m_gpu, "Probes");
+        cpuprof::Scope ps("probes");
         if (m_probesNeedFull) {
             captureAllProbes(scene, time);
             m_probesNeedFull = false;
@@ -1192,17 +1518,32 @@ void Renderer::render(Scene& scene, const Camera& camera, float dt, float time) 
 
     const float aspect = static_cast<float>(m_width) / m_height;
     const glm::mat4 view = camera.view();
-    const glm::mat4 proj = camera.projection(aspect);
+    const glm::mat4 stableProj = camera.projection(aspect);
+    glm::mat4 proj = stableProj;
+    // Eight near-centred Halton (2,3) samples, reduced footprint for 4x MSAA.
+    // Positive jitter samples to the right/up, shifting geometry left/down.
+    static constexpr glm::vec2 samples[] = {
+        {1, -6}, {-7, 6}, {9, -14}, {-11, -2}, {5, 10}, {-3, -10}, {13, 2}, {-13, 14}
+    };
+    m_jitter = glm::vec2(0.0f);
+    if (!m_hasPrevFrame) m_sample = 0;
+    else if (m_temporal) {
+        m_jitter = samples[m_sample] * glm::vec2(0.45f / 32.0f, 0.45f / 36.0f);
+        m_sample = (m_sample + 1) % 8;
+        proj[2][0] += 2.0f * m_jitter.x / m_width;
+        proj[2][1] += 2.0f * m_jitter.y / m_height;
+    }
     const glm::mat4 viewProj = proj * view;
     uploadFrame(scene, view, proj, eye, m_width, m_height, time, false);
-    collect(viewProj, Filter::Opaque, false, eye, m_viewOpaque);
-    collect(viewProj, Filter::Transparent, false, eye, m_viewTransparent);
+    { cpuprof::Scope ps("collect-main"); collect(viewProj, Filter::Opaque, false, eye, m_viewOpaque);
+      collect(viewProj, Filter::Transparent, false, eye, m_viewTransparent); }
 
     { GpuScope s(m_gpu, "Light culling"); cullLights(camera); }
-    { GpuScope s(m_gpu, "Prepass + SSAO"); renderPrepassAndSSAO(scene, camera); }
+    { GpuScope s(m_gpu, "Prepass + SSAO"); cpuprof::Scope ps("prepass"); renderPrepassAndSSAO(scene, camera); }
 
     {
-        GpuScope s(m_gpu, "Main pass");
+        m_gpu.begin("Main depth");   // the depth half; "Main pass" below is the shading half
+        cpuprof::Scope ps("mainpass");
         GLuint target = settings.msaa ? m_msaaFBO : m_hdrFBO;
         glBindFramebuffer(GL_FRAMEBUFFER, target);
         glViewport(0, 0, m_width, m_height);
@@ -1220,6 +1561,8 @@ void Renderer::render(Scene& scene, const Camera& camera, float dt, float time) 
         m_prepass.use();
         m_a2cPass = settings.msaa;
         drawBatches(m_prepass, m_viewOpaque, scene, true);
+        m_gpu.end();
+        GpuScope s(m_gpu, "Main pass");
         glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
         glDepthFunc(GL_LEQUAL);
         glDepthMask(GL_FALSE);
@@ -1247,20 +1590,26 @@ void Renderer::render(Scene& scene, const Camera& camera, float dt, float time) 
             glDisable(GL_BLEND);
         }
         renderRain();
+        renderEffects();
         if (settings.msaa)
             glBlitNamedFramebuffer(m_msaaFBO, m_hdrFBO, 0, 0, m_width, m_height, 0, 0, m_width, m_height,
                                    GL_COLOR_BUFFER_BIT, GL_NEAREST);
     }
+    if (m_temporal) {
+        GpuScope s(m_gpu, "TAA");
+        resolveTemporal();
+    }
     {
         GpuScope s(m_gpu, "Reflection history");
-        glCopyImageSubData(m_hdrColor, GL_TEXTURE_2D, 0, 0, 0, 0, m_prevColor, GL_TEXTURE_2D, 0, 0, 0, 0, m_width, m_height, 1);
+        if (!m_temporal) glCopyImageSubData(m_hdrColor, GL_TEXTURE_2D, 0, 0, 0, 0, m_prevColor, GL_TEXTURE_2D, 0, 0, 0, 0, m_width, m_height, 1);
         glGenerateTextureMipmap(m_prevColor);
         m_hasPrevFrame = true;
     }
     { GpuScope s(m_gpu, "Exposure"); computeExposure(scene, dt); }
     if (settings.bloom) { GpuScope s(m_gpu, "Bloom"); computeBloom(); }
     { GpuScope s(m_gpu, "Tone map"); toneMap(scene); }
-    m_prevViewProj = viewProj;
+    m_prevViewProj = stableProj * view;
+    m_prevTime = time;
 }
 
 void Renderer::beginOverlay() {
@@ -1275,6 +1624,7 @@ void Renderer::beginOverlay() {
 void Renderer::present() {
     blitToWindow();
     m_gpu.endFrame();
+    cpuprof::frameEnd();
 }
 
 void Renderer::blitToWindow() {

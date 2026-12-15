@@ -21,18 +21,20 @@ struct FrameData {                         // uniform block, binding 0
     glm::vec4 weather, weather2;
     glm::mat4 carFrame;
     glm::vec4 carInfo;
+    glm::vec4 fog2;   // Phase 8.1: x mountain factor, y height-fog base height (m), z falloff (m), w density
 };
 
 struct LightData {                         // uniform block, binding 1
     glm::vec4 sunDir, sunColor;
-    glm::mat4 sunViewProj[2];
-    glm::vec4 sunShadow[2];
+    glm::mat4 sunViewProj[3];
+    glm::vec4 sunShadow[3];
     glm::ivec4 lightCount;
     glm::vec4 atlas;
 };
 
 struct ProbeData {                         // uniform block, binding 2
     glm::vec4 probeMin[kMaxProbes], probeMax[kMaxProbes], probeCenter[kMaxProbes];
+    glm::vec4 unionMin, unionMax;          // box around every probe's influence (+ its fade margin)
 };
 
 struct Light {                             // storage buffer, binding 3
@@ -47,8 +49,8 @@ struct Exposure {                          // storage buffer, binding 8 (written
     float adaptedLog2, targetLog2, exposure, measuredLog2;
 };
 
-static_assert(sizeof(FrameData) == 8 * 64 + 15 * 16, "FrameData layout");
-static_assert(sizeof(LightData) == 2 * 16 + 2 * 64 + 2 * 16 + 16 + 16, "LightData layout");
+static_assert(sizeof(FrameData) == 8 * 64 + 16 * 16, "FrameData layout");
+static_assert(sizeof(LightData) == 2 * 16 + 3 * 64 + 3 * 16 + 16 + 16, "LightData layout");
 static_assert(sizeof(Light) == 64, "Light layout");
 
 } // namespace sv::gpu

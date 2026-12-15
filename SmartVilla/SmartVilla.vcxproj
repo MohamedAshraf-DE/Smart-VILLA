@@ -94,6 +94,8 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="..\src\showcase\CarCockpit.cpp" />
+    <ClCompile Include="..\src\showcase\CarFX.cpp" />
     <ClCompile Include="..\src\anim\Animator.cpp" />
     <ClCompile Include="..\src\assets\ModelLoader.cpp" />
     <ClCompile Include="..\src\audio\Audio.cpp" />
@@ -129,8 +131,12 @@
     <ClCompile Include="..\src\showcase\VillaScene.cpp" />
     <ClCompile Include="..\src\showcase\VillaSite.cpp" />
     <ClCompile Include="..\src\showcase\VillaWorld.cpp" />
+    <ClCompile Include="..\src\showcase\MountainWorld.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="..\src\showcase\CarCockpit.h" />
+    <ClInclude Include="..\src\showcase\CarFX.h" />
+    <ClInclude Include="..\src\render\Effects.h" />
     <ClInclude Include="..\src\anim\Animator.h" />
     <ClInclude Include="..\src\assets\ModelLoader.h" />
     <ClInclude Include="..\src\audio\Audio.h" />
@@ -182,6 +188,7 @@
     <None Include="..\shaders\exposure.comp" />
     <None Include="..\shaders\fullscreen.vert" />
     <None Include="..\shaders\histogram.comp" />
+    <None Include="..\shaders\taa.comp" />
     <None Include="..\shaders\irradiance.frag" />
     <None Include="..\shaders\pbr.frag" />
     <None Include="..\shaders\pbr.vert" />

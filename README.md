@@ -341,7 +341,8 @@ so they work on any keyboard layout.
 | **U** | Smart Home panel (↑ ↓ select, Enter or click toggles) |
 | **E** at the car's driver door | get in; **E** again (when stopped) gets out |
 | **R** | remote: opens / closes the main gate or the garage, whichever is nearer |
-| **W / S, A / D, Space** (driving) | throttle / brake then reverse, steer, hand brake |
+| **W / S, A / D, Space** (driving) | throttle / brake then reverse, steer, hand brake (tap it in a bend at speed to start a drift; hold the slide with throttle and counter-steer) |
+| **Shift** (driving, with throttle) | nitro: about 4 s of boost from a full tank, refilled in ~12 s (HUD bar, bottom right) |
 | **C, L** (driving) | chase ⇄ driver's-seat camera, headlights |
 | **1 2 3 4, M** (driving) | play music track 1-4, pause / resume the music |
 | **Tab, N** | orbit camera; free fly without collision (Space up, C down) |
@@ -349,6 +350,7 @@ so they work on any keyboard layout.
 | **1-6** (on foot) | entrance pivot / dining sliders / curtains / garage / balcony slider / bedroom door |
 | **K** | time of day: afternoon → sunset → blue hour → night |
 | **Q** | rain on / off |
+| **J** | wind on / off (trees, plants and the lawn ease to rest or back into the wind; also while driving) |
 | **L O P F T** | interior lights / exterior lights / pool / fireplace / TV |
 | **F2** | performance overlay (FPS, per-pass GPU times, draw calls, RAM, VRAM) |
 | **F3-F8** | toggle shadows / SSAO / image-based light / interior probes / bloom / normal maps |
