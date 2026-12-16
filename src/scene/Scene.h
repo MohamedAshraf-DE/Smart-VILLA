@@ -136,8 +136,10 @@ public:
     // and guardrails, authored in Blender) and a fine terrain height field over a square region
     // (x0, z0, step, samples per side; samples = 0: none) that replaces the coarse fields there.
     std::vector<glm::vec3> collisionTriangles;
-    std::vector<glm::vec3> barrierTriangles;   // Phase 8.3: guardrails, walls, poles (low friction: the car slides along them)
+    std::vector<glm::vec3> barrierTriangles;   // Phase 8.3: guardrails, walls, houses (low friction: the car slides along them)
     glm::vec4 fineTerrain{0.0f};
+    // Phase 10: the bay at the top of the mountain road: xy centre (x, z), z half size, w water level (m); z 0 = none
+    glm::vec4 bay{0.0f};
     // Textures bound to fixed units for every frame (the forest-floor / road texture sets of the
     // terrain and road shading, which need more maps than one material carries)
     std::vector<std::pair<int, TexturePtr>> globalTextures;

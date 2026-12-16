@@ -109,6 +109,12 @@ const MaterialPtr& matOr(const MaterialPtr& a, const MaterialPtr& b) { return a 
 
 } // namespace
 
+// Phase 10.2: the road loop, the driveway with its forecourt, and the garage (where a crashed car may be put back)
+bool onEstateRoad(float x, float z) {
+    return std::abs(roadSdf(x, z)) < ROAD_HALF || (x > 10.8f && x < GX1 && z > -43.4f && z < -14.0f) || (x > 3.5f && x < GX1 && z > -14.4f && z < Z0) ||
+           (x > GX0 && x < GX1 && z >= Z0 && z < GZ1);
+}
+
 // FastNoise2 node graph built through its C API by metadata name (FBm over OpenSimplex2).
 namespace {
 std::string squash(const char* t) {
@@ -241,6 +247,16 @@ std::shared_ptr<Mesh> terrainPatch(float x0, float z0, int nx, int nz, float ste
             float x = x0 + ix * step, z = z0 + iz * step;
             Vertex q;
             q.position = {x, worldHeight(x, z), z};
+            // Phase 10: the hills' outer edge follows the straight edges of the 120 m ring beyond it; where
+            // the far ridges curve the two parted and the sky showed through
+            if (step == 24.0f) {
+                const bool ex = std::abs(std::abs(x) - ringHalf) < 0.1f, ez = std::abs(std::abs(z) - ringHalf) < 0.1f;
+                if (ex != ez) {
+                    const float s = ex ? z : x, s0 = std::floor(s / 120.0f) * 120.0f, t = (s - s0) / 120.0f;
+                    auto h = [&](float q) { return ex ? worldHeight(x, q) : worldHeight(q, z); };
+                    q.position.y = h(s0) + (h(s0 + 120.0f) - h(s0)) * t;
+                }
+            }
             glm::vec3 n(worldHeight(x - e, z) - worldHeight(x + e, z), 2.0f * e, worldHeight(x, z - e) - worldHeight(x, z + e));
             q.normal = glm::normalize(n);
             q.uv = {x, -z};

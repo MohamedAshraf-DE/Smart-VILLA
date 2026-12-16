@@ -114,6 +114,7 @@ void main() {
         vec3 hor = skyRadiance(normalize(vec3(s.x, 0.05, s.z) * vec3(-1.0, 1.0, -1.0)));
         float l = 0.5 * (dot(zen, vec3(0.2126, 0.7152, 0.0722)) + dot(hor, vec3(0.2126, 0.7152, 0.0722)));
         vec3 overcast = vec3(l) * vec3(0.9, 0.93, 0.98) * 0.85 * (1.0 + 0.6 * pow(max(dot(d, s), 0.0), 4.0));
+        overcast *= uSkyTint.rgb / max(dot(uSkyTint.rgb, vec3(0.2126, 0.7152, 0.0722)), 1e-3);   // Phase 10: the blue of a rainy dusk
         overcast *= mix(0.75, 1.0, smoothstep(-0.2, 0.3, d.y));   // darker low cloud base towards the horizon
         c = min(c, overcast * 4.0);
         c = mix(c, overcast, 0.9 * rainSky);
@@ -121,6 +122,8 @@ void main() {
 
     if (uFeatures2.z > 0.0 && d.y < 0.08)   // haze towards the horizon
         c = mix(c, uFogColor.rgb, smoothstep(0.08, -0.1, d.y) * 0.8);
+    if (uFog3.x > 0.0 && uFeatures2.w < 0.5)   // Phase 10: the far shore of the bay dissolves into the sky
+        c = mix(c, uFogColor.rgb, min(uFog3.x * 160.0, 0.9) * (1.0 - smoothstep(-0.02, 0.22, d.y)));
     // Phase 9: inside the local mist the sky is veiled too, most of all towards the horizon
     if (uCarInfo.y > 0.0 && uFeatures2.w < 0.5)
         c = mix(c, uFogColor.rgb, uCarInfo.y * mix(0.62, 0.99, 1.0 - smoothstep(0.02, 0.7, d.y)));

@@ -133,6 +133,10 @@ struct PhysicsWorld::Impl {
     // Phase 6 gearbox: Jolt's transmission in manual mode, shifted here like the AMG MCT
     struct Gearbox { int gear = 0; float switchLeft = 0.0f, releaseLeft = 0.0f, latency = 0.0f; } gearbox;
     float inputForward = 0.0f, inputBrake = 0.0f, brakeRpm = 0.0f, traction = 1.0f;   // brakeRpm > 0: engine rpm to show after the step
+    // Phase 10.1: pulling away (see shift())
+    float launch = 0.0f;               // the push asked of 1st / reverse (m/s^2), eased in
+    float stick[4]{}, stickSide[4]{};  // static grip of each tyre on its ground at low speed (0 = Jolt's slip curve alone)
+    bool wasPulling = false;
     void shift(float dt);
     // Phase 8.4: arcade-leaning driving dynamics (see assist()) and body contacts
     float inputRight = 0.0f, inputHand = 0.0f, baseTorque = 900.0f;
@@ -288,7 +292,7 @@ void PhysicsWorld::buildStatic(const Scene& scene, const Animator& animator, con
                                     Float3(soup[i + 2].x, soup[i + 2].y, soup[i + 2].z)));
         return tris;
     };
-    // Phase 8.3: guardrails, retaining walls and poles are their own body. They used to share
+    // Phase 8.3: guardrails and retaining walls are their own body. They used to share
     // the road's tyre-on-asphalt friction (1.0), so a body panel scraping a guardrail gripped
     // it and the car was yanked round into the rail; painted steel and concrete on a car's
     // flank slide (~0.3), with a little restitution so a glancing hit deflects the car.
@@ -588,6 +592,8 @@ bool PhysicsWorld::createVehicle(const VehicleParams& p, const glm::vec3& pos, f
     static_cast<WheeledVehicleController*>(m->vehicle->GetController())->SetTireMaxImpulseCallback(
         [impl](uint wheel, float& outLong, float& outLat, float susp, float longF, float latF, float longSlip, float, float) {
             const bool rear = wheel >= 2;
+            longF = std::max(longF, impl->stick[wheel]);      // Phase 10.1: static grip at low speed
+            latF = std::max(latF, impl->stickSide[wheel]);
             float s = std::min(1.0f, std::abs(longSlip) / 0.35f);
             s = s * s * (3.0f - 2.0f * s);
             float lat = latF * (1.0f - (rear ? 0.5f : 0.3f) * s);
@@ -656,6 +662,7 @@ VehicleState PhysicsWorld::vehicleState() const {
     s.rotation = glm::normalize(glm::quat_cast(glm::mat3(body)));
     for (int i = 0; i < 4; ++i) s.wheelLocal[i] = blendRigid(m->prev.wheelLocal[i], m->cur.wheelLocal[i], a);
     s.speed = glm::mix(m->prev.speed, m->cur.speed, a);
+    s.velocity = glm::mix(m->prev.velocity, m->cur.velocity, a);   // in step with the pose: the body lean and the driver's head follow its changes
     s.steer = glm::mix(m->prev.steer, m->cur.steer, a);
     return s;
 }
@@ -720,7 +727,51 @@ void PhysicsWorld::Impl::shift(float dt) {
     if (b.switchLeft > 0.0f) { b.switchLeft = std::max(0.0f, b.switchLeft - dt); friction = 0.0f; }
     else if (b.releaseLeft > 0.0f) { b.releaseLeft = std::max(0.0f, b.releaseLeft - dt); friction = 1.0f - b.releaseLeft / 0.12f; }
     b.latency = std::max(0.0f, b.latency - dt);
-    if (std::abs(b.gear) == 1) friction = std::min(friction, 0.18f + std::abs(v) * 3.6f / 10.0f);   // launch slip
+    // Phase 10.1: static grip at low speed. Jolt's tyre has no grip at zero slip, and near a
+    // standstill one step's engine torque takes the slip from zero to many times the road speed:
+    // the four wheels spun up and bit again on alternate steps, which shook the whole car at 30 Hz.
+    // A tyre that is not sliding holds; the slip curve takes over between 30 and 60 km/h.
+    {
+        const BodyInterface& bi = system->GetBodyInterfaceNoLock();
+        const float low = std::clamp((16.5f - std::abs(v)) / 8.0f, 0.0f, 1.0f) * (1.0f - drift) * (1.0f - std::clamp(inputHand, 0.0f, 1.0f));
+        const float lowSide = low * std::clamp((8.0f - std::abs(v)) / 5.0f, 0.0f, 1.0f);   // sideways: the cornering feel is left alone from ~30 km/h
+        for (int i = 0; i < 4; ++i) {
+            const Wheel* w = vehicle->GetWheel(i);
+            const float mu = w->HasContact() ? 1.1f * std::sqrt(std::max(bi.GetFriction(w->GetContactBodyID()), 0.0f)) : 0.0f;
+            stick[i] = mu * low;
+            stickSide[i] = mu * lowSide;
+        }
+    }
+    // Phase 10.1: launch control in 1st / reverse. The clutch used to open with road speed alone
+    // and the engine spun all four wheels at 40 km/h under a standing car, with the traction
+    // control chopping at them: the car shook on the spot and crawled off. Now a steady push is
+    // asked for, eased in over ~0.3 s; the clutch slips just enough to pass that torque while
+    // the engine holds ~3,000 rpm, and closes by itself when the road speed catches up (~28 km/h).
+    const bool pulling = std::abs(b.gear) == 1 && inputForward != 0.0f && inputForward * static_cast<float>(b.gear) > 0.0f && inputHand <= 0.5f;
+    float pedal = -1.0f;   // >= 0: the throttle the launch asks for
+    if (pulling) {
+        const float g = std::abs(inputForward);
+        float ease = std::clamp((std::abs(v) - 5.0f) / 10.0f, 0.0f, 1.0f);   // ... and eases into the pull the car has from ~50 km/h on
+        ease = ease * ease * (3.0f - 2.0f * ease);
+        const float ask = (b.gear > 0 ? 6.8f - 2.6f * ease : 3.2f) * std::sqrt(g) * (nitroActive ? 1.2f : 1.0f) * (1.0f + 1.5f * drift);
+        launch = std::min(ask, launch + (6.0f + 2.0f * launch) * 3.0f * dt);
+        const float ratio = (b.gear > 0 ? ratios[0] : 4.8f) * finalDrive, mass = 1.0f / car->GetMotionProperties()->GetInverseMass();
+        const float climb = (car->GetRotation() * Vec3::sAxisZ()).GetY() * 9.81f * static_cast<float>(b.gear);   // a hill takes its share on top
+        const float push = std::clamp(launch + std::clamp(climb, -2.0f, 3.0f) * std::min(1.0f, launch / 2.0f), 0.0f, 14.0f);
+        const float torque = mass * push * r / ratio;                                                         // at the clutch (Nm)
+        const VehicleEngine& en = ctl->GetEngine();
+        const float rpm = en.GetCurrentRPM(), rolling = std::max(gearRpm(b.gear), 0.0f);
+        const float slipW = std::max((rpm - rolling) * JPH_PI / 30.0f, 1.0f);                                    // clutch slip (rad/s)
+        friction = std::min(friction, std::max(torque / (tr.mClutchStrength * slipW), 0.02f));
+        const float slipRpm = torque / tr.mClutchStrength * 30.0f / JPH_PI;                                   // what the closed clutch needs
+        const float hold = std::max(1400.0f + 1600.0f * std::min(launch / 5.0f, 1.0f), rolling + slipRpm);
+        pedal = std::clamp(torque / std::max(en.GetTorque(1.0f), 1.0f) + (hold - rpm) / 1500.0f, 0.0f, 1.0f);
+    } else {
+        launch = 0.0f;
+        // into 2nd with the torque 1st ended on, not with all of it at once
+        if (wasPulling && b.gear == 2 && drift < 0.3f && !nitroActive) traction = std::min(traction, 0.25f);
+    }
+    wasPulling = pulling;
     if (inputForward == 0.0f && std::abs(v) < 1.5f) friction = 0.0f;                                 // stopping: idle
     // braking: Jolt's brake briefly locks the wheel angular velocity inside the step, which a
     // coupled engine follows down to idle. Decouple while braking and report the rpm the road
@@ -736,13 +787,19 @@ void PhysicsWorld::Impl::shift(float dt) {
     tr.Set(b.gear, std::clamp(friction, 0.0f, 1.0f));
     // traction control: 900 Nm through 1st (15:1 overall) is ~2x what the tyres can take.
     // Cut the throttle while a driven wheel slips more than ~12 %, restore it gradually.
+    // Phase 10.1: near a standstill a slip ratio means nothing (any turn of the wheel divided by
+    // no speed), so below ~8 m/s the slip speed counts instead.
     float slip = 0.0f;
     for (int i = 0; i < 4; ++i)
-        slip = std::max(slip, std::abs(static_cast<const WheelWV*>(vehicle->GetWheel(i))->mLongitudinalSlip));
+        slip = std::max(slip, std::abs(static_cast<const WheelWV*>(vehicle->GetWheel(i))->mLongitudinalSlip) * std::min(1.0f, std::abs(v) / 8.0f));
     // Phase 8.4: in a drift (and on nitro) the wheels are allowed to spin up: that is what holds the slide
     float allowed = 0.12f + 0.38f * drift + (nitroActive ? 0.1f : 0.0f);
-    traction = slip > allowed ? std::max(0.2f, traction - 5.0f * dt) : std::min(1.0f, traction + 1.5f * dt);
-    if (inputForward != 0.0f) ctl->SetForwardInput(inputForward * traction);
+    if (pulling)   // the launch already meters the torque: only trim it, in proportion to the slip
+        traction = slip > allowed ? std::max(0.5f, traction - std::min(5.0f, 10.0f * (slip - allowed)) * dt) : std::min(1.0f, traction + 3.0f * dt);
+    else
+        traction = slip > allowed ? std::max(0.2f, traction - 5.0f * dt) : std::min(1.0f, traction + 1.5f * dt);
+    if (pedal >= 0.0f) ctl->SetForwardInput((inputForward > 0.0f ? 1.0f : -1.0f) * pedal * traction);
+    else if (inputForward != 0.0f) ctl->SetForwardInput(inputForward * traction);
 }
 
 VehicleState PhysicsWorld::Impl::sample() const {
@@ -868,11 +925,14 @@ void PhysicsWorld::Impl::assist(float dt) {
 }
 
 void PhysicsWorld::resetVehicle(const glm::vec3& pos, float yawDeg, float speed) {
+    resetVehicle(pos, glm::angleAxis(glm::radians(yawDeg), glm::vec3(0, 1, 0)), speed);
+}
+
+void PhysicsWorld::resetVehicle(const glm::vec3& pos, const glm::quat& rotation, float speed) {
     if (!m->car) return;
     BodyInterface& bi = m->system->GetBodyInterface();
-    bi.SetPositionAndRotation(m->car->GetID(), RVec3(J(pos)), Quat::sRotation(Vec3::sAxisY(), DegreesToRadians(yawDeg)), EActivation::Activate);
-    const float yaw = DegreesToRadians(yawDeg);
-    bi.SetLinearAndAngularVelocity(m->car->GetID(), Vec3(std::sin(yaw), 0.0f, std::cos(yaw)) * speed, Vec3::sZero());
+    bi.SetPositionAndRotation(m->car->GetID(), RVec3(J(pos)), Quat(rotation.x, rotation.y, rotation.z, rotation.w).Normalized(), EActivation::Activate);
+    bi.SetLinearAndAngularVelocity(m->car->GetID(), J(rotation * glm::vec3(0, 0, 1)) * speed, Vec3::sZero());
     m->cur = m->prev = m->sample();   // teleport: no blending from the old pose
     m->gearbox = Impl::Gearbox{};
     if (speed > 2.0f) {   // set down rolling: the wheels already turn and the gear fits the speed
@@ -885,8 +945,15 @@ void PhysicsWorld::resetVehicle(const glm::vec3& pos, float yawDeg, float speed)
         m->gearbox.gear = gear;
         ctl->GetTransmission().Set(gear, 1.0f);
         ctl->GetEngine().SetCurrentRPM(axleRpm * ratios[gear - 1]);
+    } else {   // set down at rest: wheels still turning from before would pull it away
+        auto* ctl = static_cast<WheeledVehicleController*>(m->vehicle->GetController());
+        for (Wheel* w : m->vehicle->GetWheels()) w->SetAngularVelocity(0.0f);
+        ctl->GetTransmission().Set(0, 0.0f);
+        ctl->GetEngine().SetCurrentRPM(ctl->GetEngine().mMinRPM);
     }
     m->traction = 1.0f;
+    m->launch = 0.0f;
+    m->wasPulling = false;
     m->drift = m->bodySlip = m->yawRate = m->prevSlip = 0.0f;
     m->slipRateInit = false;
     m->nitroActive = false;

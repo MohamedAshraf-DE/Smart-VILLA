@@ -186,6 +186,44 @@ vec3 seaNormal(vec2 p, float t, float px, out float lostSlope) {
     return normalize(vec3(-g.x, 1.0, -g.y));
 }
 
+// Phase 10: the mist standing on the bay (uFog3): density falls off with height over the water,
+// integrated along the view ray.
+float bayMist(vec3 P, float viewDist) {
+    if (uFog3.x <= 0.0) return 0.0;
+    float H = uFog3.z, dy = P.y - uCamPos.y;
+    float atEye = exp(clamp(-(uCamPos.y - uFog3.y) / H, -20.0, 0.5));
+    float k = abs(dy) > 0.05 ? (1.0 - exp(clamp(-dy / H, -20.0, 20.0))) / (dy / H) : 1.0;
+    return uFog3.x * viewDist * atEye * k * smoothstep(5.0, 60.0, viewDist);
+}
+
+// Phase 10: rain beads on waxed paint and glass, in the car's own frame so they ride with it. One bead
+// per cell of a grid on the face the surface looks to; returns the slope of the water (car frame) and
+// in 'cover' how much of the pixel is bead. Beads smaller than a pixel fade into a duller coat.
+vec3 carBeads(vec3 l, vec3 n, float px, out float cover, out float lost) {
+    vec3 an = abs(n);
+    int ax = an.y > max(an.x, an.z) ? 1 : an.x > an.z ? 0 : 2;
+    vec2 p = ax == 1 ? l.xz : ax == 0 ? l.zy : l.xy;
+    vec2 slope = vec2(0.0);
+    cover = 0.0;
+    lost = 0.0;
+    for (int k = 0; k < 3; ++k) {
+        float cell = k == 0 ? 0.034 : k == 1 ? 0.017 : 0.009;
+        float keep = 1.0 - smoothstep(0.22, 0.55, px / cell);
+        lost += (1.0 - keep) / 3.0;
+        if (keep <= 0.0 || cover > 0.5) continue;
+        vec2 q = p / cell + float(k) * 7.31, id = floor(q), f = fract(q) - 0.5;
+        vec2 h = hash22(id + float(k) * 13.0), h2 = hash22(id + 41.7);
+        if (h2.x > 0.62) continue;
+        vec2 d = f - (h - 0.5) * 0.42;
+        if (ax != 1) d.y *= 0.72;               // on upright panels they hang, a little longer than wide
+        float r = mix(0.12, 0.30, h2.y);
+        d /= r;
+        float e = dot(d, d);
+        if (e < 1.0) { slope = d * keep * (0.55 + 0.45 * e); cover = keep; }
+    }
+    return ax == 1 ? vec3(slope.x, 0.0, slope.y) : ax == 0 ? vec3(0.0, slope.y, slope.x) : vec3(slope, 0.0);
+}
+
 void main() {
     if (lodDiscard(vLodFade)) discard;
     vec2 uv = materialUV(fs.uv);
@@ -277,7 +315,7 @@ void main() {
             refr = uWaterScatter.rgb * upIrr + uWaterGlow.rgb;
         }
         vec3 col = refr * (1.0 - Fw) + refl * Fw * specOn + sunSpec * specOn;
-        if (uFeatures2.z > 0.0) col = mix(col, uFogColor.rgb, 1.0 - exp(-uFeatures2.z * max(viewDist - uFogColor.w, 0.0)));
+        if (uFeatures2.z > 0.0) col = mix(col, uFogColor.rgb, 1.0 - exp(-uFeatures2.z * max(viewDist - uFogColor.w, 0.0) - bayMist(P, viewDist)));
         outColor = vec4(col, 1.0);
         outTransmit = vec4(0.0);   // opaque: the background is already in 'refr'
         return;
@@ -376,9 +414,20 @@ void main() {
             roughness = mix(roughness, gr.rough, forestW);
             matAO *= mix(1.0, gr.occlusion, forestW * (1.0 - canopy));
             groundN = gr.normal;
+            vec2 bd = Pw.xz - vec2(-420.0, -1449.0), bq = vec2(dot(bd, vec2(-0.9532, -0.3023)), dot(bd, vec2(0.3023, -0.9532)));   // along and to the right of the bridge
+            float bayIn = uFog3.y > 100.0 && bq.y > -195.0 && abs(bq.x) < 235.0 + 0.22 * max(bq.y, 0.0) ? 1.0 : 0.0;
+            if (bayIn > 0.5) {   // Phase 10: the bay's shore: pebbles and grey sand, dark where the water reaches
+                float hw = Pw.y - uFog3.y + (n1 - 0.5) * 1.1, shore = 1.0 - smoothstep(0.9, 1.9, hw);
+                float peb = valueNoise(Pw.xz * 9.0) * 0.6 + valueNoise(Pw.xz * 23.0) * 0.4;
+                vec3 sand = mix(vec3(0.105, 0.098, 0.085), vec3(0.20, 0.19, 0.17), smoothstep(0.35, 0.8, peb)) * (0.8 + 0.4 * n1);
+                float soaked = 1.0 - smoothstep(0.05, 0.40, Pw.y - uFog3.y);
+                albedo = mix(albedo, sand * mix(1.0, 0.45, soaked), shore);
+                roughness = mix(roughness, mix(0.9, 0.35, soaked), shore);
+            }
             rockW *= 1.0 - forestW;
             sandW = 0.0;
             forestN = forestW * (1.0 - canopy);
+            if (bayIn > 0.5) forestN *= smoothstep(0.05, 0.40, Pw.y - uFog3.y);
         }
     }
 
@@ -462,7 +511,7 @@ void main() {
             vec4 litter = textureGrad(uGroundAH, vec3(duv * 1.3 + 0.4, n1 > 0.5 ? 0.0 : 2.0), gdx * 1.3, gdy * 1.3);
             float cover = smoothstep(2.95, 3.75, rim) * 1.25 + smoothstep(0.66, 0.86, n1 * 0.6 + n2 * 0.4) * 0.35 * smoothstep(1.7, 3.2, lat);
             cover *= 1.0 - smoothstep(3.50, 3.62, lat);                              // the lay-by and the plaza are paved and swept
-            cover *= smoothstep(8.0, 26.0, r.y) * (1.0 - smoothstep(4296.0, 4312.0, r.y));   // nor across the junction at the gate and the summit
+            cover *= smoothstep(8.0, 26.0, r.y) * (1.0 - smoothstep(5634.0, 5650.0, r.y)) * (1.0 - smoothstep(4700.0, 4716.0, r.y) * (1.0 - smoothstep(5134.0, 5150.0, r.y)));   // nor across the junction at the gate , the turnaround and the bridge over the bay
             float loose = smoothstep(0.0, 0.16, cover - 1.02 + 0.55 * mix(earth.a, litter.a, 0.5) - grain * 0.25);
             vec3 dirt = mix(earth.rgb * 0.85, litter.rgb, smoothstep(0.45, 0.6, n2 * 0.5 + n1 * 0.5));
             float film = smoothstep(2.6, 3.6, rim) * 0.35 * (1.0 - smoothstep(3.50, 3.62, lat)) * smoothstep(8.0, 26.0, r.y);                           // dust washed into the pores
@@ -488,6 +537,18 @@ void main() {
         float grime = smoothstep(0.22, 0.81, deposits);
         albedo *= mix(vec3(1.0), vec3(0.67, 0.61, 0.54), grime);
         roughness += 0.23 * grime;
+        // Phase 10: decades of mountain weather. Chalked, greyed paint, algae on the shaded side and
+        // along the edges, rust bleeding from chips and running down below them
+        float chalk = valueNoise(p.xz * 0.21 + 4.0);
+        albedo *= mix(vec3(0.50, 0.53, 0.54), vec3(0.74, 0.75, 0.73), chalk);
+        float algae = smoothstep(0.50, 0.78, valueNoise(p.xz * 0.9 + p.y * 2.0) * 0.6 + valueNoise(p.xz * 7.0 + p.y * 9.0) * 0.4);
+        albedo = mix(albedo, albedo * vec3(0.50, 0.60, 0.38), algae * 0.75);
+        float hc = p.x * 0.73 + p.z * 0.69;
+        float chip = smoothstep(0.66, 0.80, valueNoise(vec2(hc * 5.0, p.y * 14.0)) * 0.65 + valueNoise(vec2(hc * 19.0, p.y * 31.0)) * 0.35);
+        float run = smoothstep(0.62, 0.86, valueNoise(vec2(hc * 13.0, p.y * 0.9 + 3.0))) * 0.55;
+        float rust = clamp(chip + run * smoothstep(0.35, 0.7, chalk), 0.0, 1.0);
+        albedo = mix(albedo, mix(vec3(0.115, 0.050, 0.022), vec3(0.070, 0.034, 0.020), chalk), rust * 0.85);
+        roughness = mix(roughness, 0.9, max(rust, algae * 0.6));
     }
     // Phase 8: retaining walls - run-off streaks below the coping, moss and algae patches
     if (uChannels.w == SHADING_STANDARD && uWater.z > 2.5 && uWater.z < 3.5) {
@@ -534,9 +595,17 @@ void main() {
             bool vegetation = foliage || uFade.w > 0.0 || uChannels.w == SHADING_TERRAIN;
             albedo *= 1.0 - (vegetation ? 0.25 : 0.45) * w * porous;
             if (roadWater >= 0.0)   // asphalt: the film fills the texture slowly - matt-wet (a soft sheen), not a mirror
-                roughness = mix(roughness, roughness * 0.62 + 0.12, w);
+            {
+                // Phase 10: rain running over a dense mountain road. The film levels the fine texture: near
+                // the car a dark, smooth surface with a soft sheen of the sky, the aggregate only just there
+                float film = w * smoothstep(0.35, 1.0, uWeather.y);
+                roughness = mix(mix(roughness, roughness * 0.62 + 0.12, w), 0.30 + 0.10 * valueNoise(P.xz * 0.5 + 9.0), film * 0.8);
+                N = normalize(mix(N, Ng, film * 0.72));
+                albedo *= 1.0 - 0.30 * film;
+            }
             else
-                roughness = vegetation ? mix(roughness, roughness * 0.75, w)
+                roughness = uChannels.w == SHADING_TERRAIN && forestN > 0.0 ? roughness   // Phase 10: soaked litter and moss are dark, not glossy
+                          : vegetation ? mix(roughness, roughness * 0.75, w)
                                        : mix(roughness, roughness * 0.25 + 0.05, w * 0.85);
             float flat_ = vegetation ? 0.0 : smoothstep(0.95, 0.995, Ng.y);
             float pn = valueNoise(P.xz * 0.28) * 0.7 + valueNoise(P.xz * 1.3 + 5.0) * 0.3;
@@ -551,9 +620,11 @@ void main() {
                 // low spots: a broad, sparse depression field (settlement) on top of the gutters and ruts
                 float dip = 0.95 * smoothstep(0.60, 0.82, valueNoise(P.xz * 0.21 + 5.0) * 0.75 + valueNoise(P.xz * 0.9) * 0.25);
                 float pool = max(roadWater * 0.9, dip) + (valueNoise(P.xz * 1.7 + 3.0) - 0.5) * 0.3;
-                pud = smoothstep(0.0, 0.10, level * pool - 0.30 - hgt * 0.3) * flat_ * expo;
+                // Phase 10: no shore line. The water thins out over a broad margin where the film takes over
+                pud = smoothstep(-0.22, 0.26, level * pool - 0.33 - hgt * 0.22) * flat_ * expo;
+                pud *= pud * (3.0 - 2.0 * pud) * 0.5 + 0.5;
                 float pores = smoothstep(0.0, 0.2, level * 0.62 - hgt) * w;   // the deepest pores of the aggregate glint
-                roughness = mix(roughness, 0.18, pores * 0.35);
+                roughness = mix(roughness, 0.18, pores * 0.15);
             }
             albedo *= 1.0 - 0.25 * pud;
             roughness = mix(roughness, 0.03, pud);
@@ -562,6 +633,23 @@ void main() {
                 vec2 rg = rainRipples(P.xz, uCamPos.w, length(fwidth(P.xz))) * uWeather.x * expo * (0.35 + 0.65 * pud);
                 N = normalize(N + vec3(-rg.x, 0.0, -rg.y) * 0.18);
             }
+        }
+    }
+    // Phase 10: beads of rain on the car's paint and windows (outside only)
+    vec3 Nc = Ng;                        // normal of the clear coat
+    float ccRough = uClearcoat.y;
+    if (uWeather.y > 0.05 && uCarInfo.x > 0.5 && !capture && viewDist < 14.0 && (uClearcoat.x > 0.5 || uModes.x == 2)) {
+        vec3 l = (uCarFrame * vec4(P, 1.0)).xyz;
+        if (abs(l.x) < 1.15 && l.y > 0.1 && l.y < 1.6 && abs(l.z) < 2.65 && !(uModes.x == 2 && inCarCabin(uCamPos.xyz))) {
+            mat3 toCar = mat3(uCarFrame);
+            float bead, lost;
+            vec3 g = carBeads(l, toCar * Ng, length(fwidth(P)) * 0.7, bead, lost);
+            float wet = smoothstep(0.05, 0.6, uWeather.y);
+            vec3 gw = transpose(toCar) * g * wet;
+            Nc = normalize(Ng + gw * 0.55);
+            if (dot(Nc, V) < 0.02) Nc = normalize(Nc + V * (0.02 - dot(Nc, V)));
+            N = normalize(N + gw * (uModes.x == 2 ? 0.55 : 0.30));
+            ccRough = mix(uClearcoat.y, 0.16, lost * wet * 0.45);
         }
     }
     float NdotV = max(dot(N, V), 1e-4);
@@ -650,17 +738,21 @@ void main() {
         // Phase 9: low plants see little sky from under the canopy and from between each other
         if (foliage && uForestTree.x <= 0.0) specularIBL *= mix(1.0, 0.22, smoothstep(-50.0, -60.0, P.z));
         if (uForestTree.x > 0.0 && foliage) specularIBL *= mix(0.55, 0.35, uForestTree.y);
+        // Phase 10: the pale glaze on the slopes. At grazing angles the litter mirrored the whole bright
+        // sky, though its own relief and the plants on it hide nearly all of it; rain drains it further
+        if (forestN > 0.0) specularIBL *= mix(1.0, mix(0.30, 0.16, uWeather.y), forestN);
+        if (foliage && P.z < -55.0) specularIBL *= 1.0 - 0.45 * uWeather.y;
         ambient = diffuseIBL * multiBounceAO(ao, albedo) + specularIBL * specularOcclusion(NdotV, ao, roughness);
         if (foliage) ambient += albedo * irr * 0.25 * ao;
         if (ex.sheenRoughness > 0.0) ambient += ex.sheenColor * irr * (0.08 + 0.25 * pow(max(1.0 - NdotV, 0.0), 4.0)) * ao;
         if (ex.clearcoat > 0.0) {
             vec3 irrC, preC;
-            sampleIndirect(P, Ng, reflect(-V, Ng), uClearcoat.y, irrC, preC);
+            sampleIndirect(P, Ng, reflect(-V, Nc), ccRough, irrC, preC);
             if (specOn > 0.5) {
-                vec4 ssrC = traceSSR(P, reflect(-V, Ng), uClearcoat.y);
+                vec4 ssrC = traceSSR(P, reflect(-V, Nc), ccRough);
                 preC = mix(preC, ssrC.rgb, ssrC.a);
             }
-            float Fc = F_Schlick(max(dot(Ng, V), 1e-4), vec3(0.04)).r * ex.clearcoat;
+            float Fc = F_Schlick(max(dot(Nc, V), 1e-4), vec3(0.04)).r * ex.clearcoat;
             ambient = ambient * (1.0 - Fc) + preC * Fc * specOn * specularOcclusion(NdotV, ao, uClearcoat.y);
             specularIBL += preC * Fc;
         }
@@ -698,6 +790,7 @@ void main() {
             float k = abs(dy) > 0.05 ? (1.0 - exp(clamp(-dy / H, -20.0, 20.0))) / (dy / H) : 1.0;
             od += uFog2.w * viewDist * atEye * k * smoothstep(2.0, 25.0, viewDist);
         }
+        od += bayMist(P, viewDist);
         if (uCarInfo.z > 0.0 && uFeatures2.w < 0.5) {
             // Phase 9.1: the dense fog drifts in banks: thicker and thinner patches (~10 m) carried
             // slowly along, sampled at three points of the ray, denser in the lowest metres

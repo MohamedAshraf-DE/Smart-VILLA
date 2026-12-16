@@ -6,7 +6,7 @@
 layout(binding = 26) uniform sampler2DArray uGroundAH;   // rgb albedo, a height
 layout(binding = 27) uniform sampler2DArray uGroundN;    // xy normal
 layout(binding = 31) uniform sampler2D uGroundSite;      // r canopy, g maple leaves, b grass, a shoulder
-const vec4 GROUND_RECT = vec4(-280.0, -1400.0, 1020.0, 1360.0);   // x0, z0, width, depth (m) of uGroundSite
+const vec4 GROUND_RECT = vec4(-1240.0, -1700.0, 1980.0, 1660.0);   // x0, z0, width, depth (m) of uGroundSite
 const float GROUND_SIZE[6] = float[6](2.3, 2.6, 1.9, 2.8, 3.6, 1.7);   // metres per tile
 
 struct Ground { vec3 albedo; vec3 normal; float rough; float occlusion; };

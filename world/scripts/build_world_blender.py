@@ -18,13 +18,13 @@ Reads world/export/centerline.json (design_world.py). Builds, in the collection 
   SV8_Wall_*         retaining walls (concrete, coping) where the cut exceeds 3.5 m
   SV8_Guardrail_*    W-beam guardrails (MRoadGen's GuardrailProfile swept on the design offsets,
                      posts every 2 m, rounded end pieces; never over a U-ditch)
-  SV8_Pole*          the distribution line: poles on level verge sites with concrete footings,
-                     crossing the road where one verge is walled, cables with ground clearance
+  SV10_*             Phase 10: the long bridge over the bay (parapet, barrier, lamps) and the water
+                     (the distribution line of Phase 8 was taken down)
 
 Exports (world/export/):
   road.glb           render meshes, chunked every ~100 m for culling; materials named SV8_*
   road_collision.bin triangle soup of the surfaces a wheel or the body can touch (exact render surface)
-  road_barriers.bin  the same for guardrails, walls and poles (a separate, low-friction Jolt body)
+  road_barriers.bin  the same for guardrails and walls (a separate, low-friction Jolt body)
   road_report.json   counts and checks
 Coordinates: Blender (X, Y, Z) = OpenGL (x, -z, y); glTF export converts back to Y-up.
 """
@@ -100,12 +100,10 @@ MAT = dict(
     rail=material("SV8_Guardrail", (0.7, 0.71, 0.72), 0.35, 1.0),
     post=material("SV8_GuardrailPost", (0.66, 0.67, 0.68), 0.4, 1.0),
     reflector=material("SV8_Reflector", (0.9, 0.5, 0.05), 0.3),
-    pole=material("SV8_PoleConcrete", (0.47, 0.46, 0.43), 0.85),
-    steel=material("SV8_PoleSteel", (0.42, 0.43, 0.44), 0.55, 1.0),
-    insulator=material("SV8_Insulator", (0.75, 0.74, 0.70), 0.25),
-    wire=material("SV8_Wire", (0.025, 0.025, 0.025), 0.45),
-    sleeve_y=material("SV8_SleeveYellow", (0.85, 0.62, 0.03), 0.5),
-    sleeve_k=material("SV8_SleeveBlack", (0.03, 0.03, 0.03), 0.5),
+    lamp=material("SV10_LampPost", (0.30, 0.32, 0.33), 0.5, 1.0),
+    lens=material("SV10_LampLens", (0.9, 0.9, 0.85), 0.2),
+    joint=material("SV10_Joint", (0.05, 0.05, 0.055), 0.5, 1.0),
+    bay=material("SV10_Bay", (0.05, 0.10, 0.12), 0.05),
 )
 
 
@@ -595,7 +593,7 @@ def build_bridge():
     abutment at each end (the road's asphalt runs on over the deck)."""
     objs = []
     L = HALF + 0.65
-    for r in runs(lambda i: S[i].get("bridge", False)):
+    for r in runs(lambda i: S[i].get("bridge", False) and not S[i].get("sea", False)):
         idx = list(range(max(0, r[0] - 2), min(N, r[-1] + 3)))
         deck = [(L, -0.95), (L, 0.18), (HALF + 0.02, 0.18), (HALF + 0.02, -0.03), (-(HALF + 0.02), -0.03),
                 (-(HALF + 0.02), 0.18), (-L, 0.18), (-L, -0.95)]
@@ -658,6 +656,117 @@ def build_bridge():
         objs.append(solid("SV8_BridgeAbutments_" + tag, MAT["concrete"], abutments))
         print("bridge: s %d-%d (%d m), %d piers" % (r[0], r[-1], len(r), len(piers)))
     return objs
+
+
+def build_sea_bridge():
+    """Phase 10: the bridge over the bay. A low concrete box-girder viaduct, dead straight: a solid parapet
+    with a steel cap on the left, a kerb with a three-rail barrier on the right, lamps every 36 m, twin
+    round columns standing in the water every 30 m. The road's asphalt runs on over the deck."""
+    objs, lamps = [], []
+    L = HALF + 0.62
+    for r in runs(lambda i: S[i].get("sea", False)):
+        idx = list(range(r[0] - 2, r[-1] + 3))
+        ends = [i for i in idx if i in (idx[0], idx[-1]) or (i - idx[0]) % 10 == 0]          # straight: a ring every 10 m
+        sweep_ = lambda prof, ii=ends: (lambda bm: [[[bm.verts.new(offset_point(S[i], lat, dy)) for lat, dy in prof] for i in ii]])
+        deck = [(L, -0.42), (L, 0.16), (HALF + 0.02, 0.16), (HALF + 0.02, -0.03), (-(HALF + 0.02), -0.03), (-(HALF + 0.02), 0.16), (-L, 0.16), (-L, -0.42)]
+        girder = [(2.75, -0.40), (-2.75, -0.40), (-2.05, -2.05), (2.05, -2.05)]
+        objs.append(solid("SV10_SeaDeck", MAT["concrete"], sweep_(deck)))
+        objs.append(solid("SV10_SeaGirder", MAT["wall"], sweep_(girder)))
+        par = [(HALF + 0.20, 0.10), (HALF + 0.26, 0.92), (HALF + 0.50, 0.92), (HALF + 0.56, 0.10)]
+        objs.append(solid("SV10_SeaParapet", MAT["wall"], sweep_(par)))
+        cap = [(HALF + 0.22, 0.90), (HALF + 0.22, 1.04), (HALF + 0.54, 1.04), (HALF + 0.54, 0.90)]
+        objs.append(solid("SV10_SeaParapetCap", MAT["lamp"], sweep_(cap)))
+        kerb = [(-(HALF + 0.20), 0.10), (-(HALF + 0.20), 0.42), (-(HALF + 0.58), 0.42), (-(HALF + 0.58), 0.10)]
+        objs.append(solid("SV10_SeaKerb", MAT["wall"], sweep_(kerb)))
+        for k, (h, d) in enumerate(((0.62, 0.11), (0.86, 0.11), (1.12, 0.13))):
+            c = -(HALF + 0.30 + 0.03 * k)
+            objs.append(solid("SV10_SeaRail%d" % k, MAT["rail"], sweep_([(c + 0.035, h - d / 2), (c + 0.035, h + d / 2), (c - 0.035, h + d / 2), (c - 0.035, h - d / 2)])))
+        def posts(bm):
+            out = []
+            for i in idx[1:-1:2]:
+                out.append([[bm.verts.new(offset_point(S[i], lat + dl, dy, da)) for da, dl in ((-0.05, -0.06), (0.05, -0.06), (0.05, 0.06), (-0.05, 0.06))]
+                            for lat, dy in ((-(HALF + 0.44), 0.38), (-(HALF + 0.47), 1.12))])
+            return out
+        objs.append(solid("SV10_SeaRailPosts", MAT["post"], posts))
+        # expansion joints across the asphalt
+        bmj = bmesh.new()
+        for i in range(r[0] + 6, r[-1] - 4, 30):
+            f = bmj.faces.new([bmj.verts.new(offset_point(S[i], lat, 0.006, da)) for lat, da in ((HALF, 0.0), (HALF, 0.22), (-HALF, 0.22), (-HALF, 0.0))])
+            f.normal_update()
+            if f.normal.z < 0:
+                f.normal_flip()
+        box_uv(bmj)
+        objs.append(mesh_object("SV10_SeaJoints", bmj, [MAT["joint"]]))
+        # lamps: slender tapered posts behind the right barrier, the arm leaning over the road
+        bl, bg = bmesh.new(), bmesh.new()
+        def tube(bm, pts, rad, seg=8):
+            rings = []
+            for k, p in enumerate(pts):
+                t = (pts[min(k + 1, len(pts) - 1)] - pts[max(k - 1, 0)]).normalized()
+                u = t.cross(Vector((0.31, 0.95, 0.07))).normalized(); w = t.cross(u)
+                rings.append([bm.verts.new(p + (u * math.cos(2 * math.pi * j / seg) + w * math.sin(2 * math.pi * j / seg)) * rad[k]) for j in range(seg)])
+            for a, b in zip(rings, rings[1:]):
+                for j in range(seg):
+                    bm.faces.new((a[j], a[(j + 1) % seg], b[(j + 1) % seg], b[j]))
+            bm.faces.new(rings[0]); bm.faces.new(rings[-1][::-1])
+        for i in range(r[0] + 14, r[-1] - 8, 36):
+            q = lambda lat, y: offset_point(S[i], -lat, y)
+            tube(bl, [q(HALF + 0.82, -0.3), q(HALF + 0.82, 6.2), q(HALF + 0.72, 6.9), q(HALF + 0.35, 7.35), q(HALF - 0.4, 7.55), q(HALF - 1.5, 7.62)],
+                 [0.095, 0.062, 0.056, 0.05, 0.045, 0.04])
+            for dz, half, bmx in ((0.0, 0.11, bl), (-0.075, 0.085, bg)):
+                vs = [bmx.verts.new(offset_point(S[i], -lat, 7.62 + dz + h, da)) for h in (-0.045, 0.045 if dz == 0.0 else 0.0) for lat, da in ((HALF - 2.25, -half), (HALF - 1.45, -half), (HALF - 1.45, half), (HALF - 2.25, half))]
+                for f in ((0, 1, 2, 3), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)):
+                    bmx.faces.new([vs[k] for k in f])
+            p = offset_point(S[i], -(HALF - 1.85), 7.5)
+            lamps.append([round(p.x, 2), round(p.z, 2), round(-p.y, 2)])
+        for bm_, mt, nm in ((bl, "lamp", "SV10_Lamps"), (bg, "lens", "SV10_LampLenses")):
+            bmesh.ops.recalc_face_normals(bm_, faces=bm_.faces[:]); box_uv(bm_)
+            objs.append(mesh_object(nm, bm_, [MAT[mt]]))
+        # columns, caps and abutments
+        n_sp = max(1, round(len(r) / 30.0))
+        def piers(bm):
+            out = []
+            for k in range(1, n_sp):
+                i = r[0] + round(len(r) * k / n_sp)
+                ys = S[i]["p"][1] - 2.05
+                p = offset_point(S[i], 0.0)
+                g = ground_gl(p.x, -p.y)
+                if g is not None and g > ys - 1.6:
+                    continue
+                ring = lambda a0, a1, b0, b1, y: [bm.verts.new(frame_pt(S[i], a, b, y)) for a, b in ((a0, b0), (a1, b0), (a1, b1), (a0, b1))]
+                out.append([ring(-0.55, 0.55, -2.2, 2.2, ys - 1.05), ring(-0.8, 0.8, -3.1, 3.1, ys - 0.55), ring(-0.8, 0.8, -3.1, 3.1, ys)])
+                for b in (-1.75, 1.75):
+                    out.append([[bm.verts.new(frame_pt(S[i], 0.52 * math.cos(t), b + 0.52 * math.sin(t), y)) for t in [2 * math.pi * j / 14 for j in range(14)]]
+                                for y in ((g if g is not None else ys - 10.0) - 1.5, ys - 1.0)])
+            for i, a0, a1 in ((r[0], -2.2, 0.8), (r[-1], -0.8, 2.2)):
+                out.append([[bm.verts.new(frame_pt(S[i], a, b, y)) for a, b in ((a0, -(L + 0.5)), (a1, -(L + 0.5)), (a1, L + 0.5), (a0, L + 0.5))]
+                            for y in (S[i]["p"][1] - 9.0, S[i]["p"][1] - 0.44)])
+            return out
+        objs.append(solid("SV10_SeaPiers", MAT["wall"], piers))
+        print("bay bridge: s %d-%d (%d m), %d lamps" % (r[0], r[-1], len(r), len(lamps)))
+    report["lamps"] = lamps
+    return objs
+
+
+def build_bay():
+    """The water surface: 8 m squares wherever the basin (design_world.py) holds water; its edge lies
+    inside the beach."""
+    bay = C.get("bay")
+    if not bay:
+        return []
+    bm, verts = bmesh.new(), {}
+    def v(x, z):
+        k = (round(x, 1), round(z, 1))
+        if k not in verts:
+            verts[k] = bm.verts.new((x, -z, bay["y"]))
+        return verts[k]
+    for x, z in bay["cells"]:
+        f = bm.faces.new((v(x - 4, z + 4), v(x + 4, z + 4), v(x + 4, z - 4), v(x - 4, z - 4)))
+        f.normal_update()
+        if f.normal.z < 0:
+            f.normal_flip()
+    box_uv(bm)
+    return [mesh_object("SV10_BayWater", bm, [MAT["bay"]])]
 
 
 def build_shed():
@@ -911,205 +1020,6 @@ def station_of(co, kd):
     return S[i]["s"]
 
 
-def build_utility_poles():
-    """Japanese roadside distribution line: tapered concrete poles (12 m, every ~32 m) on the
-    left (uphill) verge, steel crossarm with three insulators carrying the power conductors,
-    two black telecom cables lower down, a pole transformer every fifth pole and the
-    yellow/black guard sleeve where a pole stands close to the edge. Conductors hang in
-    catenaries between poles."""
-    import numpy as np
-    from mathutils import Matrix
-    hdr = json.load(open(os.path.join(EXP, "terrain_near.f32.json")))
-    H = np.fromfile(os.path.join(EXP, "terrain_near.f32"), np.float32).reshape(hdr["nz"], hdr["nx"])
-    def ground(x, z):
-        fx, fz = (x - hdr["x0"]) / hdr["step"], (z - hdr["z0"]) / hdr["step"]
-        i, j = int(fx), int(fz)
-        if not (0 <= i < hdr["nx"] - 1 and 0 <= j < hdr["nz"] - 1):
-            return None
-        tx, tz = fx - i, fz - j
-        a = H[j, i] * (1 - tx) + H[j, i + 1] * tx
-        b = H[j + 1, i] * (1 - tx) + H[j + 1, i + 1] * tx
-        return float(a * (1 - tz) + b * tz)
-    # Phase 8.3: where a pole may stand. Before, every pole went 1.1 m past the shoulder,
-    # wherever that was: one rose out of the top of the retaining wall (its base hanging in the
-    # air), and on the cut slopes they were seated at a single sample, so the downhill side of
-    # the base floated and the uphill side was buried. Now a pole stands on the verge just
-    # behind whatever edges the road there (the U-ditch's outer lip, the guardrail, or the
-    # shoulder), never on or behind a retaining wall, on ground that is reasonably level
-    # across its footing; the base is set at the lowest point of the footing, buried 0.5 m,
-    # and a concrete footing collar covers it up to the highest point on sloping ground.
-    # The line keeps to the left (uphill) verge; where that verge has no such site (the walled
-    # cutting) it crosses to the other side of the road and back, as real distribution lines do.
-    def lateral(i, side):
-        s = S[i]
-        if s["guard"][side]:
-            return HALF + 0.55 + 0.06 + 0.75          # behind the guardrail posts
-        if s["ditch"][side]:
-            return HALF + SHOULDER + 0.07 + 0.42      # behind the ditch's outer lip
-        return HALF + SHOULDER + 0.45
-    def footing(x, z, r=0.34):
-        hs = [ground(x + r * math.cos(a), z + r * math.sin(a)) for a in [k * math.pi / 4 for k in range(8)]] + [ground(x, z)]
-        return None if any(h is None for h in hs) else (min(hs), max(hs))
-    def site(i, side, tol=0.45):
-        if i < 20 or i > N - 15:
-            return None
-        if any(S[j]["wall"][side] > 0.05 for j in range(max(0, i - 6), min(N, i + 7))):
-            return None
-        if any(S[j].get("bridge") or S[j].get("shed") for j in range(max(0, i - 12), min(N, i + 13))):
-            return None                               # Phase 8.4: not on the bridge, not in the rock shed
-        lb = C.get("layby")
-        if lb and abs(S[i]["s"] - lb["s"]) < lb["half_length"] + 6.0:
-            return None                               # nor in the lay-by
-        smp = S[i]
-        sg = 1.0 if side == 0 else -1.0
-        lx, lz = left_gl(smp)
-        lat = lateral(i, side)
-        x, z = smp["p"][0] + sg * lx * lat, smp["p"][2] + sg * lz * lat
-        fp = footing(x, z)
-        if fp is None:
-            return None
-        lo, hi = fp
-        rel = lo - smp["p"][1]
-        if not (-3.0 < rel < 1.2) or hi - lo > tol:
-            return None
-        return (x, z, lo, hi, hi - lo)
-    poles = []          # (base Vector (Blender), across Vector (unit, Blender xy, away from the road), height, station, footing top)
-    i = 30
-    skipped = 0
-    side = 0
-    while i < N - 15:
-        best = None
-        # stay on this side if at all possible; on steeper ground accept a taller footing
-        # rather than stretching the span (long spans sagged to under 3 m above the slope)
-        for tol in (0.45, 0.9):
-            for sd in (side, 1 - side):
-                for d in (0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 7, -7, 8, -8):   # nearest acceptable site, flattest first
-                    st = site(i + d, sd, tol)
-                    if st and (best is None or st[4] < best[2][4] - 0.08):
-                        best = (i + d, sd, st)
-                    if best and abs(d) >= 3:
-                        break
-                if best:
-                    break
-            if best:
-                break
-        if best is None:
-            skipped += 1
-            i += 4
-            continue
-        j, side, (x, z, lo, hi, _) = best
-        lx, lz = left_gl(S[j])
-        sg = 1.0 if side == 0 else -1.0
-        poles.append((Vector((x, -z, lo - 0.5)), Vector((sg * lx, -sg * lz, 0.0)).normalized(), 12.0 + 0.5, j, hi))
-        i = j + 32
-    # where a span crosses rising ground (a chord over the inside of a bend), the lowest cable
-    # comes too close to the slope: add a pole near the middle of that span
-    def clearance(pa, pb):
-        ga, gb = pa[0].z + 0.5, pb[0].z + 0.5
-        worst = 99.0
-        for k in range(41):
-            u = k / 40.0
-            x, y = pa[0].x + (pb[0].x - pa[0].x) * u, pa[0].y + (pb[0].y - pa[0].y) * u
-            gz = ground(x, -y)
-            if gz is not None:
-                worst = min(worst, ga + 6.2 + (gb - ga) * u - 4.0 * 0.55 * u * (1.0 - u) - gz)
-        return worst
-    added = 0
-    k = 0
-    while k < len(poles) - 1:
-        pa, pb = poles[k], poles[k + 1]
-        if clearance(pa, pb) < 4.5 and pb[3] - pa[3] > 16:
-            mid = (pa[3] + pb[3]) // 2
-            best = None
-            lxa, lza = left_gl(S[pa[3]])
-            side_a = 0 if pa[1].x * lxa - pa[1].y * lza > 0.0 else 1     # keep to the side the span starts on
-            for sd, tol in ((side_a, 0.45), (side_a, 0.9), (side_a, 1.2), (1 - side_a, 0.45), (1 - side_a, 0.9)):
-                for d in (0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 7, -7):
-                    st = site(mid + d, sd, tol)
-                    if st:
-                        best = (mid + d, sd, st)
-                        break
-                if best:
-                    break
-            if best:
-                j, sd, (x, z, lo, hi, _) = best
-                lx, lz = left_gl(S[j])
-                sg = 1.0 if sd == 0 else -1.0
-                poles.insert(k + 1, (Vector((x, -z, lo - 0.5)), Vector((sg * lx, -sg * lz, 0.0)).normalized(), 12.5, j, hi))
-                added += 1
-                continue
-        k += 1
-    print("utility poles added for cable clearance:", added)
-    print("utility pole sites: %d placed, %d candidate stations rejected (wall, slope or range)" % (len(poles), skipped))
-    report["utility_poles"] = [[round(p[0].x, 2), round(-p[0].y, 2), p[3]] for p in poles]
-    bm_pole = bmesh.new(); bm_steel = bmesh.new(); bm_ins = bmesh.new(); bm_y = bmesh.new(); bm_k = bmesh.new()
-    def cyl(bm, a, b, r0, r1, seg=10):
-        d = b - a
-        L = d.length
-        q = d.normalized().to_track_quat("Z", "Y")
-        M = Matrix.Translation((a + b) * 0.5) @ q.to_matrix().to_4x4()
-        bmesh.ops.create_cone(bm, cap_ends=True, segments=seg, radius1=r0, radius2=r1, depth=L, matrix=M)
-    def box(bm, c, ax, ay, az, sx, sy, sz):
-        M = Matrix(((ax.x * sx, ay.x * sy, az.x * sz, c.x), (ax.y * sx, ay.y * sy, az.y * sz, c.y),
-                    (ax.z * sx, ay.z * sy, az.z * sz, c.z), (0, 0, 0, 1)))
-        bmesh.ops.create_cube(bm, size=1.0, matrix=M)
-    up = Vector((0, 0, 1))
-    attach = []         # per pole: conductor attachment points (power x3, telecom x2)
-    bm_foot = bmesh.new()
-    for k, (base, across, h, si, foot_top) in enumerate(poles):
-        top = base + up * h
-        g0 = base.z + 0.5                      # the lowest ground point under the footing
-        cyl(bm_pole, base, top, 0.19, 0.12, 12)
-        # concrete footing collar: from below the lowest to just above the highest ground point
-        cyl(bm_foot, Vector((base.x, base.y, g0 - 0.25)), Vector((base.x, base.y, foot_top + 0.08)), 0.31, 0.29, 14)
-        t = Vector((S[si]["t"][0], -S[si]["t"][1], 0.0)).normalized()
-        arm = top - up * 0.55
-        box(bm_steel, arm, across, t, up, 1.9, 0.09, 0.09)
-        pts = []
-        for o in (-0.85, 0.0, 0.85):
-            p = arm + across * o
-            cyl(bm_ins, p + up * 0.04, p + up * 0.2, 0.05, 0.035, 8)
-            pts.append(p + up * 0.22)
-        for hh in (7.0, 6.2):                  # telecom cables, above the ground at the pole
-            c = Vector((base.x, base.y, g0)) + up * hh - across * 0.2
-            box(bm_steel, c, across, t, up, 0.36, 0.05, 0.05)
-            pts.append(c - across * 0.16)
-        attach.append(pts)
-        if k % 5 == 2:     # pole transformer
-            c = base + up * (h - 2.4) - across * 0.42
-            cyl(bm_steel, c - up * 0.55, c + up * 0.55, 0.26, 0.26, 14)
-        if g0 > S[si]["p"][1] - 1.5:   # the striped sleeve, seen in the headlights (above the footing)
-            for b in range(4):
-                z0 = foot_top + 0.12 + 0.45 * b
-                cyl(bm_y if b % 2 == 0 else bm_k, Vector((base.x, base.y, z0)), Vector((base.x, base.y, z0 + 0.45)), 0.205, 0.2, 12)
-    bm_w = bmesh.new()
-    def wire(a, b, sag, r):
-        n = 14
-        prev = None
-        for j in range(n + 1):
-            u = j / n
-            p = a.lerp(b, u) - up * (4.0 * sag * u * (1.0 - u))
-            if prev is not None:
-                cyl(bm_w, prev, p, r, r, 4)
-            prev = p
-    spans = 0
-    for k in range(len(poles) - 1):
-        if (poles[k + 1][0] - poles[k][0]).length > 50.0:
-            continue
-        for w in range(5):
-            power = w < 3
-            wire(attach[k][w], attach[k + 1][w], 0.32 if power else 0.55, 0.011 if power else 0.028)
-        spans += 1
-    objs = []
-    for bm, m, nm in ((bm_pole, "pole", "SV8_Poles"), (bm_steel, "steel", "SV8_PoleSteel"), (bm_ins, "insulator", "SV8_PoleInsulators"),
-                      (bm_y, "sleeve_y", "SV8_PoleSleeveY"), (bm_k, "sleeve_k", "SV8_PoleSleeveK"), (bm_w, "wire", "SV8_Wires"),
-                      (bm_foot, "concrete", "SV8_PoleFootings")):
-        bm.normal_update()
-        objs.append(mesh_object(nm, bm, [MAT[m]]))
-    print("utility poles", len(poles), "spans", spans)
-    return objs
-
-
 def export(objs_all, report):
     kd = kdtree.KDTree(N)
     for i, smp in enumerate(S):
@@ -1124,7 +1034,7 @@ def export(objs_all, report):
     buckets = {}
     tris_coll = []
     tris_barrier = []   # Phase 8.3: steel and concrete the car slides along (own body, low friction)
-    BARRIERS = ("SV8_Guardrail", "SV8_GuardrailPost", "SV8_RetainingWall", "SV8_PoleConcrete", "SV8_SleeveYellow", "SV8_SleeveBlack")
+    BARRIERS = ("SV8_Guardrail", "SV8_GuardrailPost", "SV8_RetainingWall", "SV10_LampPost")
     for ob in objs_all:
         me = ob.data
         mats = [m.name if m else "none" for m in me.materials]
@@ -1172,7 +1082,7 @@ def export(objs_all, report):
         o2 = bpy.data.objects.new(name, me2)
         exp_col.objects.link(o2)
         # collision: everything solid except the painted lines (they lie on the asphalt)
-        if not mname.startswith("SV8_Line") and mname not in ("SV8_Wire", "SV8_Insulator", "SV8_PoleSteel"):
+        if not mname.startswith("SV8_Line") and mname not in ("SV10_Bay", "SV10_LampLens", "SV10_Joint"):
             mw = o2.matrix_world
             dst = tris_barrier if mname in BARRIERS else tris_coll
             for p in me2.polygons:
@@ -1225,7 +1135,8 @@ ext += build_summit()
 ext += build_layby()
 ext += build_bridge()
 ext += build_shed()
-ext += build_utility_poles()
+ext += build_sea_bridge()
+ext += build_bay()
 export([baked] + ext, report)
 json.dump(report, open(os.path.join(EXP, "road_report.json"), "w"), indent=1)
 print("REPORT", report)

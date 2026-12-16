@@ -1,0 +1,53 @@
+// Phase 10, motion blur 2/2: gathers along the dominant motion around the pixel. A sample counts when
+// its own streak reaches this pixel, or when it lies behind and this pixel itself is moving, so the car
+// (which keeps pace with the chase camera) stays sharp while the roadside streams past it.
+#include "common/frame.glsl"
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(rgba16f, binding = 0) writeonly uniform image2D uOut;
+layout(binding = 0) uniform sampler2D uColor;
+layout(binding = 1) uniform sampler2D uTiles;
+layout(binding = 2) uniform sampler2D uMotion;
+uniform float uScale;
+uniform float uMaxPx;
+#include "common/motionvec.glsl"
+float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+float viewZ(ivec2 p) { float z = abs(texelFetch(uMotion, p, 0).w); return z == 0.0 ? 5000.0 : z; }
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy), size = ivec2(uScreen.xy);
+    if (any(greaterThanEqual(p, size))) return;
+    vec4 c0 = texelFetch(uColor, p, 0);
+    // the tile lookup is jittered, so tile borders never show
+    float n = ign(vec2(p));
+    ivec2 tile = ivec2((vec2(p) + (vec2(n, ign(vec2(p.yx) + 31.0)) - 0.5) * 12.0) / 20.0), last = textureSize(uTiles, 0) - 1;
+    vec2 vn = vec2(0.0);
+    for (int y = -1; y <= 1; ++y)
+        for (int x = -1; x <= 1; ++x) {
+            vec2 v = texelFetch(uTiles, clamp(tile + ivec2(x, y), ivec2(0), last), 0).xy;
+            if (dot(v, v) > dot(vn, vn)) vn = v;
+        }
+    float ln = length(vn);
+    if (ln < 0.6) { imageStore(uOut, p, c0); return; }
+    vec2 vp = blurVector(p);
+    float lp = length(vp), zp = viewZ(p);
+    // half of the taps follow the pixel's own motion: ground and trees at different depths slide differently
+    vec2 own = lp > 0.5 ? vp : vn;
+    const int N = 14;
+    vec3 acc = c0.rgb;
+    float sum = 1.0;
+    for (int i = 0; i < N; ++i) {
+        float t = mix(-1.0, 1.0, (float(i) + n) / float(N));
+        vec2 o = ((i & 1) == 0 ? vn : own) * t;
+        ivec2 q = ivec2(vec2(p) + 0.5 + o);
+        if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size))) continue;
+        float d = length(o), zq = viewZ(q), lq = length(blurVector(q));
+        float front = clamp(1.0 - (zq - zp) / (0.04 * min(zq, zp) + 0.02), 0.0, 1.0);   // the sample is nearer (or level)
+        float back = clamp(1.0 - (zp - zq) / (0.04 * min(zq, zp) + 0.02), 0.0, 1.0);    // the sample is farther (or level)
+        float reachQ = clamp(lq - d + 1.0, 0.0, 1.0), reachP = clamp(lp - d + 1.0, 0.0, 1.0);
+        float w = front * reachQ + back * reachP;
+        // bright drops and lamps must not turn into white bars
+        vec3 c = min(texelFetch(uColor, q, 0).rgb, c0.rgb * 12.0 + 4.0);
+        acc += c * w;
+        sum += w;
+    }
+    imageStore(uOut, p, vec4(acc / sum, c0.a));
+}

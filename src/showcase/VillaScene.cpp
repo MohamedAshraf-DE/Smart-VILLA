@@ -18,8 +18,14 @@ const char* dayPhaseName(DayPhase p) {
         case DayPhase::Sunset: return "Sunset";
         case DayPhase::BlueHour: return "Blue hour";
         case DayPhase::Night: return "Night";
+        case DayPhase::RainyDusk: return "Rainy dusk";
         default: return "";
     }
+}
+
+DayPhase dayPhaseFromName(const std::string& n) {
+    return n == "sunset" ? DayPhase::Sunset : n == "bluehour" ? DayPhase::BlueHour : n == "night" ? DayPhase::Night
+         : n == "rainydusk" ? DayPhase::RainyDusk : DayPhase::Day;
 }
 
 namespace villa {
@@ -482,6 +488,13 @@ VillaScene::PhaseSettings VillaScene::settingsFor(DayPhase p) const {
             s.expMin = -6.2f; s.expMax = -1.0f; s.expBias = -0.5f;
             s.grade = {glm::vec3(1.0f, 1.0f, 1.02f), 1.1f, 0.98f};
             s.interior = s.exterior = s.pool = s.roof = s.street = true;
+            break;
+        case DayPhase::RainyDusk:   // Phase 10: between sunset and blue hour under closed cloud: even, cool light, no sun
+            s.sky = 4; s.skyIntensity = 0.11f; s.sunScale = 0.0f; s.fog = 0.0013f;
+            s.skyTint = glm::vec3(0.80f, 0.97f, 1.20f);
+            s.expMin = -5.6f; s.expMax = 0.5f; s.expBias = -0.20f;
+            s.grade = {glm::vec3(0.99f, 1.0f, 1.02f), 1.07f, 1.12f};
+            s.interior = s.exterior = s.pool = s.street = true;
             break;
         default: break;
     }

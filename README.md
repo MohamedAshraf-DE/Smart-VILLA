@@ -54,8 +54,10 @@ UI, interaction system, audio mixer, and the procedural villa, site, coast and r
 
 ## 1. Main features
 
-* **A mountain road.** From the estate gate, a 4.3 km road climbs through a scanned conifer forest
-  that moves in the wind and in the wake of the car, with nitro, drifting and crash physics.
+* **A mountain road.** From the estate gate, a 5.65 km road climbs through a scanned conifer forest
+  that moves in the wind and in the wake of the car, crosses a misty bay on a long bridge and ends in
+  maple woods with old timber houses, with nitro, drifting and crash physics.
+* **Rainy dusk (Phase 10).** A fifth mood with a wet, mirror-like road, motion blur and drops on the lens.
 * **The arrival at Silent Hill (Phase 9.1).** The first time you drive up to the town sign, the fog
   closes in and a live cinematic takes over, then hands the wheel back in the rain. **Y** replays it.
 * **The villa, generated in code.** Two storeys plus a roof terrace, built from code: walls with
@@ -355,13 +357,15 @@ so they work on any keyboard layout.
 | **R** | remote: opens / closes the main gate or the garage, whichever is nearer |
 | **W / S, A / D, Space** (driving) | throttle / brake then reverse, steer, hand brake (tap it in a bend at speed to start a drift; hold the slide with throttle and counter-steer) |
 | **Shift** (driving, with throttle) | nitro: about 4 s of boost from a full tank, refilled in ~12 s (HUD bar, bottom right) |
+| **Z** (driving) | after a crash or a run off the road: puts the car back on the road where it left it, upright and facing the way it was going |
 | **C, L** (driving) | chase ⇄ driver's-seat camera, headlights |
+| **B** (driving) | motion blur on / off |
 | **1 2 3 4, M** (driving) | play music track 1-4, pause / resume the music |
 | **Y** | replay the arrival at the mountain town sign (it plays by itself once per session, the first time you drive uphill towards the sign); **Enter** or **Esc** skips it |
 | **Tab, N** | orbit camera; free fly without collision (Space up, C down) |
 | **V / B** | next of 12 viewpoints / cinematic walkthrough |
 | **1-6** (on foot) | entrance pivot / dining sliders / curtains / garage / balcony slider / bedroom door |
-| **K** | time of day: afternoon → sunset → blue hour → night |
+| **K** | time of day: afternoon → sunset → blue hour → night → rainy dusk (starts the rain) |
 | **Q** | rain on / off |
 | **J** | wind on / off (trees, plants and the lawn ease to rest or back into the wind; also while driving) |
 | **L O P F T** | interior lights / exterior lights / pool / fireplace / TV |
@@ -377,7 +381,7 @@ so they work on any keyboard layout.
 ```
 SmartVilla.exe --windowed                      interactive session in a window instead of fullscreen
 SmartVilla.exe --capture [--only TEXT]         every viewpoint in every day phase -> screenshots/
-SmartVilla.exe --look "ex,ey,ez;tx,ty,tz;fov;day|sunset|bluehour|night;name[;rain,...]"
+SmartVilla.exe --look "ex,ey,ez;tx,ty,tz;fov;day|sunset|bluehour|night|rainydusk;name[;rain,...]"
                                                one shot from an exact camera
 SmartVilla.exe --keytest                       scripted controls check through the GLUT callbacks, with logged state
 SmartVilla.exe --benchmark 60 [--drive]        walkthrough or driving benchmark; JSON + CSV in benchmark/
@@ -411,6 +415,7 @@ commit history and under the tags `phase2` to `phase5` and `v1.0.0` (Phase 7).
 | **8. Mountain road** | A 4.3 km mountain road from the estate gate, motion-aware temporal HDR resolve, nitro, drift and crash physics. ([notes](docs/MOUNTAIN_ROAD.md)) |
 | **9. Photorealistic environment** | Scanned firs, pines, ferns and grasses placed by an offline Unreal PCG graph, hierarchical wind, layered ground and asphalt, weathered terrain, a misty roadside landmark. ([notes](docs/PHASE9.md)) |
 | **9.1 Silent Hill arrival** | A live 48 s sequence at the town sign: closing fog, autopilot, spline cameras, first rain, narration from a local recording, then back to the wheel. |
+| **10. Rainy dusk and the bay** | A fifth mood with motion blur, wet lens and mirror-like road; the utility poles removed, thick verges, road signs; the road extended over a bay into maple woods with old timber houses. ([notes](docs/PHASE10.md)) |
 
 **Acknowledgements and references.**
 
@@ -461,5 +466,5 @@ commit history and under the tags `phase2` to `phase5` and `v1.0.0` (Phase 7).
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | modules, frame pipeline, design decisions |
 | [`docs/GRAPHICS_MATH.md`](docs/GRAPHICS_MATH.md) | transforms, PBR, shadows, IBL, exposure, clustering, water, LOD, sea, lawn, interpolation, engine audio |
 | [`docs/ASSETS.md`](docs/ASSETS.md) | every external and authored asset: author, licence, modifications |
-| [`docs/MOUNTAIN_ROAD.md`](docs/MOUNTAIN_ROAD.md), [`docs/PHASE9.md`](docs/PHASE9.md) | the mountain road; the photorealistic environment and its asset pipeline |
+| [`docs/MOUNTAIN_ROAD.md`](docs/MOUNTAIN_ROAD.md), [`docs/PHASE9.md`](docs/PHASE9.md), [`docs/PHASE10.md`](docs/PHASE10.md) | the mountain road; the photorealistic environment and its asset pipeline; rainy dusk and the bay |
 | [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) | licences and attributions of all third-party material |

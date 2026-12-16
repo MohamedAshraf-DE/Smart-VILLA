@@ -267,7 +267,7 @@ vec4 traceSSR(vec3 P, vec3 R, float roughness) {
     if (uFeatures3.x < 0.5 || uFeatures2.w > 0.5 || roughness > 0.5) return vec4(0.0);
     vec3 Pv = (uView * vec4(P, 1.0)).xyz;
     vec3 Rv = normalize(mat3(uView) * R);
-    float jitter = interleavedGradientNoise(gl_FragCoord.xy + 3.1);
+    float jitter = fract(interleavedGradientNoise(gl_FragCoord.xy + 3.1) + uFog3.w);   // Phase 10: moves every frame, so TAA averages it
     float stepLen = 0.06 + 0.02 * -Pv.z * 0.05;
     float t = stepLen * (0.3 + jitter);
     float prevT = 0.0;

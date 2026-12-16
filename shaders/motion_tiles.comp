@@ -1,0 +1,23 @@
+// Phase 10, motion blur 1/2: the fastest screen motion in each 20 px tile (after McGuire et al. 2012,
+// "A Reconstruction Filter for Plausible Motion Blur"). A moving thing smears beyond its own outline,
+// so the gather pass has to know about motion near a pixel, not only at it.
+#include "common/frame.glsl"
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(rg16f, binding = 0) writeonly uniform image2D uOut;
+layout(binding = 2) uniform sampler2D uMotion;   // xy displacement to the previous frame (px), w signed Z (0 = sky)
+uniform float uScale;                            // px of blur per px of motion
+uniform float uMaxPx;
+#include "common/motionvec.glsl"
+void main() {
+    ivec2 t = ivec2(gl_GlobalInvocationID.xy), size = textureSize(uMotion, 0);
+    if (any(greaterThanEqual(t * 20, size))) return;
+    vec2 best = vec2(0.0);
+    float len = 0.0;
+    for (int y = 1; y < 20; y += 3)
+        for (int x = 1; x < 20; x += 3) {
+            vec2 v = blurVector(min(t * 20 + ivec2(x, y), size - 1));
+            float l = dot(v, v);
+            if (l > len) { len = l; best = v; }
+        }
+    imageStore(uOut, t, vec4(best, 0.0, 0.0));
+}

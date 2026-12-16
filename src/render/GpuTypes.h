@@ -22,6 +22,7 @@ struct FrameData {                         // uniform block, binding 0
     glm::mat4 carFrame;
     glm::vec4 carInfo;
     glm::vec4 fog2;   // Phase 8.1: x mountain factor, y height-fog base height (m), z falloff (m), w density
+    glm::vec4 fog3;   // Phase 10: mist over the bay: x density at the water, y water level (m), z falloff (m)
 };
 
 struct LightData {                         // uniform block, binding 1
@@ -49,7 +50,7 @@ struct Exposure {                          // storage buffer, binding 8 (written
     float adaptedLog2, targetLog2, exposure, measuredLog2;
 };
 
-static_assert(sizeof(FrameData) == 8 * 64 + 16 * 16, "FrameData layout");
+static_assert(sizeof(FrameData) == 8 * 64 + 17 * 16, "FrameData layout");
 static_assert(sizeof(LightData) == 2 * 16 + 3 * 64 + 3 * 16 + 16 + 16, "LightData layout");
 static_assert(sizeof(Light) == 64, "Light layout");
 

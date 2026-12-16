@@ -224,6 +224,102 @@ void placeSign(Ctx& c) {
     LOG_INFO("town sign at (%.1f, %.1f, %.1f)", origin.x, origin.y, origin.z);
 }
 
+// Phase 10: the bay at the top of the road (world/scripts/design_world.py: BAY_C, BAY_Y), for the mist
+constexpr glm::vec4 kBay(-420.0f, -1640.0f, 330.0f, 211.0f);
+
+// Phase 10: old timber houses, road signs, fences and stone lanterns (models: world/scripts/p10/build_village.py,
+// places: world/scripts/p10/place_village.py -> world/export/village.txt), and the lamps of the long bridge.
+// Windows, lanterns and lamps burn with the estate's street lights.
+void placeVillage(Ctx& c) {
+    Scene& s = c.scene;
+    const int group = c.v.groupStreet;
+    s.bay = kBay;
+    auto timber = c.mf.polyHaven("japanese_cedar_planks", 1.6f);
+    timber->name = "SV10 old timber";
+    timber->baseColor = glm::vec4(0.070f, 0.078f, 0.085f, 1.0f);
+    timber->macroVariation = 0.6f;
+    auto plaster = c.mf.polyHaven("plaster_grey_04", 2.2f);
+    plaster->name = "SV10 clay plaster";
+    plaster->baseColor = glm::vec4(0.86f, 0.80f, 0.68f, 1.0f);
+    plaster->macroVariation = 0.9f;
+    plaster->doubleSided = true;
+    auto tile = c.mf.plain("SV10 roof tiles", vec3(0.060f, 0.066f, 0.074f), 0.46f);
+    tile->macroVariation = 0.8f;
+    auto stone = c.mf.polyHaven("concrete_moss", 1.8f);
+    stone->name = "SV10 old stone";
+    stone->baseColor = glm::vec4(0.55f, 0.56f, 0.50f, 1.0f);
+    auto glowing = [&](const char* name, vec3 albedo, vec3 glow, float power) {
+        auto m = c.mf.plain(name, albedo, 0.85f);
+        m->emissive = glow;
+        m->emissiveIntensity = power;
+        m->lightGroup = group;
+        return m;
+    };
+    auto paper = glowing("SV10 lit paper", vec3(0.62f, 0.56f, 0.44f), vec3(1.0f, 0.56f, 0.22f), 1.7f);
+    auto flame = glowing("SV10 lantern light", vec3(0.6f, 0.5f, 0.35f), vec3(1.0f, 0.55f, 0.20f), 4.5f);
+    auto atlas = c.mf.t("textures/p10/signs_d.png", TexUsage::Color);
+    auto lantern = glowing("SV10 paper lantern", vec3(1.0f), vec3(1.0f, 0.60f, 0.27f), 3.2f);
+    lantern->albedoMap = lantern->emissiveMap = atlas;
+    auto face = c.mf.plain("SV10 sign face", vec3(0.80f), 0.42f);
+    face->albedoMap = atlas;
+    auto cloth = c.mf.plain("SV10 shop curtain", vec3(0.9f), 0.95f);
+    cloth->albedoMap = atlas;
+    auto steel = c.mf.plain("SV10 sign steel", vec3(0.24f, 0.25f, 0.25f), 0.5f);
+    steel->macroVariation = 0.5f;
+    auto mirror = c.mf.plain("SV10 curve mirror", vec3(0.82f), 0.06f, 1.0f);
+    auto orange = c.mf.plain("SV10 mirror post", vec3(0.46f, 0.13f, 0.02f), 0.5f);
+    orange->macroVariation = 0.6f;
+    for (auto& [k, m] : std::initializer_list<std::pair<const char*, MaterialPtr>>{
+             {"SV10_Timber", timber}, {"SV10_Plaster", plaster}, {"SV10_Tile", tile}, {"SV10_Stone", stone}, {"SV10_Paper", paper},
+             {"SV10_Glow", flame}, {"SV10_Lantern", lantern}, {"SV10_Sign", face}, {"SV10_Cloth", cloth}, {"SV10_SignMetal", steel},
+             {"SV10_Mirror", mirror}, {"SV10_Orange", orange}})
+        c.library[k] = m;
+
+    std::stringstream in(readText(exportDir() + "village.txt"));
+    std::string model;
+    float x, y, z, yaw, scale, hx, hy, hz, keep;
+    int placed = 0;
+    while (in >> model >> x >> y >> z >> yaw >> scale >> hx >> hy >> hz >> keep) {
+        if (y < -900.0f) y = worldHeight(x, z);
+        SceneNode* n = c.place("models/p10/" + model + ".glb", {x, y, z}, yaw, scale, false, group, "landmark");
+        if (!n) continue;
+        ++placed;
+        n->frozen = true;
+        const float a = glm::radians(yaw);
+        const vec3 f(std::sin(a), 0.0f, std::cos(a)), r(f.z, 0.0f, -f.x), o(x, y, z);
+        const bool house = model.rfind("house", 0) == 0;
+        if (hx > 0.0f) {   // a solid box for the car and the walker (its top closed, its underside open)
+            vec3 b[8];
+            for (int i = 0; i < 8; ++i) b[i] = o + r * ((i & 1) ? hx : -hx) + f * ((i & 4) ? hz : -hz) + vec3(0.0f, (i & 2) ? hy : -0.6f, 0.0f);
+            for (auto q : {std::array<int, 4>{0, 1, 3, 2}, {4, 6, 7, 5}, {0, 2, 6, 4}, {1, 5, 7, 3}, {2, 3, 7, 6}})
+                for (int i : {0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2}) s.barrierTriangles.push_back(b[q[static_cast<size_t>(i)]]);
+        }
+        if (house) {       // light falling out of the windows onto the yard, the lanterns under the eaves
+            for (float side : {-2.2f, 2.2f}) c.point("house light", o + f * (hz + 0.9f) + r * side + vec3(0, 1.75f, 0), 2600.0f, 1.5f, 11.0f, group).sourceRadius = 0.25f;
+        } else if (model == "stone_lantern") {
+            c.point("stone lantern", o + f * 0.45f + vec3(0, 1.22f, 0), 2300.0f, 0.35f, 5.0f, group).sourceRadius = 0.08f;
+        }
+    }
+    // the bridge's lamps: "lamps": [[x, y, z], ...] in road_report.json
+    const std::string rep = readText(exportDir() + "road_report.json");
+    int lamps = 0;
+    size_t q = rep.find("\"lamps\"");
+    if (q != std::string::npos) {
+        const char* t = rep.c_str() + rep.find('[', q) + 1;
+        for (; *t && *t != ']'; ++t) {
+            vec3 v;
+            if (*t != '[') continue;
+            if (std::sscanf(t + 1, "%f, %f, %f", &v.x, &v.y, &v.z) == 3) {
+                c.spot("bridge lamp", v, {0.0f, -1.0f, 0.0f}, 3100.0f, 46.0f, 38.0f, 72.0f, 24.0f, group).sourceRadius = 0.12f;
+                ++lamps;
+            }
+            while (*t && *t != ']') ++t;
+            if (!*t) break;
+        }
+    }
+    LOG_INFO("village: %d houses, signs, fences and lanterns, %d bridge lamps", placed, lamps);
+}
+
 void plantForest(Ctx& c) {
     if (std::getenv("SV8_PROFILE_NO_FOREST")) return;   // profiling switch (development only)
     std::string js = readText(exportDir() + "forest.json");
@@ -352,40 +448,7 @@ void plantForest(Ctx& c) {
             }, done);
         }
     }
-    // Phase 8.3: the distribution line (world/export/road_report.json, utility_poles: x, z,
-    // station) keeps a cleared corridor, as line maintenance does: no tree stands within 2.6 m
-    // of a span (they grew through the cables), nothing grows inside a pole's footing.
-    std::vector<vec3> poles;
-    {
-        std::string rep = readText(exportDir() + "road_report.json");
-        size_t p = rep.find("\"utility_poles\"");
-        if (p != std::string::npos) {
-            const char* q = rep.c_str() + rep.find('[', p) + 1;
-            vec3 v;
-            int n = 0;
-            while (*q && n >= 0) {
-                if (*q == '[') {
-                    if (std::sscanf(q + 1, "%f, %f, %f", &v.x, &v.z, &v.y) == 3) poles.push_back(v);   // y = station
-                    ++n;
-                } else if (*q == ']') {
-                    if (--n < 0) break;
-                }
-                ++q;
-            }
-        }
-    }
-    auto nearLine = [&](vec2 p, bool tree, float r) {
-        for (size_t k = 0; k < poles.size(); ++k) {
-            vec2 a{poles[k].x, poles[k].z};
-            if (glm::length(p - a) < 0.45f + r) return true;
-            if (!tree || k + 1 == poles.size() || poles[k + 1].y - poles[k].y > 50.0f) continue;
-            vec2 b{poles[k + 1].x, poles[k + 1].z}, ab = b - a;
-            float t = std::clamp(glm::dot(p - a, ab) / std::max(glm::dot(ab, ab), 1e-6f), 0.0f, 1.0f);
-            if (glm::length(p - (a + ab * t)) < 2.6f) return true;
-        }
-        return false;
-    };
-    int cleared = 0, unseated = 0;
+    int unseated = 0;
     // Ground contact against the terrain as it is rendered (worldHeight builds the terrain mesh):
     // the base goes to the lowest point under the object's footprint, minus its embedding, so no
     // side of it hangs over a slope; rocks and logs lean into the slope, trees grow upright.
@@ -400,7 +463,6 @@ void plantForest(Ctx& c) {
         vec3 p{inst[i + 1], inst[i + 2], inst[i + 3]};
         const float sc = inst[i + 5];
         const float rf = std::max(0.15f, at(footprint, k, 0.3f) * sc);
-        if (!poles.empty() && nearLine({p.x, p.z}, std::strcmp(kinds[k].category, "tree") == 0, std::min(rf, 0.6f))) { ++cleared; continue; }
         float hmin = worldHeight(p.x, p.z), sx = 0.0f, sz = 0.0f, hsum = 0.0f;
         float ring[8];
         for (int a = 0; a < 8; ++a) {
@@ -418,7 +480,7 @@ void plantForest(Ctx& c) {
         // Phase 9: patches of low plants lean with the slope, so they sit on its plane (seated at
         // the lowest point under them they were half buried on the cut slopes)
         if (static_cast<size_t>(k) < setup.size() && setup[k].size() > 4 && std::strcmp(kinds[k].category, "plant") == 0)
-            y = hsum / 8.0f - at(embed, k, 0.03f) * sc;
+            y = std::max(hsum / 8.0f, worldHeight(p.x, p.z)) - at(embed, k, 0.03f) * sc;   // Phase 10: not pulled down by a ditch beside them
         // Phase 8.3: fallen logs and root plates lie ON the slope. Seated at the lowest point of
         // a 1.3-1.4 m footprint and then tilted, one end dug into the hill while the other stood
         // out of it like a plank. Now they rest on the fitted plane of the ground (its height at
@@ -472,8 +534,8 @@ void plantForest(Ctx& c) {
         }
     }
     LOG_INFO("mountain forest: %d plants (%zu species), %d trunk colliders, %.1f s; seated on the rendered terrain: %d moved > 0.25 m (max %.2f m); "
-             "%d cleared from the line corridor (%zu poles), %d logs / root plates left out on steep or uneven ground",
-             placed, species.size(), colliders, t.elapsed(), moved, maxMove, cleared, poles.size(), unseated);
+             "%d logs / root plates left out on steep or uneven ground",
+             placed, species.size(), colliders, t.elapsed(), moved, maxMove, unseated);
 }
 
 } // namespace
@@ -565,7 +627,9 @@ void buildMountain(Ctx& c, SceneNode* root, const MaterialPtr& terrainMat) {
     SceneNode* tn = root->addChild("mountain terrain");
     size_t tris = 0;
     int chunks = 0;
-    auto chunkMesh = [&](float cx0, float cz0, float size, float step) {
+    // edges: sides (west, east, north, south) where the 24 m landscape ring goes on. Phase 10: the border
+    // follows that ring's straight edge there; on steep ground the two used to part and let the sky through.
+    auto chunkMesh = [&](float cx0, float cz0, float size, float step, unsigned edges) {
         const int n = static_cast<int>(std::lround(size / step));
         const vec3 centre{cx0 + size * 0.5f, 0.0f, cz0 + size * 0.5f};
         std::vector<Vertex> v;
@@ -583,6 +647,12 @@ void buildMountain(Ctx& c, SceneNode* root, const MaterialPtr& terrainMat) {
                 v.push_back(q);
             }
         auto at = [&](int ix, int iz) { return static_cast<uint32_t>(iz * (n + 1) + ix); };
+        for (unsigned side = 0; side < 4; ++side) {
+            if (!(edges & (1u << side))) continue;
+            auto id = [&](int i) { return side == 0 ? at(0, i) : side == 1 ? at(n, i) : side == 2 ? at(i, 0) : at(i, n); };
+            const float h0 = v[id(0)].position.y, h1 = v[id(n)].position.y;
+            for (int i = 1; i < n; ++i) v[id(i)].position.y = h0 + (h1 - h0) * static_cast<float>(i) / n;
+        }
         for (int iz = 0; iz < n; ++iz)
             for (int ix = 0; ix < n; ++ix) {
                 uint32_t a = at(ix, iz), b = at(ix + 1, iz), cc = at(ix + 1, iz + 1), d = at(ix, iz + 1);
@@ -620,19 +690,24 @@ void buildMountain(Ctx& c, SceneNode* root, const MaterialPtr& terrainMat) {
             bx0 = std::min(bx0, cx0); bz0 = std::min(bz0, cz0); bx1 = std::max(bx1, cx0 + CH); bz1 = std::max(bz1, cz0 + CH);
             float d = routeDistance({cx0 + CH * 0.5f, cz0 + CH * 0.5f}) - CH * 0.71f;   // to the nearest point of the chunk (approx.)
             float step = d < 14.0f ? 0.5f : d < 70.0f ? 1.0f : 2.0f;
+            unsigned edges = 0;
+            const int ddx[4] = {-1, 1, 0, 0}, ddz[4] = {0, 0, -1, 1};
+            for (unsigned k = 0; k < 4; ++k)
+                if (!g_region.at(ix + ddx[k], iz + ddz[k]) &&
+                    std::max(std::abs(cx0 + CH * (0.5f + ddx[k])), std::abs(cz0 + CH * (0.5f + ddz[k]))) > 408.0f) edges |= 1u << k;
             SceneNode* node = tn->addChild("chunk");
             node->transform.position = {cx0 + CH * 0.5f, 0.0f, cz0 + CH * 0.5f};
             if (step < 2.0f) {
                 SceneNode* fine = node->addChild("lod0");
                 fine->lodMin = 0.0f;
                 fine->lodMax = step < 1.0f ? 140.0f : 220.0f;
-                fine->addMesh(chunkMesh(cx0, cz0, CH, step), terrainMat);
+                fine->addMesh(chunkMesh(cx0, cz0, CH, step, edges), terrainMat);
                 SceneNode* coarse = node->addChild("lod1");
                 coarse->lodMin = fine->lodMax;
                 coarse->lodMax = 1e9f;
-                coarse->addMesh(chunkMesh(cx0, cz0, CH, 2.0f), terrainMat);
+                coarse->addMesh(chunkMesh(cx0, cz0, CH, 2.0f, edges), terrainMat);
             } else {
-                node->addMesh(chunkMesh(cx0, cz0, CH, step), terrainMat);
+                node->addMesh(chunkMesh(cx0, cz0, CH, step, edges), terrainMat);
             }
             ++chunks;
         }
@@ -673,21 +748,35 @@ void buildMountain(Ctx& c, SceneNode* root, const MaterialPtr& terrainMat) {
     wall->layer = 3.0f;   // weathering streaks and moss towards the ground (pbr.frag)
     // Phase 8.3: weathered white paint, not a fresh gloss white: the beams and posts glowed
     // in the sun (albedo 0.66 plus a clear coat) and read as flat white strips
-    auto rail = c.mf.plain("SV8 guardrail (white paint)", vec3(0.56f, 0.56f, 0.54f), 0.46f);
+    auto rail = c.mf.plain("SV8 guardrail (white paint)", vec3(0.40f, 0.41f, 0.40f), 0.50f);   // Phase 10: greyed by the weather (rust and algae: pbr.frag)
     rail->layer = 4.0f;
     rail->clearcoat = 0.12f;
+    rail->doubleSided = true;   // the rounded end pieces show their back
     rail->clearcoatRoughness = 0.3f;
-    auto post = c.mf.plain("SV8 guardrail post", vec3(0.52f, 0.52f, 0.50f), 0.5f);
+    auto post = c.mf.plain("SV8 guardrail post", vec3(0.36f, 0.37f, 0.36f), 0.55f);
     post->layer = 4.0f;
-    // the distribution line's spun-concrete poles: light grey, streaked and greener near the ground
-    auto pole = c.mf.plain("SV8 concrete pole", vec3(0.50f, 0.50f, 0.47f), 0.8f);
-    pole->macroVariation = 0.5f;
-    pole->layer = 3.0f;
+    // Phase 10: the bridge over the bay: grey steel lamps that burn with the estate's street lights, and the water
+    auto lampPost = c.mf.plain("SV10 bridge steel", vec3(0.17f, 0.185f, 0.19f), 0.48f);
+    lampPost->macroVariation = 0.4f;
+    auto lampLens = c.mf.plain("SV10 bridge lamp lens", vec3(0.85f), 0.3f);
+    lampLens->emissive = vec3(1.0f, 0.80f, 0.55f);
+    lampLens->emissiveIntensity = 34.0f;
+    lampLens->lightGroup = c.v.groupStreet;
+    auto joint = c.mf.plain("SV10 expansion joint", vec3(0.03f), 0.45f);
+    auto bay = std::make_shared<Material>(*c.m.water);
+    bay->name = "SV10 bay";
+    bay->shading = ShadingModel::Sea;
+    bay->waterLevel = kBay.w;
+    bay->caustics = 0.0f;
+    bay->waterAbsorption = vec3(0.55f, 0.24f, 0.21f);   // peaty, cold water: green-grey
+    bay->waterScatter = vec3(0.012f, 0.030f, 0.032f);
+    bay->waterGlowGroup = -1;
+    bay->waterGlow = vec3(0.0f);
     auto reflector = c.mf.plain("SV8 reflector", vec3(0.95f, 0.45f, 0.04f), 0.25f);
     for (auto& [k, m] : std::initializer_list<std::pair<const char*, MaterialPtr>>{
              {"SV8_Asphalt", asphalt}, {"SV8_LineWhite", lineWhite}, {"SV8_LineYellow", lineYellow}, {"SV8_Concrete", concrete},
              {"SV8_RetainingWall", wall}, {"SV8_Guardrail", rail}, {"SV8_GuardrailPost", post}, {"SV8_Reflector", reflector},
-             {"SV8_PoleConcrete", pole}})
+             {"SV10_LampPost", lampPost}, {"SV10_LampLens", lampLens}, {"SV10_Joint", joint}, {"SV10_Bay", bay}})
         c.library[k] = m;
 
     // texture sets the terrain and road shading sample besides their material's maps (pbr.frag)
@@ -706,7 +795,7 @@ void buildMountain(Ctx& c, SceneNode* root, const MaterialPtr& terrainMat) {
     }
 
     // ---------------------------------------------------------------- road model
-    if (auto model = c.load("../world/export/road.glb", -1)) {
+    if (auto model = c.load("../world/export/road.glb", c.v.groupStreet)) {
         SceneNode* rn = root->addChild("mountain road (MRoadGen)");
         rn->addChild(std::move(model));
     } else {
@@ -737,6 +826,7 @@ void buildMountain(Ctx& c, SceneNode* root, const MaterialPtr& terrainMat) {
     LOG_INFO("mountain road: %zu surface + %zu barrier collision triangles; built in %.2f s", s.collisionTriangles.size() / 3,
              s.barrierTriangles.size() / 3, timer.elapsed());
     placeSign(c);
+    placeVillage(c);
     plantForest(c);
 }
 

@@ -147,6 +147,8 @@ bool Renderer::reloadShaders() {
     ok &= m_exposure.loadCompute("exposure", "exposure.comp");
     ok &= m_velocity.load("motion", "pbr.vert", "prepass.frag", "WRITE_MOTION");
     ok &= m_taa.loadCompute("taa", "taa.comp");
+    ok &= m_motionTiles.loadCompute("motion_tiles", "motion_tiles.comp");
+    ok &= m_motionBlur.loadCompute("motion_blur", "motion_blur.comp");
     invalidateHistory();
     ok &= m_ibl.reloadShaders();
     return ok;
@@ -253,6 +255,8 @@ void Renderer::createTargets() {
     m_nextColor = makeTexture2D(GL_RGBA16F, w, h, m_prevMips);
     m_prevColor = makeTexture2D(GL_RGBA16F, w, h, m_prevMips);
     m_hasPrevFrame = false;
+    m_blurColor = makeTexture2D(GL_RGBA16F, w, h);                          // Phase 10: motion blur (display only)
+    m_blurTiles = makeTexture2D(GL_RG16F, (w + 19) / 20, (h + 19) / 20, 1, GL_NEAREST);
 
     // prepass
     m_preNormal = makeTexture2D(GL_RGBA16F, w, h, 1, GL_NEAREST);
@@ -297,7 +301,7 @@ void Renderer::destroyTargets() {
     auto delBuf = [](GLuint& b) { if (b) glDeleteBuffers(1, &b); b = 0; };
     delFbo(m_msaaFBO); delTex(m_msaaColor); delRbo(m_msaaDepth);
     delFbo(m_hdrFBO); delTex(m_hdrColor); delRbo(m_hdrDepth);
-    delFbo(m_opaqueFBO); delTex(m_opaqueColor); delTex(m_prevColor); delTex(m_nextColor); delTex(m_motion);
+    delFbo(m_opaqueFBO); delTex(m_opaqueColor); delTex(m_prevColor); delTex(m_nextColor); delTex(m_motion); delTex(m_blurColor); delTex(m_blurTiles);
     delFbo(m_preFBO); delTex(m_preNormal); delTex(m_preDepth);
     delFbo(m_aoFBO); delTex(m_aoRaw); delFbo(m_aoBlurFBO); delTex(m_aoBlur);
     for (GLuint& t : m_bloomTex) delTex(t);
@@ -312,6 +316,7 @@ size_t Renderer::estimatedTargetBytes() const {
     size_t b = px * settings.msaaSamples * (8 + 4);        // MSAA colour + depth
     b += px * (8 + 4) + px * 8 + px * 8 * 4 / 3;           // hdr, opaque copy, previous frame (mips)
     b += px * 8 + px * 8 * 4 / 3;                          // motion and second history pyramid
+    b += px * 8;                                           // motion blur
     b += px * (8 + 4) + px * 2 + px * 4;                   // prepass, ao x2, ldr
     b += px * 4 / 3;                                       // bloom chain (approx)
     b += m_shadow.gpuBytes();                              // sun cascades
@@ -809,6 +814,9 @@ void Renderer::uploadFrame(const Scene& scene, const glm::mat4& view, const glm:
         // veil), and less of the uniform distance fog - the height fog below carries the mist
         fogCol = glm::mix(fogCol, glm::vec3(l) * glm::vec3(0.78f, 0.84f, 0.90f) * 0.55f, m_mountain * rain);
         f.features2.z *= 1.0f - 0.45f * m_mountain * rain;
+        // Phase 10: a tinted sky (rainy dusk) keeps its colour under the cloud; the other moods have tint 1
+        const float tl = std::max(glm::dot(e.skyTint, glm::vec3(0.2126f, 0.7152f, 0.0722f)), 1e-3f);
+        fogCol *= glm::mix(glm::vec3(1.0f), e.skyTint / tl, rain);
     }
     // Phase 8.3: clear mountain air. The estate's coastal haze (0.001 / m, ~4 km visibility)
     // veiled the forest 300 m away by a quarter with the sky's bright average and turned the
@@ -823,6 +831,13 @@ void Renderer::uploadFrame(const Scene& scene, const glm::mat4& view, const glm:
     // Phase 8.1: height fog in the mountains - mist pools in the valleys and thins over the
     // ridges (more of it in rain); zero on the estate
     f.fog2 = glm::vec4(m_mountain, 4.0f, 18.0f, m_mountain * (0.0013f + 0.0145f * rain));
+    // Phase 10: mist standing on the bay at the top of the road, where the valley fog above is long gone
+    if (scene.bay.z > 0.0f) {
+        const float d = std::max(glm::length(glm::max(glm::abs(glm::vec2(eye.x - scene.bay.x, eye.z - scene.bay.y)) - glm::vec2(scene.bay.z), glm::vec2(0.0f))), 0.0f);
+        const float t = 1.0f - std::clamp(d / 260.0f, 0.0f, 1.0f), k = t * t * (3.0f - 2.0f * t);
+        f.fog3 = glm::vec4(k * (0.0012f + 0.0042f * rain), scene.bay.w, 16.0f, 0.0f);
+    }
+    f.fog3.w = settings.taa && !capture ? glm::fract(static_cast<float>(m_sample) * 0.618034f) : 0.0f;
     // Phase 9: the local mist thickens as the viewer walks or drives into it, and is gone behind it
     float fogStart = 30.0f;
     m_mistLevel = 0.0f;
@@ -1458,12 +1473,39 @@ void Renderer::resolveTemporal() {
     std::swap(m_prevColor, m_nextColor);
 }
 
+// Phase 10: camera and object motion blur for driving. Reads the resolved frame and writes a copy for
+// bloom and tone mapping only: the history of the temporal filter and the reflections stays sharp.
+void Renderer::motionBlur(float dt) {
+    m_display = m_prevColor;
+    const float k = std::clamp(settings.motionBlur, 0.0f, 1.0f);
+    if (k <= 0.01f || !m_temporal || !m_blurReady || dt <= 1e-4f) return;
+    // a fixed exposure time of 1/55 s: the streak length follows the speed, not the frame rate
+    const float scale = k * std::min((1.0f / 55.0f) / dt, 3.0f), maxPx = 26.0f * static_cast<float>(m_height) / 1080.0f;
+    glBindTextureUnit(2, m_motion);
+    m_motionTiles.use();
+    m_motionTiles.set("uScale", scale);
+    m_motionTiles.set("uMaxPx", maxPx);
+    glBindImageTexture(0, m_blurTiles, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RG16F);
+    const int tx = (m_width + 19) / 20, ty = (m_height + 19) / 20;
+    glDispatchCompute((tx + 7) / 8, (ty + 7) / 8, 1);
+    glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT);
+    m_motionBlur.use();
+    m_motionBlur.set("uScale", scale);
+    m_motionBlur.set("uMaxPx", maxPx);
+    glBindTextureUnit(0, m_prevColor);
+    glBindTextureUnit(1, m_blurTiles);
+    glBindImageTexture(0, m_blurColor, 0, GL_FALSE, 0, GL_WRITE_ONLY, GL_RGBA16F);
+    glDispatchCompute((m_width + 15) / 16, (m_height + 15) / 16, 1);
+    glMemoryBarrier(GL_TEXTURE_FETCH_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
+    m_display = m_blurColor;
+}
+
 void Renderer::computeBloom() {
     glDisable(GL_DEPTH_TEST);
     glBindVertexArray(m_emptyVAO);
     glDisable(GL_BLEND);
     m_bloomDown.use();
-    GLuint src = m_prevColor;
+    GLuint src = m_display;
     glm::vec2 srcTexel(1.0f / m_width, 1.0f / m_height);
     for (size_t i = 0; i < m_bloomTex.size(); ++i) {
         glBindFramebuffer(GL_FRAMEBUFFER, m_bloomFBO[i]);
@@ -1515,8 +1557,10 @@ void Renderer::toneMap(const Scene& scene) {
     // eased in with the same factor as the mountain fog. The estate keeps its own grade.
     const float mg = m_mountain * (settings.debugView == DebugView::None ? 1.0f : 0.0f);
     m_tonemap.set("uGrade", glm::vec4(g.contrast * (1.0f + 0.17f * mg) * (1.0f + 0.16f * rg), g.saturation * (1.0f + 0.08f * mg) * (1.0f - 0.42f * rg), 0.0f, 0.0f));
-    glBindTextureUnit(0, m_prevColor);
-    glBindTextureUnit(1, m_bloomTex.empty() ? m_prevColor : m_bloomTex[0]);
+    glBindTextureUnit(0, m_display);
+    glBindTextureUnit(1, m_bloomTex.empty() ? m_display : m_bloomTex[0]);
+    glBindTextureUnit(3, m_prevColor);   // with mipmaps: the small pictures inside the drops on the lens
+    m_tonemap.set("uLens", glm::vec4(settings.lensDrops, m_time, settings.lensWind, settings.debugView == DebugView::None ? 1.0f : 0.0f));
     glDrawArrays(GL_TRIANGLES, 0, 3);
 }
 
@@ -1695,6 +1739,7 @@ void Renderer::render(Scene& scene, const Camera& camera, float dt, float time) 
     }
     if (m_temporal) {
         GpuScope s(m_gpu, "TAA");
+        m_blurReady = m_hasPrevFrame;   // the first frame after a cut has no motion
         resolveTemporal();
     }
     {
@@ -1704,6 +1749,7 @@ void Renderer::render(Scene& scene, const Camera& camera, float dt, float time) 
         m_hasPrevFrame = true;
     }
     { GpuScope s(m_gpu, "Exposure"); computeExposure(scene, dt); }
+    { GpuScope s(m_gpu, "Motion blur"); motionBlur(dt); }
     if (settings.bloom) { GpuScope s(m_gpu, "Bloom"); computeBloom(); }
     { GpuScope s(m_gpu, "Tone map"); toneMap(scene); }
     m_prevViewProj = stableProj * view;

@@ -185,7 +185,22 @@ float CarController::doorDistance(const glm::vec3& p) const {
 void CarController::park(const glm::vec3& pos, float yawDeg, float speed) {
     if (!m_car) return;
     m_phys->resetVehicle(pos, yawDeg, speed);
+    m_holdBrake = false;
     m_state = m_phys->vehicleState();
+}
+
+void CarController::recover(const glm::vec3& pos, const glm::quat& rotation) {
+    if (!m_car) return;
+    m_phys->resetVehicle(pos, rotation);
+    m_phys->takeVehicleImpacts();
+    m_state = m_phys->vehicleState();
+    m_steer = 0.0f;
+    m_prevForward = 1.0f;
+    m_holdBrake = true;
+    m_roll = m_pitch = m_rollVel = m_pitchVel = 0.0f;
+    m_visInit = false;
+    clearEffects();
+    resetCamera();
 }
 
 void CarController::control(float dt, const Input& in, bool driving) {
@@ -215,6 +230,8 @@ void CarController::control(float dt, const Input& in, bool driving) {
         if (m_auto && m_autoHand > 0.0f) { hand = 1.0f; brake = 1.0f; fwd = 0.0f; }   // script: hold = all brakes
         if (m_auto && m_autoBrake > 0.0f) { fwd = 0.0f; brake = m_autoBrake; }
         if (fwd < 0.0f) fwd *= 0.6f;   // reverse is gentle
+        if (fwd != 0.0f || hand > 0.0f || brake > 0.0f) m_holdBrake = false;
+        else if (m_holdBrake) brake = 1.0f;
     } else {   // parked: all four wheels braked
         m_hand = false;
         m_steer *= std::exp(-dt * 3.0f);
@@ -578,8 +595,15 @@ void CarController::updateCamera(float dt, const Input& in, Camera& cam, const S
         float dist = 6.3f + std::min(speed * 0.04f, 1.6f);
         glm::vec3 want = m_state.position - dir * dist + glm::vec3(0, 2.05f + m_lookPitch * 0.04f, 0);
         if (scene.terrainHeight) want.y = std::max(want.y, scene.terrainHeight(want.x, want.z) + 0.6f);
-        if (!m_camInit) { m_camPos = want; m_camInit = true; }
-        m_camPos += (want - m_camPos) * (1.0f - std::exp(-dt * 6.0f));
+        if (!m_camInit) { m_camPos = m_camWant = want; m_camInit = true; }
+        // Phase 10.1: the spring is solved for a target that moves steadily through the frame.
+        // Stepping it to the new target left a gap that changed with each frame's length, and
+        // the car twitched to and fro in the picture whenever the frame rate was uneven.
+        if (dt > 1e-5f) {
+            const glm::vec3 lag = (want - m_camWant) / (dt * 6.0f);   // how far it trails a target at this speed
+            m_camPos = want - lag + (m_camPos - m_camWant + lag) * std::exp(-dt * 6.0f);
+        }
+        m_camWant = want;
         // Phase 6 hotfix: camera collision. A 0.3 m sphere is swept from a pivot just above the
         // roof to the spring position; anything in between (garage door and walls, the house,
         // gates, terrain) stops it short, so the view is never inside or behind geometry. The

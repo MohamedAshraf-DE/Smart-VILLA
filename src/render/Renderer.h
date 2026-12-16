@@ -76,6 +76,10 @@ struct RenderSettings {
     float lodBias = 1.5f;              // multiplies LOD switch distances
     DebugView debugView = DebugView::None;
     int msaaSamples = 4;
+    // Phase 10: driving only, set every frame by the application (0 = off)
+    float motionBlur = 0.0f;           // 0..1, part of a 1/55 s exposure
+    float lensDrops = 0.0f;            // rain on the chase camera's lens 0..1
+    float lensWind = 0.0f;             // air speed over the lens 0..1 (drops are blown outwards)
     // Phase 7: per-frame effects (not quality settings)
     float wakeLids = 0.0f, wakeDim = 0.0f, wakeBlur = 0.0f;   // eyelid closure 0..1, dim 0..1, blur radius (px)
 };
@@ -210,6 +214,7 @@ private:
     void captureAllProbes(Scene& scene, float time);
     void updateProbesIncremental(Scene& scene, float time);
     void computeExposure(const Scene& scene, float dt);
+    void motionBlur(float dt);
     void computeBloom();
     void toneMap(const Scene& scene);
     // hash of the shadow casters whose bounds touch 'region' (meshes + transforms): a cached
@@ -228,7 +233,9 @@ private:
     RenderStats m_stats;
 
     Shader m_pbr, m_prepass, m_shadowShader, m_sky, m_ssao, m_ssaoBlur, m_bloomDown, m_bloomUp, m_tonemap;
-    Shader m_clusterCull, m_histogram, m_exposure, m_velocity, m_taa;
+    Shader m_clusterCull, m_histogram, m_exposure, m_velocity, m_taa, m_motionTiles, m_motionBlur;
+    GLuint m_blurColor = 0, m_blurTiles = 0, m_display = 0;   // m_display: the HDR image bloom and tone mapping read
+    bool m_blurReady = false;
     GLuint m_motion = 0, m_motionSSBO = 0, m_nextColor = 0;
     std::vector<glm::mat4> m_previousModels;
     bool m_temporal = false;

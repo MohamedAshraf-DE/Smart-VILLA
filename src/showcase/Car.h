@@ -74,6 +74,9 @@ public:
     float doorDistance(const glm::vec3& p) const;
     bool canExit() const { return std::abs(m_state.speed) < 1.0f; }
     void park(const glm::vec3& pos, float yawDeg, float speed = 0.0f);
+    // Phase 10.2: after a crash - at rest on its wheels with nothing left of the crash, the brakes
+    // held until the driver touches the pedals
+    void recover(const glm::vec3& pos, const glm::quat& rotation);
     void setLights(bool on) { m_lightsOn = on; }
     bool lightsOn() const { return m_lightsOn; }
     CabinLights cabinLights() const { return m_cabinMode; }
@@ -90,6 +93,7 @@ public:
     void setAutopilot(bool on, float fwd = 0.0f, float steer = 0.0f, float hand = 0.0f) { m_auto = on; m_autoFwd = fwd; m_autoSteer = steer; m_autoHand = hand; m_autoBrake = 0.0f; }
     void setAutopilotBrake(float brake) { m_autoBrake = brake; }   // Phase 9.1: a light pedal, 0..1 (after setAutopilot)
     float speed() const { return m_state.speed; }
+    float bodyPitch() const { return m_pitch; }   // the visual squat / dive (rad, + = nose down)
     const VehicleState& vehicle() const { return m_state; }
     // Phase 8.4: nitro (Shift while driving): a tank that empties in ~4 s and refills in ~12 s
     float nitroTank() const { return m_nitro; }
@@ -119,12 +123,13 @@ private:
     VehicleState m_state;
     float m_steer = 0.0f, m_prevForward = 1.0f;
     float m_brake = 0.0f, m_fwd = 0.0f;
+    bool m_holdBrake = false;   // set down by recover(): no rolling away on a slope
     bool m_cockpit = false, m_lightsOn = false, m_hand = false;
     bool m_hood = false, m_fromSeat = false, m_fromHood = false;
     void setView(bool seat, bool hood);
     float m_maxSteerDeg = 32.0f;
     audio::EngineControl m_audio;
-    glm::vec3 m_camPos{0.0f};
+    glm::vec3 m_camPos{0.0f}, m_camWant{0.0f};   // chase camera and its target in the last frame
     float m_lookYaw = 0.0f, m_lookPitch = 0.0f;
     bool m_camInit = false;
     // Phase 8: the cabin and the driver's head

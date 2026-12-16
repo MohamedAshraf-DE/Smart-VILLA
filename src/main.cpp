@@ -55,12 +55,14 @@ int main(int argc, char** argv) {
         else if (a == "--cockpit") opt.benchmarkCockpit = true;
         else if (a == "--garage") opt.garageTest = true;
         else if (a == "--edgetest") opt.edgeTest = true;
+        else if (a == "--launchtest") opt.edgeTest = opt.launchTest = true;
         else if (a == "--no-interp") opt.noInterp = true;
         else if (a == "--record") opt.recordDir = next("");
         else if (a == "--keytest") { opt.keytest = true; opt.capture = true; }
         else if (a == "--entrytest") { opt.entryTest = true; opt.capture = true; }
         else if (a == "--cockpittest") { opt.cockpitTest = true; opt.capture = true; }
         else if (a == "--drivetest") { opt.driveTest = true; opt.capture = true; }
+        else if (a == "--resettest") { opt.resetTest = true; opt.capture = true; }
         else if (a == "--look") { opt.looks.push_back(next("")); opt.capture = true; }
         else if (a == "--cinematic") {   // Phase 9.1: [KM/H] = speed of the run-up (default: the sequence's own 38)
             opt.cinematic = true;

@@ -26,7 +26,8 @@
 
 namespace sv {
 
-enum class DayPhase { Day = 0, Sunset = 1, BlueHour = 2, Night = 3, Count = 4 };
+enum class DayPhase { Day = 0, Sunset = 1, BlueHour = 2, Night = 3, RainyDusk = 4, Count = 5 };   // Phase 10: a wet, overcast blue evening (it brings its own rain)
+DayPhase dayPhaseFromName(const std::string& name);   // command line: day, sunset, bluehour, night, rainydusk
 const char* dayPhaseName(DayPhase p);
 
 class VillaScene {

@@ -30,7 +30,7 @@ def textures():
 
 
 def site():
-    S = json.load(open(os.path.join(EX, "pcg", "site.json"))); X0, Z0, W, D = -280.0, -1400.0, 1020.0, 1360.0; w, h = 1536, 2048; F = json.load(open(os.path.join(EX, "forest.json"))); I = np.array(F["instances"]).reshape(-1, 6); sp = np.array(F["species"])[I[:, 0].astype(int)]
+    S = json.load(open(os.path.join(EX, "pcg", "site.json"))); X0, Z0, W, D = -1240.0, -1700.0, 1980.0, 1660.0; w, h = 3072, 2560; F = json.load(open(os.path.join(EX, "forest.json"))); I = np.array(F["instances"]).reshape(-1, 6); sp = np.array(F["species"])[I[:, 0].astype(int)]
     px = lambda x, z: ((x - X0) / W * w, (z - Z0) / D * h); cell = (W / w, D / h)
 
     def splat(mask, radius, weight=1.0):
@@ -41,6 +41,8 @@ def site():
     grass = 1 - np.exp(-(splat(has("grass", "meadow", "celandine"), 1.0) * .55 + splat(has("fern", "periwinkle", "herb"), 1.0) * .25)); m = cv2.imread(os.path.join(EX, "pcg", "site.png"), cv2.IMREAD_UNCHANGED)
     z, x = np.mgrid[0:h, 0:w]; mx = ((x + .5) * cell[0] + X0 - S["x0"]) / S["width"] * m.shape[1]; mz = ((z + .5) * cell[1] + Z0 - S["z0"]) / S["depth"] * m.shape[0]; R = cv2.remap(m[..., 2], mx.astype(np.float32), mz.astype(np.float32), cv2.INTER_LINEAR, borderValue=255).astype(np.float32) / 255 * 127.5; wet = cv2.remap(m[..., 0], mx.astype(np.float32), mz.astype(np.float32), cv2.INTER_LINEAR).astype(np.float32) / 255
     shoulder = np.clip((6.4 - R) / 1.6, 0, 1); grass = np.clip(grass * (.75 + .5 * wet), 0, 1)
+    lit = ndimage.gaussian_filter(np.random.default_rng(11).standard_normal((h, w)).astype(np.float32), 2.6); lit = np.clip(.45 + lit / lit.std() * .38, 0, 1)      # Phase 10: leaves blown against the road's edges
+    leaves = np.maximum(leaves, np.clip((8.5 - R) / 3.5, 0, 1) * lit * .62)
     img = np.dstack([srgb(canopy), srgb(leaves), srgb(grass), shoulder]); cv2.imwrite(os.path.join(EX, "ground_site.png"), (np.clip(img, 0, 1) * 255 + .5).astype(np.uint8)); print("site: canopy %.2f leaves %.2f grass %.2f" % (canopy.mean(), leaves.mean(), grass.mean()))
 
 

@@ -13,7 +13,7 @@ from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__)); EXP = os.path.normpath(os.path.join(HERE, "..", "export"))
 OUT = os.path.join(EXP, "pcg"); os.makedirs(OUT, exist_ok=True)
-X0, Z0, W, D = -280, -1400, 1020, 1360           # = GROUND_RECT of pbr.frag
+X0, Z0, W, D = -1240, -1700, 1980, 1660           # = GROUND_RECT of pbr.frag
 
 h = json.load(open(os.path.join(EXP, "terrain_near.f32.json")))
 H = np.fromfile(os.path.join(EXP, "terrain_near.f32"), np.float32).reshape(h["nz"], h["nx"])
@@ -54,6 +54,12 @@ def pad(p, hl, hw):
 
 blocked = pad(cl["plaza"], cl["plaza"]["length"] / 2 + 1.5, cl["plaza"]["half_width"] + 1.5)
 if cl.get("layby"): blocked |= pad(cl["layby"], cl["layby"]["half_length"] + 1.0, cl["layby"]["half_width"] + 1.0)
+for p in cl.get("houses", []):                                  # Phase 10: the yards, and the water
+    blocked |= pad(dict(cx=p["x"], cz=p["z"], ux=p["fz"], uz=-p["fx"]), p["hl"] + 0.5, p["hw"] + 0.5)
+by = cl["bay"]["y"] + 0.9 if cl.get("bay") else -1e9
+bu = cl["bay"]; bdx, bdz = gx - bu["cx"], gz - bu["cz"]; ba, bb = bdx * bu["ux"] + bdz * bu["uz"], -bdx * bu["uz"] + bdz * bu["ux"]
+blocked |= (Y < by) & (np.abs(ba) < 235 + .22 * np.maximum(bb, 0)) & (bb > -195)
+sea = np.array([s["sea"] for s in S]); blocked |= ndimage.maximum_filter1d(sea, 21)[k] & (d < 12.0)         # the bridge and its ends stay clear
 blocked |= (wall[k, side] > 0) & (d < 8.5)                      # wall faces and their foot
 blocked |= (bridge[k] | shed[k]) & (d < 7.0)
 ground = region & ~blocked & (gz < -56) & (d > 4.55)

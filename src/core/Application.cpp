@@ -18,7 +18,7 @@
 #include <windows.h>
 
 namespace sv {
-namespace villa { const std::vector<glm::vec3>& mountainRoute(); }
+namespace villa { const std::vector<glm::vec3>& mountainRoute(); bool onEstateRoad(float x, float z); }
 
 static Application* g_app = nullptr;
 
@@ -263,7 +263,7 @@ int Application::run(int argc, char** argv) {
     m_showHelp = !m_opt.capture && m_opt.benchmarkSeconds <= 0.0 && m_opt.recordDir.empty() && !m_opt.cinematic;
     if (interactiveSession() && !m_opt.cinematic) startWake();   // Phase 7: every interactive session begins in bed
     if (m_opt.cinematic) {
-        const DayPhase p = m_opt.phase == "sunset" ? DayPhase::Sunset : m_opt.phase == "bluehour" ? DayPhase::BlueHour : m_opt.phase == "night" ? DayPhase::Night : DayPhase::Day;
+        const DayPhase p = dayPhaseFromName(m_opt.phase);
         m_villa.setPhase(m_scene, p, 0.0f);
         if (!m_opt.cinematicRun()) replaySilentHill();
     }
@@ -833,6 +833,16 @@ void Application::updateWeather(float dt) {
     w.cameraVelocity = m_eyeVel;
     w.car = m_car.bound();
     if (w.car) w.carInv = glm::inverse(m_car.bodyMatrix());   // the driver's eye is at (0.37, 1.07, -0.10) in this frame
+    {   // Phase 10: motion blur and a wet lens, for the driver's own cameras outside the car
+        RenderSettings& rs = m_renderer->settings;
+        const bool own = m_driving && !m_sh.cinematic() && m_sh.phase() != SilentHillEvent::Phase::PreRoll;
+        const float v = std::abs(m_car.speed());
+        rs.motionBlur = own && m_motionBlurOn ? std::clamp((v - 0.5f) / 4.0f, 0.0f, 1.0f) * (m_car.cockpit() ? 0.7f : 1.0f) : 0.0f;
+        const float want = own && !m_car.cockpit() ? rain : 0.0f;   // under trees the leaves drip
+        m_lens = own && !m_car.cockpit() ? m_lens + (want - m_lens) * std::min(1.0f, dt / (want > m_lens ? 1.8f : 5.0f)) : 0.0f;
+        rs.lensDrops = m_lens;
+        rs.lensWind = std::clamp(v / 32.0f, 0.0f, 1.0f);
+    }
     if (audio::active()) {
         // under a roof (the cover map has a surface above the head): muffled; in the
         // driver's seat: the patter on the car roof
@@ -873,7 +883,7 @@ void Application::enterCar() {
     audio::play(audio::Sfx::EngineStart, 0.8f);
     if (m_carMusicResume) audio::carMusicPause(false);   // the stereo carries on where it stopped
     m_carMusicResume = false;
-    toast("Driving: W/S throttle & brake/reverse, A/D steer, Space hand brake, C seat view, V bonnet camera, L lights, I interior lights, PgUp/PgDn seat height, R remote, J wind, "
+    toast("Driving: W/S throttle & brake/reverse, A/D steer, Space hand brake, C seat view, V bonnet camera, L lights, I interior lights, PgUp/PgDn seat height, R remote, Z back on the road after a crash, J wind, "
           "1-4 music, M music on/off, E get out");
 }
 
@@ -894,6 +904,95 @@ void Application::exitCar() {
     audio::setEngine(false, 800.0f, 0.0f);
     audio::play(audio::Sfx::CarDoor);
     toast("Parked. E near the driver's door to drive again");
+}
+
+// ---------------------------------------------------------------------------------
+// Phase 10.2: back on the road after a crash (Z while driving)
+// ---------------------------------------------------------------------------------
+// Every frame on the wheels on a road notes the place. On the mountain road that is the route
+// sample, the lane and the direction of travel, so the car returns to the middle of its lane; on
+// the estate's roads, the driveway and the plaza it is a trail of the car's own poses.
+void Application::trackRoadSpot() {
+    const VehicleState& v = m_car.vehicle();
+    int grounded = 0, paved = 0;
+    for (int i = 0; i < 4; ++i) { grounded += v.contact[i] ? 1 : 0; paved += v.paved[i] ? 1 : 0; }
+    if (grounded < 3 || (v.rotation * glm::vec3(0, 1, 0)).y < 0.85f) return;
+    const glm::vec3 p = v.position, nose = m_car.forward();
+    const auto& r = villa::mountainRoute();
+    size_t at = r.size();
+    float best = 3.5f * 3.5f;   // half the paved width
+    for (size_t i = 0; i < r.size(); ++i) {
+        const float dx = r[i].x - p.x, dz = r[i].z - p.z, d = dx * dx + dz * dz;
+        if (d < best && std::abs(r[i].y - p.y) < 1.0f) { best = d; at = i; }
+    }
+    if (at > 0 && at + 1 < r.size()) {
+        const glm::vec2 t = glm::normalize(glm::vec2(r[at + 1].x - r[at - 1].x, r[at + 1].z - r[at - 1].z));
+        const float along = glm::dot(glm::vec2(nose.x, nose.z), t);
+        // the direction only changes while really driving the other way, not while spinning after a hit
+        const bool elsewhere = !m_spot.known || !m_spot.route || std::abs(static_cast<int>(at) - static_cast<int>(m_spot.station)) > 60;
+        if (elsewhere || (v.speed > 4.0f && std::abs(v.bodySlip) < 0.25f && std::abs(along) > 0.7f))
+            m_spot.way = along >= 0.0f ? 1.0f : -1.0f;
+        m_spot.side = (p.x - r[at].x) * t.y - (p.z - r[at].z) * t.x >= 0.0f ? 1.0f : -1.0f;
+        m_spot.station = at;
+        m_spot.known = m_spot.route = true;
+        m_spot.trail.clear();
+        return;
+    }
+    const bool plaza = !r.empty() && paved >= 3 && glm::distance(p, r.back()) < 34.0f;
+    if ((!plaza && !villa::onEstateRoad(p.x, p.z)) || std::abs(v.bodySlip) > 0.35f) return;
+    // never in the way of the gate or the garage door: they may have closed since
+    if (p.x > 8.0f && p.x < 19.0f && (std::abs(p.z + 38.0f) < 3.2f || std::abs(p.z + 5.7f) < 3.2f)) return;
+    auto& trail = m_spot.trail;
+    const float moved = trail.empty() ? 1e9f : glm::distance(trail.back().pos, p);
+    if (moved < 2.0f) return;
+    if (moved > 25.0f) trail.clear();   // set down somewhere else
+    if (trail.size() >= 40) trail.erase(trail.begin());
+    trail.push_back({p, glm::degrees(std::atan2(nose.x, nose.z)), -glm::degrees(std::asin(std::clamp(nose.y, -1.0f, 1.0f)))});
+    m_spot.route = false;
+    m_spot.known = true;
+}
+
+void Application::backOnRoad() {
+    if (!m_driving) return;
+    const glm::vec3 from = m_car.position(), nose = m_car.forward();
+    RoadSpot::Pose to{from, glm::degrees(std::atan2(nose.x, nose.z)), 0.0f};   // never on a road yet: upright where it is
+    if (m_spot.known && m_spot.route) {
+        const auto& r = villa::mountainRoute();
+        const size_t i = std::clamp<size_t>(m_spot.station, 3, r.size() - 4);
+        const glm::vec3 d = glm::normalize(r[i + 3] - r[i - 3]) * m_spot.way;
+        const glm::vec2 t = glm::normalize(glm::vec2(d.x, d.z)), left = glm::vec2(t.y, -t.x) * m_spot.way;   // left of the route
+        to.pos = r[i] + glm::vec3(left.x, 0.0f, left.y) * (1.75f * m_spot.side);
+        to.yaw = glm::degrees(std::atan2(d.x, d.z));
+        to.pitch = -glm::degrees(std::asin(std::clamp(d.y, -1.0f, 1.0f)));
+    } else if (m_spot.known) {
+        auto& trail = m_spot.trail;   // a few metres before the wall it hit
+        while (trail.size() > 1 && glm::distance(trail.back().pos, from) < 5.0f) trail.pop_back();
+        to = trail.back();
+    }
+    // Onto the surface under the four wheels, with its slope and bank: set down level on a banked
+    // bend, the anti-roll bars throw the car into the air.
+    glm::quat rot = glm::angleAxis(glm::radians(to.yaw), glm::vec3(0, 1, 0)) * glm::angleAxis(glm::radians(to.pitch), glm::vec3(1, 0, 0));
+    const glm::vec3 ahead = rot * glm::vec3(0, 0, 1.45f), aside = rot * glm::vec3(0.83f, 0, 0);
+    glm::vec3 w[4];   // front left, front right, rear left, rear right
+    for (int i = 0; i < 4; ++i) {
+        w[i] = to.pos + ahead * (i < 2 ? 1.0f : -1.0f) + aside * (i % 2 == 0 ? 1.0f : -1.0f);
+        const glm::vec3 top = w[i] + glm::vec3(0.0f, 1.2f, 0.0f);
+        const float f = m_physics.sweepSphere(top, top - glm::vec3(0.0f, 2.4f, 0.0f), 0.1f);
+        if (f > 0.0f && f < 1.0f) w[i].y = top.y - 2.4f * f - 0.1f;
+    }
+    const glm::vec3 z = glm::normalize(w[0] + w[1] - w[2] - w[3]), y = glm::normalize(glm::cross(z, w[0] + w[2] - w[1] - w[3]));
+    if (y.y > 0.9f) {   // on something flat enough to be a road
+        rot = glm::quat_cast(glm::mat3(glm::cross(y, z), y, z));
+        to.pos = (w[0] + w[1] + w[2] + w[3]) * 0.25f;
+    }
+    to.pos += y * 0.05f;
+    m_car.recover(to.pos, rot);
+    m_trailInit = false;                                   // the plants beside the road: no wake across the jump
+    m_car.updateCamera(0.0f, m_in, m_camera, m_scene);
+    m_renderer->cameraCut();
+    audio::play(audio::Sfx::EngineStart, 0.6f);
+    toast("Back on the road");
+    LOG_INFO("car: back on the road at (%.1f, %.1f, %.1f), %.1f m from the crash", to.pos.x, to.pos.y, to.pos.z, glm::distance(from, to.pos));
 }
 
 void Application::remoteOpen() {
@@ -963,6 +1062,7 @@ void Application::onKey(unsigned char k) {
             case 'l': m_car.setLights(!m_car.lightsOn()); toast(std::string("Headlights: ") + onoff(m_car.lightsOn())); return;
             case 'i': toast(std::string("Interior lights: ") + m_car.cycleCabinLights()); return;   // Phase 8
             case 'r': remoteOpen(); return;
+            case 'z': backOnRoad(); return;   // Phase 10.2 (P is the pool lights)
             // Phase 7: the car stereo (keys 1-4 pick a track, M plays / pauses)
             case '1': case '2': case '3': case '4': carMusicKey(k - '1'); return;
             case 'm':
@@ -971,7 +1071,8 @@ void Application::onKey(unsigned char k) {
                 m_shStereo = false;   // Phase 9.1: the driver chose
                 toast(std::string("Music: ") + (audio::carMusicPlaying() ? "playing " + audio::musicTrackTitle(audio::carMusicTrack()) : "paused"));
                 return;
-            case 'b': case 'n': case '\t': case '5': case '6': return;
+            case 'b': m_motionBlurOn = !m_motionBlurOn; toast(std::string("Motion blur: ") + onoff(m_motionBlurOn)); return;   // Phase 10
+            case 'n': case '\t': case '5': case '6': return;
             default: break;
         }
     }
@@ -1007,6 +1108,7 @@ void Application::onKey(unsigned char k) {
             break;
         case 'q':   // Phase 7: rain on / off (eases in and out)
             m_rainTarget = m_rainTarget > 0.5f ? 0.0f : 1.0f;
+            m_duskRain = false;   // the rain is the player's now
             toast(m_rainTarget > 0.5f ? "Rain: starting" : "Rain: stopping");
             m_scene.probesDirty = true;
             break;
@@ -1024,6 +1126,9 @@ void Application::onKey(unsigned char k) {
             DayPhase next = static_cast<DayPhase>((static_cast<int>(m_villa.phase()) + 1) % static_cast<int>(DayPhase::Count));
             m_villa.setPhase(m_scene, next, 4.0f);
             toast(std::string("Time of day: ") + dayPhaseName(next));
+            // Phase 10: the rainy dusk brings the rain with it, and takes it away again
+            if (next == DayPhase::RainyDusk && m_rainTarget < 0.5f) { m_rainTarget = 1.0f; m_duskRain = true; m_scene.probesDirty = true; }
+            else if (next != DayPhase::RainyDusk && m_duskRain) { m_rainTarget = 0.0f; m_duskRain = false; m_scene.probesDirty = true; }
             break;
         }
         case '\t':
@@ -1164,6 +1269,7 @@ void Application::update(float dt) {
         m_car.control(dt, hold ? none : m_in, m_driving);
         m_physics.step(dt);
         m_car.pose(m_scene, m_driving, dt);   // interpolated between the last two physics steps
+        if (m_driving) trackRoadSpot();
         if (m_driving && m_car.cockpit() && m_in.wheel != 0.0f)   // Phase 8: the wheel sets the seat height
             seatToast(m_car.adjustSeat(m_in.wheel > 0.0f ? 1 : -1));
         if (m_driving) m_car.updateCamera(dt, hold ? none : m_in, m_camera, m_scene);
@@ -1246,6 +1352,11 @@ void Application::frame() {
     dt = std::min(dt, 0.1);   // avoid huge steps after a stall (window drag, breakpoint)
     if (m_opt.capture || m_opt.benchmarkSeconds > 0.0) dt = m_opt.capture ? 1.0 / 60.0 : dt;
     if (m_opt.edgeTest) dt = 1.0 / 60.0;            // edge test: one physics step per frame
+    if (m_opt.launchTest) {                         // launch test: the uneven frame times of a real session (~75 fps)
+        static const double ms[] = {13.1, 12.4, 15.8, 11.9, 13.6, 17.2, 12.2, 13.0, 14.7, 11.6, 13.3, 12.8, 19.5};
+        static int i = 0;
+        dt = ms[i++ % 13] * 1e-3;
+    }
     if (m_opt.garageTest) dt = 1.0 / 90.0;          // garage test: a 90 Hz display against 60 Hz physics (exposes judder)
     if (!m_opt.recordDir.empty()) dt = 1.0 / 30.0;   // offline video: fixed 30 fps time step
     if (m_opt.cinematicRun()) dt = 1.0 / 60.0;       // Phase 9.1: its film has 60 fps
@@ -1255,7 +1366,8 @@ void Application::frame() {
 
     if (m_opt.benchmarkSeconds > 0.0) stepBenchmark(dt);
     if (m_opt.garageTest) stepGarage(dt);
-    if (m_opt.edgeTest) stepEdge(dt);
+    if (m_opt.launchTest) stepLaunch();
+    else if (m_opt.edgeTest) stepEdge(dt);
     {
         const auto u0 = std::chrono::steady_clock::now();
         update(static_cast<float>(dt));
@@ -1511,12 +1623,13 @@ void Application::drawOverlay() {
             {"USE", {{"E or click", "what the prompt shows: doors, switches, TV, radio, taps"}, {"U", "Smart Home panel (every room)"},
                      {"E at the car", "get in / out of the Mercedes"}, {"R", "gate / garage remote"}}},
             {"DRIVE", {{"W / S", "throttle / brake, reverse"}, {"A / D", "steer"}, {"Space", "hand brake"},
+                       {"Z", "after a crash: back on the road, right there"},
                        {"C  V", "driver's seat view / bonnet camera"}, {"L  I", "headlights / interior lights"},
                        {"PgUp / PgDn", "seat height (or the mouse wheel in the seat)"}, {"1 2 3 4", "music: play song 1-4 (while driving)"},
-                       {"M", "music on / off (while driving)"}}},
+                       {"M", "music on / off (while driving)"}, {"B", "motion blur on / off (while driving)"}}},
             {"VIEWS", {{"V", "next viewpoint"}, {"B", "cinematic tour (move to take over)"}, {"Y", "replay the arrival at Silent Hill (Enter skips)"}}}};
         static const std::vector<Group> right = {
-            {"LIGHT, TIME & WEATHER", {{"K", "afternoon > sunset > blue hour > night"}, {"Q  J", "rain on / off  /  wind on / off"},
+            {"LIGHT, TIME & WEATHER", {{"K", "afternoon > sunset > blue hour > night > rainy dusk"}, {"Q  J", "rain on / off  /  wind on / off"},
                               {"L / O", "all interior / exterior lights"},
                               {"P / F / T", "pool lights / fireplace / TV"}, {"X  + -", "auto exposure / exposure EV"}}},
             {"SHORTCUTS", {{"1 2 3", "entrance / dining sliders / curtains"}, {"4 5 6", "garage / balcony slider / bedroom door"}}},
@@ -1604,6 +1717,7 @@ void Application::resetDefaults() {
     fresh.manualExposure = m_renderer->settings.manualExposure;
     m_renderer->settings = fresh;
     m_captureOverlay = m_showHelp = m_showStats = false; m_wakeT = -1.0f; m_wakeHold = false;
+    if (m_lookDrive) { m_lookDrive = m_driving = false; m_car.setAutopilot(false); }
     m_rainTarget = m_rain = m_wet = m_opt.rain ? 1.0f : 0.0f;
     for (Interactive& it : m_animator.items()) m_animator.set(it.key, false, true);
     m_animator.set("curtainL", true, true);
@@ -1647,6 +1761,7 @@ void Application::buildCaptureScript() {
     if (m_opt.entryTest) { buildEntryTest(); return; }
     if (m_opt.cockpitTest) { buildCockpitTest(); return; }
     if (m_opt.driveTest) { buildDriveTest(); return; }
+    if (m_opt.resetTest) { buildResetTest(); return; }
 
     // --- quick shots from the command line: --look "ex,ey,ez;tx,ty,tz;fov;phase;name"
     if (!m_opt.looks.empty()) {
@@ -1672,7 +1787,7 @@ void Application::buildCaptureScript() {
             std::sscanf(f[1].c_str(), "%f,%f,%f", &t.x, &t.y, &t.z);
             glm::vec3 d = glm::normalize(t - e);
             CameraBookmark b{f[4], e, glm::degrees(std::atan2(d.x, -d.z)), glm::degrees(std::asin(d.y)), static_cast<float>(std::atof(f[2].c_str()))};
-            DayPhase p = f[3] == "sunset" ? DayPhase::Sunset : f[3] == "bluehour" ? DayPhase::BlueHour : f[3] == "night" ? DayPhase::Night : DayPhase::Day;
+            DayPhase p = dayPhaseFromName(f[3]);
             std::vector<std::string> open;   // optional 6th field: interactives to switch on / open ("tv,garage")
             if (f.size() > 5) { std::stringstream os(f[5]); for (std::string k; std::getline(os, k, ',');) open.push_back(k); }
             add(f[4], [=] {
@@ -1687,13 +1802,30 @@ void Application::buildCaptureScript() {
                             m_car.park(lane + glm::vec3(0.0f, 0.12f, 0.0f), glm::degrees(std::atan2(d.x, d.z)));
                             m_car.setLights(true);
                         }
+                    } else if (k.rfind("drive@", 0) == 0) {   // Phase 10: the player's chase view at speed, started at a station (m)
+                        const auto& R = villa::mountainRoute();
+                        const size_t i = static_cast<size_t>(std::max(0.0, std::atof(k.c_str() + 6)));
+                        if (i + 1 < R.size() && m_car.bound()) {
+                            const glm::vec3 d = glm::normalize(glm::vec3(R[i + 1].x - R[i].x, 0.0f, R[i + 1].z - R[i].z));
+                            m_car.park(R[i] + glm::vec3(d.z, 0.1f, -d.x) * glm::vec3(1.75f, 1.0f, 1.75f), glm::degrees(std::atan2(d.x, d.z)), 15.0f);
+                            m_opt.mountainDrive = true;
+                            m_autoWaypoint = 8 + static_cast<int>(i) / 4 + 2;
+                            m_driving = true;
+                            m_lookDrive = true;
+                            m_lens = 1.0f;
+                            m_car.setLights(p != DayPhase::Day);
+                            m_camera.setMode(Camera::Mode::Follow);
+                            m_car.resetCamera();
+                        }
                     } else if (k == "rain") m_rainTarget = m_rain = m_wet = 1.0f;   // Phase 7: full rain, soaked surfaces
                     else m_animator.set(k, true, true);
                 }
-                m_camera.setMode(Camera::Mode::FirstPerson); m_camera.noclip = true;
-                m_camera.setPose(b.position, b.yawDeg, b.pitchDeg); m_camera.flyTo(b, 0.001f);
+                if (!m_lookDrive) {
+                    m_camera.setMode(Camera::Mode::FirstPerson); m_camera.noclip = true;
+                    m_camera.setPose(b.position, b.yawDeg, b.pitchDeg); m_camera.flyTo(b, 0.001f);
+                }
                 m_scene.probesDirty = true; m_renderer->resetExposure();
-            }, f.size() > 5 && f[5].find("car@") != std::string::npos ? 300 : 40);   // a placed car settles on its springs first
+            }, f.size() > 5 && f[5].find("car@") != std::string::npos ? 300 : f.size() > 5 && f[5].find("drive@") != std::string::npos ? 110 : 40);   // a placed car settles on its springs first
         }
         add("__done", [=] { glutLeaveMainLoop(); }, 1);
         return;
@@ -2026,6 +2158,63 @@ void Application::buildDriveTest() {
     m_shots.push_back({"__done", [this] { writeValidationReport(); glutLeaveMainLoop(); }, 1});
 }
 
+// --resettest (Phase 10.2): the closed gate, runs off the road at four places and a roll-over, each
+// followed by Z through the keyboard callback; then W, to see that the car drives on. Logs where
+// the car was, where it stands again and how upright it is; frames in screenshots/phase10/reset/.
+void Application::buildResetTest() {
+    m_captureDir = paths::output("screenshots") + "phase10/reset/";
+    std::filesystem::create_directories(m_captureDir);
+    auto press = [](unsigned char k) { Win32Keyboard::msgVk = 0x10000; sKeyDown(k, 0, 0); sKeyUp(k, 0, 0); };
+    auto down = [](unsigned char k) { Win32Keyboard::msgVk = 0x10000; sKeyDown(k, 0, 0); };
+    auto up = [](unsigned char k) { Win32Keyboard::msgVk = 0x10000; sKeyUp(k, 0, 0); };
+    auto step = [this](const std::string& name, std::function<void()> act, int frames) {
+        m_shots.push_back({name, [this, act] { m_captureOverlay = true; if (act) act(); }, frames});
+        m_shots.push_back({"__state_" + name, [this, name] {
+            const glm::vec3 c = m_car.position(), f = m_car.forward();
+            const auto& r = villa::mountainRoute();
+            size_t i = 0;
+            for (size_t k = 0; k < r.size(); ++k) if (glm::distance(r[k], c) < glm::distance(r[i], c)) i = k;
+            const glm::vec3 t = r.size() > 2 ? glm::normalize(r[std::min(i + 1, r.size() - 1)] - r[i > 0 ? i - 1 : 0]) : glm::vec3(0, 0, 1);
+            LOG_INFO("reset %-16s car (%.1f, %.2f, %.1f) %.1f km/h up %.2f | route sample %zu, %.1f m away, nose along it %.2f | toast \"%s\"", name.c_str(),
+                     c.x, c.y, c.z, m_car.speedKmh(), (m_car.vehicle().rotation * glm::vec3(0, 1, 0)).y, i, r.empty() ? 0.0f : glm::distance(r[i], c), glm::dot(f, t), m_toast.c_str());
+        }, 1});
+    };
+    auto onRoute = [this](size_t i, float way, float turnDeg, float speed) {   // in the left lane, turned towards the edge
+        const auto& r = villa::mountainRoute();
+        const glm::vec3 d = glm::normalize(r[i + 1] - r[i]) * way;
+        m_car.park(r[i] + glm::vec3(d.z, 0.0f, -d.x) * 1.75f + glm::vec3(0.0f, 0.25f, 0.0f), glm::degrees(std::atan2(d.x, d.z)) + turnDeg, speed);
+        m_car.clearEffects();
+        m_car.resetCamera();
+    };
+    step("r00_get_in", [this] { enterCar(); }, 30);
+    // down the driveway into the closed gate
+    step("r01_gate_run", [=] { down('w'); }, 260);
+    step("r02_gate_z", [=] { up('w'); press('z'); }, 60);
+    if (villa::mountainRoute().size() > 5000) {
+        int n = 0;
+        for (size_t i : {size_t(400), size_t(1500), size_t(3000), size_t(4500)})
+            for (float way : {1.0f, -1.0f}) {
+                const std::string s = "r1" + std::to_string(n++) + "_";
+                step(s + "driving", [=] { onRoute(i, way, 0.0f, 14.0f); down('w'); }, 40);
+                step(s + "off", [=] { down(n % 2 ? 'a' : 'd'); }, 200);
+                step(s + "z", [=] { up('w'); up('a'); up('d'); press('z'); }, 60);
+                step(s + "drive_on", [=] { down('w'); }, 60);
+                step(s + "stop", [=] { up('w'); down(' '); }, 60);
+                step(s + "ready", [=] { up(' '); }, 2);
+            }
+        step("r30_on_road", [=] { onRoute(2500, 1.0f, 0.0f, 0.0f); }, 60);
+        step("r31_rolled", [this] {   // dropped on its roof
+            const glm::vec3 p = m_car.position(), f = m_car.forward();
+            m_physics.resetVehicle(p + glm::vec3(0.0f, 1.8f, 0.0f), glm::angleAxis(std::atan2(f.x, f.z), glm::vec3(0, 1, 0)) * glm::angleAxis(3.1f, glm::vec3(0, 0, 1)));
+        }, 90);
+        step("r32_rolled_z", [=] { press('z'); }, 60);
+        step("r33_drive_on", [=] { down('w'); }, 90);
+        step("r34_z_moving", [=] { press('z'); }, 1);   // at speed, with W held
+        step("r35_release", [=] { up('w'); }, 30);
+    }
+    m_shots.push_back({"__done", [] { glutLeaveMainLoop(); }, 1});
+}
+
 void Application::buildCockpitTest() {
     m_captureDir = paths::output("screenshots") + "phase8/cockpit/";
     auto special = [](int k) { sSpecialDown(k, 0, 0); sSpecialUp(k, 0, 0); };
@@ -2122,6 +2311,7 @@ void Application::stepCapture() {
     if (m_shotIndex >= m_shots.size()) return;
     Shot& s = m_shots[m_shotIndex];
     if (m_shotFrame == 0 && s.setup) s.setup();
+    if (m_lookDrive) stepAutopilot();
     if (++m_shotFrame >= s.frames) {
         if (s.file.rfind("__", 0) != 0) {
             m_renderer->saveScreenshot(m_captureDir + s.file + ".png");
@@ -2242,6 +2432,69 @@ void Application::Smooth::add(const glm::vec3& x) {
 // speed and acceleration, pitch / roll and wheel contact / suspension length, next to the
 // height of the ground under each wheel. Summary per run: how far the body fell relative
 // to the ground step, the peak vertical acceleration and the frames with a wheel in the air.
+// Phase 10.1: full throttle from a standstill on the driveway, then on the mountain road
+// (the third time braking to a stop and backing up),
+// with every frame's motion written to logs/launch.csv (what the eye sees:
+// speed, body pitch, camera distance and height) for judging how the car pulls away.
+void Application::stepLaunch() {
+    static int run = -1, n = 0;
+    static double t0 = 0.0;
+    static FILE* f = nullptr;
+    if (!m_car.bound()) { glutLeaveMainLoop(); return; }
+    if (run < 0) {
+        if (++n < 60) return;
+        f = std::fopen((paths::output("logs") + "launch.csv").c_str(), "w");
+        if (!f) { LOG_ERROR("launch test: cannot write logs/launch.csv"); glutLeaveMainLoop(); return; }
+        std::fprintf(f, "run,t,speed,dist,gear,rpm,slip,pitch_body,pitch_visual,y,cam_dist,cam_h,cam_pitch,fov,roll,side\n");
+        n = 0;
+        run = 0;
+    }
+    if (n == 0) {
+        if (run >= 3) { std::fclose(f); glutLeaveMainLoop(); ++run; return; }
+        glm::vec3 p(13.0f, 0.05f, -14.0f);
+        float yaw = 180.0f;
+        const auto& r = villa::mountainRoute();
+        if (run >= 1) {   // the straightest 110 m of the mountain road, left lane
+            float best = 1e9f;
+            for (size_t i = 0; i < r.size(); i += 4) {
+                size_t e = i;
+                float len = 0.0f, off = 0.0f;
+                while (e + 1 < r.size() && len < 110.0f) { len += glm::distance(r[e], r[e + 1]); ++e; }
+                if (len < 110.0f) break;
+                const glm::vec3 d = glm::normalize(r[e] - r[i]);
+                for (size_t k = i; k <= e; ++k) off = std::max(off, std::abs((r[k].x - r[i].x) * d.z - (r[k].z - r[i].z) * d.x));
+                if (off >= best) continue;
+                best = off;
+                p = r[i] + glm::vec3(d.z, 0.1f, -d.x) * glm::vec3(1.75f, 1.0f, 1.75f);
+                yaw = glm::degrees(std::atan2(d.x, d.z));
+            }
+            LOG_INFO("launch test: mountain road at (%.1f, %.1f, %.1f), %.2f m off a straight line", p.x, p.y, p.z, best);
+        }
+        m_car.park(p, yaw);
+        if (!m_driving) enterCar();
+        m_car.resetCamera();
+        t0 = m_time;
+    }
+    static double shown = 0.0;             // the time of the frame logged here: the last one drawn
+    const double t = (n == 0 ? t0 : shown) - t0 - 2.0;   // 2 s to settle on the springs
+    shown = m_time;
+    // the third run pulls away, brakes to a stop and backs up
+    m_car.setAutopilot(true, t < 0.0 ? 0.0f : run == 2 && t > 2.0 ? -1.0f : 1.0f, 0.0f, t < 0.0 ? 1.0f : 0.0f);
+    static glm::vec3 p0;
+    const VehicleState& s = m_car.vehicle();
+    const glm::vec3 c = m_camera.position() - s.position, fw = s.rotation * glm::vec3(0, 0, 1);
+    if (t < 0.0) p0 = s.position;
+    float slip = 0.0f;
+    for (float x : s.slip) slip = std::abs(x) > std::abs(slip) ? x : slip;
+    if (t > -0.3)
+        std::fprintf(f, "%d,%.4f,%.4f,%.4f,%d,%.0f,%.3f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.3f,%.5f,%.5f\n", run, t, s.speed, glm::length(s.position - p0), s.gear, s.rpm, slip,
+                     glm::degrees(std::asin(std::clamp(-fw.y, -1.0f, 1.0f))), glm::degrees(m_car.bodyPitch()), s.position.y, -glm::dot(c, glm::normalize(glm::vec3(fw.x, 0, fw.z))), c.y,
+                     glm::degrees(std::asin(std::clamp(m_camera.forward().y, -1.0f, 1.0f))), m_camera.fovDeg(),
+                     glm::degrees(std::asin(std::clamp((s.rotation * glm::vec3(1, 0, 0)).y, -1.0f, 1.0f))), glm::dot(s.position - p0, glm::normalize(glm::vec3(fw.z, 0, -fw.x))));
+    ++n;
+    if (t > (run == 0 ? 2.0 : 7.0)) { n = 0; ++run; }
+}
+
 void Application::stepEdge(double) {
     if (!m_car.bound()) return;
     struct Run { const char* name; glm::vec3 start; float yaw; float distance; float speed = 5.0f; };

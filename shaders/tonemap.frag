@@ -21,6 +21,8 @@ uniform float uVignette;
 layout(binding = 2) uniform sampler2D uDepth;
 uniform vec4  uDof;               // Phase 9.1: x focus distance (m), y largest blur radius (px, 0 = off), zw depth -> metres
 uniform vec3  uWake;              // Phase 7 wake-up: x eyelid closure 0..1, y dim 0..1, z blur radius (px)
+layout(binding = 3) uniform sampler2D uScene;   // Phase 10: the sharp frame with mipmaps
+uniform vec4  uLens;              // Phase 10: x rain on the lens 0..1, y time (s), z air speed 0..1, w 1 = allowed
 in vec2 vUV;
 layout(location = 0) out vec4 outColor;
 
@@ -65,6 +67,44 @@ float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.545
 float metres(vec2 uv) { return uDof.w / (texture(uDepth, uv).r * 2.0 - 1.0 + uDof.z); }
 float blurAt(float z) { return uDof.y * clamp(abs(z - uDof.x) / max(z, 0.1) * 1.15 - 0.06, 0.0, 1.0); }
 
+// Phase 10: rain on the lens of the chase camera. Each cell of a screen grid holds at most one drop,
+// which lands, stays a few seconds, creeps outwards in the airstream and dries up. A drop is a strong
+// little lens: it shows the scene upside down, blurred, with a dark rim. xy = direction from the
+// drop's centre (1 at the edge), z coverage, w radius in screen heights.
+vec4 lhash(vec2 p, float s) { vec4 q = fract(vec4(p.xyxy) * vec4(0.1031, 0.1030, 0.0973, 0.1099) + s * 0.137); q += dot(q, q.wzxy + 33.33); return fract((q.xxyz + q.yzzw) * q.zywx); }
+vec4 lensLayer(vec2 p, vec2 mid, float cells, float share, float seed) {
+    vec2 q = p * cells, id = floor(q), f = fract(q) - 0.5;
+    vec4 h = lhash(id, seed);
+    float life = uLens.y * (0.10 + 0.14 * h.x) * (1.0 + uLens.z) + h.y * 23.0, n = floor(life), a = fract(life);
+    vec4 g = lhash(id + n * 7.3, seed + 3.1);
+    if (g.x > share * uLens.x) return vec4(0.0);
+    float r = mix(0.07, 0.27, g.y * g.y) * smoothstep(0.0, 0.03, a) * (1.0 - smoothstep(0.55, 1.0, a) * 0.85);
+    vec2 out_ = (id + 0.5) / cells - mid;
+    float ol = max(length(out_), 0.05);
+    out_ /= ol;
+    vec2 c = (g.zw - 0.5) * 0.42 + out_ * 0.16 * uLens.z * a;
+    vec2 d = f - c;
+    // blown along the glass at speed: longer away from the centre of the picture
+    float along = dot(d, out_), stretch = 1.0 + uLens.z * smoothstep(0.15, 0.8, ol) * 0.9;
+    d += out_ * along * (1.0 / stretch - 1.0);
+    d /= r * (1.0 + 0.13 * (sin(atan(d.y, d.x) * 2.0 + g.z * 6.28) + 0.6 * sin(atan(d.y, d.x) * 3.0 + g.w * 6.28)) * (1.0 - 0.5 * uLens.z));
+    float l = length(d);
+    return l < 1.0 ? vec4(d, 1.0 - smoothstep(0.80, 1.0, l), r / cells) : vec4(0.0);
+}
+vec3 lensDrops(vec3 c) {
+    vec2 sz = vec2(textureSize(uHDR, 0)), p = vUV * vec2(sz.x / sz.y, 1.0), mid = vec2(0.5 * sz.x / sz.y, 0.5);
+    vec4 d = lensLayer(p, mid, 6.0, 0.17, 1.0);
+    if (d.z <= 0.0) d = lensLayer(p + 0.37, mid + 0.37, 13.0, 0.13, 2.0);
+    if (d.z <= 0.0) d = lensLayer(p + 0.11, mid + 0.11, 31.0, 0.10, 4.0);
+    if (d.z <= 0.0) return c;
+    float l = length(d.xy);
+    vec2 uv = vUV - d.xy * (0.09 + 0.16 * l * l) * vec2(sz.y / sz.x, 1.0) * (1.0 + d.w * 8.0);
+    uv = 0.5 - abs(0.5 - abs(uv));     // mirrored at the border
+    vec3 s = textureLod(uScene, uv, 2.6).rgb;
+    s *= mix(1.06, 0.58, smoothstep(0.55, 1.0, l));
+    return mix(c, s, d.z * 0.85);
+}
+
 void main() {
     vec3 c = texture(uHDR, vUV).rgb;
     if (uRawDebug == 1) { outColor = vec4(linearToSRGB(c), 1.0); return; }
@@ -102,6 +142,7 @@ void main() {
         }
         c = acc / sum;
     }
+    if (uLens.x * uLens.w > 0.01) c = lensDrops(c);
     c = mix(c, texture(uBloom, vUV).rgb, uBloomStrength);
 
     float exposure = uAutoExposure == 1 ? autoExposure : uManualExposure;

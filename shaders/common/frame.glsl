@@ -32,6 +32,7 @@ layout(std140, binding = 0) uniform FrameData {
     mat4 uCarFrame;        // world -> car body frame (x left, y up, z forward; origin at the road)
     vec4 uCarInfo;         // x 1 = the car is in the scene, y strength of the local mist at the camera (Phase 9), z the Silent Hill region 0..1, w headlights on (Phase 9.1)
     vec4 uFog2;            // Phase 8.1: x mountain factor (0 on the estate), y height-fog base (m), z falloff (m), w density
+    vec4 uFog3;            // Phase 10: mist over the bay: x density at the water (0 away from it), y water level (m), z falloff (m), w step of the reflection dither (changes every frame under TAA)
 };
 
 // Interior light probes (one per room). Box-shaped influence volumes.

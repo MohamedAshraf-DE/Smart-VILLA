@@ -24,7 +24,7 @@ Design rules (Japanese mountain road, design speed 40-50 km/h):
     fill slopes 1:1.5, a 0.5 m concrete U-ditch on the cut side, guardrails on fills > 1.2 m
     and on the outside of tight bends
 """
-import json, math, os, sys
+import json, math, os, re, sys
 import numpy as np
 from scipy import interpolate, ndimage, spatial
 
@@ -96,6 +96,50 @@ def relief(x, z):
         far = far + band * h * (0.55 + 0.45 * fbm(x, z, sc, 4, sd, ridged=True))
     # a valley opening to the south-west keeps a window to the sea from the upper road
     return rise + ridges + hills + far
+
+# Phase 10: the bay. Past the old summit the road crosses an arm of water on a long low bridge. It lies in
+# the mountains (an inlet's worth of water at 211 m, its far arm lost in the mist): the real sea is 230 m
+# below, several kilometres of road away. Local axes: a along the bridge, b to its right (north).
+BAY_C, BAY_U, BAY_Y = (-420.0, -1449.0), (-0.9532, -0.3023), 211.0
+BAY_ISLES = [(-70.0, -62.0, 13.0), (84.0, 118.0, 24.0), (-30.0, 250.0, 34.0)]      # rocky islets with pines: a, b, radius
+
+
+def bay_sdf(x, z):
+    """Distance from the shoreline in metres, negative on the water (approximate, with coves and points)."""
+    x = np.asarray(x, dtype=np.float64); z = np.asarray(z, dtype=np.float64)
+    dx, dz = x - BAY_C[0], z - BAY_C[1]
+    a = dx * BAY_U[0] + dz * BAY_U[1]
+    b = -dx * BAY_U[1] + dz * BAY_U[0]
+    r = 70.0
+    qa = np.abs(a) - (188.0 + 0.22 * np.maximum(b, 0.0) - r)
+    qb = np.abs(b - 235.0) - (383.0 - r)
+    s = np.hypot(np.maximum(qa, 0), np.maximum(qb, 0)) + np.minimum(np.maximum(qa, qb), 0) - r
+    s = s + fbm(x, z, 95.0, 3, 71) * 30.0 * sstep(20.0, 75.0, np.abs(b)) + fbm(x, z, 14.0, 2, 77) * 2.2
+    for ia, ib, ir in BAY_ISLES:
+        s = np.maximum(s, ir + fbm(x, z, 17.0, 2, 79) * 6.0 - np.hypot(a - ia, (b - ib) * 1.35))
+    return s
+
+
+def bay_box(x, z):
+    """1 around the bay, where low ground means shore; 0 elsewhere (the hillside below the road is lower still)"""
+    dx, dz = x - BAY_C[0], z - BAY_C[1]
+    a, b = dx * BAY_U[0] + dz * BAY_U[1], -dx * BAY_U[1] + dz * BAY_U[0]
+    return ((np.abs(a) < 235.0 + 0.22 * np.maximum(b, 0.0)) & (b > -195.0) & (b < 670.0)).astype(float)
+
+
+def basin(x, z, h):
+    """Carves the bay into the land h: floor, beach, slopes rising from it, and a wooded rim that keeps
+    the water in where the hillside beyond falls away."""
+    near = (np.abs(x - BAY_C[0]) < 700.0) & (np.abs(z - BAY_C[1] + 235.0) < 900.0)
+    if not np.any(near):
+        return h
+    s = np.full(np.shape(h), 1e4); s[near] = bay_sdf(np.broadcast_to(x, np.shape(h))[near], np.broadcast_to(z, np.shape(h))[near])
+    o = np.maximum(s, 0.0)
+    up = BAY_Y + 0.15 + 0.11 * np.minimum(o, 12.0) + 0.55 * np.maximum(o - 12.0, 0.0)
+    lo = BAY_Y + 0.15 + 0.09 * np.minimum(o, 12.0) + 0.32 * np.clip(o - 12.0, 0.0, 45.0) - 0.62 * np.maximum(o - 66.0, 0.0)
+    floor = BAY_Y + 0.15 - np.minimum(np.maximum(-s, 0.0) * 0.24, 7.0)
+    return np.where(s < 0.0, floor, np.maximum(np.minimum(h, up), lo))
+
 
 CONFORM = None   # set in main(): the landform re-anchored to the road (see conform())
 
@@ -170,7 +214,13 @@ def natural(x, z):
     out = np.empty(xf.shape)
     B_ = 150000
     for a in range(0, len(xf), B_):
-        out[a:a + B_] = natural_conformed(xf[a:a + B_], zf[a:a + B_]) - gully(xf[a:a + B_], zf[a:a + B_])
+        xb, zb = xf[a:a + B_], zf[a:a + B_]
+        # far from any road the conforming weights are zero: the raw land as it is (much faster)
+        far_ = np.ones(len(xb), bool) if CONFORM is None else CONFORM[0].query(np.c_[xb, zb], distance_upper_bound=175.0)[0] > 170.0
+        hb = np.empty(len(xb))
+        if far_.any(): hb[far_] = raw_natural(xb[far_], zb[far_])
+        if (~far_).any(): hb[~far_] = natural_conformed(xb[~far_], zb[~far_])
+        out[a:a + B_] = basin(xb, zb, hb - gully(xb, zb))
     return out.reshape(shp)
 
 
@@ -266,6 +316,15 @@ WAYPOINTS = [
 # the scenic lay-by where the first section used to end: beside the ridge road on the valley side
 LAYBY_AT = (226.0, -505.0)
 LAYBY_LEN, LAYBY_W, LAYBY_R = 42.0, 8.5, 6.0
+# Phase 10: on from the old summit plaza: down to the bay, across it, and into the woods on the other side.
+# A separate curve joined at the last sample, so every station before it stays where it was.
+BEYOND = [(80.0, -1256.0), (30.0, -1265.0), (-20.0, -1284.0), (-66.0, -1313.0), (-112.0, -1341.0), (-162.0, -1363.5),
+          (-215.0, -1383.9), (-318.0, -1416.6), (-420.0, -1449.0), (-522.0, -1481.4), (-625.0, -1514.0),                # the bridge
+          (-668.0, -1525.0), (-712.0, -1523.0), (-752.0, -1502.0), (-786.0, -1470.0), (-826.0, -1449.0), (-872.0, -1453.0),
+          (-908.0, -1482.0), (-942.0, -1516.0), (-986.0, -1535.0), (-1034.0, -1530.0), (-1080.0, -1511.0)]
+BRIDGE_Y = 217.0
+# houses beside the road: station past the old summit, side (+1 left), model, length and width of the level yard
+HOUSES = [(26.0, -1, "house_a", 12.0, 8.5), (935.0, 1, "house_b", 11.0, 7.5), (990.0, -1, "house_a", 11.0, 7.5), (1112.0, 1, "house_c", 11.0, 7.5)]
 EXT_S0 = 760.0      # station where the extension's steady climb takes over (past the lay-by)
 
 
@@ -302,6 +361,33 @@ def build_route():
     tx, tz = dx / sp, dz / sp
     kappa = (dx * ddz - dz * ddx) / sp ** 3     # > 0: turning towards +z x +x ... sign fixed below
     return st, np.asarray(x), np.asarray(z), tx, tz, kappa
+
+
+def beyond(st, x, z, tx, tz, kappa, y):
+    """The old route + BEYOND. Returns the joined arrays (1 m samples) and the old length."""
+    p = np.array([(x[-1], z[-1])] + BEYOND)
+    d = np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]
+    cs = interpolate.CubicSpline(d, p, bc_type=((1, (tx[-1], tz[-1])), (2, (0.0, 0.0))))
+    u = np.linspace(0, d[-1], 30000)
+    q = cs(u)
+    arc = np.r_[0, np.cumsum(np.hypot(*np.diff(q, axis=0).T))]
+    sn = np.arange(1.0, arc[-1], DS)
+    ui = np.interp(sn, arc, u)
+    (nx_, nz_), (d1x, d1z), (d2x, d2z) = cs(ui).T, cs(ui, 1).T, cs(ui, 2).T
+    sp = np.hypot(d1x, d1z)
+    kn = (d1x * d2z - d1z * d2x) / sp ** 3
+    # heights: level off the summit, the bridge dead level, then gently up through the woods
+    over = (np.abs((nx_ - BAY_C[0]) * BAY_U[0] + (nz_ - BAY_C[1]) * BAY_U[1]) < 222.0)
+    b0, b1 = sn[over][0], sn[over][-1]
+    kx = [0.0, 40.0, b0 * 0.55, b0 - 15.0, b1 + 15.0, b1 + 90.0, b1 + 230.0, b1 + 350.0, b1 + 430.0, sn[-1]]
+    ky = [y[-1], y[-1], 218.0, BRIDGE_Y, BRIDGE_Y, 218.2, 224.0, 227.2, 227.6, 227.6]
+    yn = interpolate.PchipInterpolator(kx, ky)(sn)
+    j = len(st)
+    yy = np.r_[y, yn]
+    ys_ = ndimage.gaussian_filter1d(yy, 7.0 / DS, mode="nearest")
+    w = sstep(st[-1] - 2.0, st[-1] + 25.0, np.r_[st, st[-1] + sn]) * (1 - sstep(st[-1] + sn[-1] - 30, st[-1] + sn[-1] - 12, np.r_[st, st[-1] + sn]))
+    yy = yy + (ys_ - yy) * w
+    return (np.r_[st, st[-1] + sn], np.r_[x, nx_], np.r_[z, nz_], np.r_[tx, d1x / sp], np.r_[tz, d1z / sp], np.r_[kappa, kn], yy, j)
 
 
 def profile(st, x, z):
@@ -374,23 +460,36 @@ def surface_y(yc, bank_left, crown, lat):
 
 # ------------------------------------------------------------------------------ grading
 def grade(cl, plaza):
-    x0, x1 = cl["x"].min() - 135.0, cl["x"].max() + 135.0
-    z0, z1 = cl["z"].min() - 135.0, -44.0
     step = 0.5
+    jn = cl["joint"]                                   # the old grid's origin, continued in whole steps to the new corner
+    ox0, oz0 = cl["x"][:jn].min() - 135.0, cl["z"][:jn].min() - 135.0
+    x0 = ox0 - step * math.ceil(max(0.0, ox0 - (cl["x"].min() - 135.0)) / step)
+    z0 = oz0 - step * math.ceil(max(0.0, oz0 - (cl["z"].min() - 135.0)) / step)
+    x1, z1 = cl["x"].max() + 135.0, -44.0
     nx, nz = int((x1 - x0) / step) + 1, int((z1 - z0) / step) + 1
     gx = x0 + np.arange(nx) * step
     gz = z0 + np.arange(nz) * step
     X, Z = np.meshgrid(gx, gz)
     # the landform takes ten minutes to evaluate: kept while the route and the code above are unchanged
     import hashlib
-    key = hashlib.md5(open(__file__, encoding="utf-8").read().split("# grading")[0].split("def cross_section")[0].encode()
+    key = hashlib.md5(re.sub(r"(?m)^HOUSES = .*$", "", open(__file__, encoding="utf-8").read().split("# grading")[0].split("def cross_section")[0]).encode()
                       + np.round(np.c_[cl["x"], cl["y"], cl["z"]], 4).tobytes() + repr((x0, z0, nx, nz)).encode()).hexdigest()[:12]
     cache = os.path.join(EXP, "natural_cache.npz")
     old = np.load(cache) if os.path.exists(cache) else None
+    old_nx, old_nz = int((x1 - ox0) / step) + 1, int((z1 - oz0) / step) + 1
     if old is not None and str(old["key"]) == key:
         N = old["N"].astype(np.float64)
     else:
-        N = natural(X, Z)
+        N = np.full(X.shape, np.nan)
+        base = os.path.join(EXP, "natural_cache_first.npz")       # the first 4.3 km (same grid, same road): reused away from the new road
+        if os.path.exists(base):
+            A = np.load(base)["N"]
+            assert A.shape == (old_nz, old_nx), (A.shape, old_nz, old_nx)
+            N[nz - old_nz:, nx - old_nx:] = A
+        near_new = spatial.cKDTree(np.c_[cl["x"][jn:], cl["z"][jn:]]).query(np.c_[X.ravel(), Z.ravel()], distance_upper_bound=200.0)[0].reshape(X.shape) < 190.0
+        todo = np.isnan(N) | near_new | ((np.abs(X - BAY_C[0]) < 700.0) & (Z < -1150.0))
+        print("landform: %.1f M of %.1f M points to evaluate" % (todo.sum() / 1e6, todo.size / 1e6), flush=True)
+        N[todo] = natural(X[todo], Z[todo])
         np.savez(cache, key=key, N=N.astype(np.float32))
     H = N.copy()
     pts = np.c_[X.ravel(), Z.ravel()]
@@ -489,7 +588,14 @@ def grade(cl, plaza):
     # gullies down them (ridged noise stretched along the fall line, deeper where it is steeper) and
     # leaves hummocks between. Nothing changes within 2 m of the shoulder, the walls or the ditches.
     rng = np.random.default_rng(9)
-    fld = lambda s_: (lambda f: f / f.std())(ndimage.gaussian_filter(rng.standard_normal(H.shape).astype(np.float32), s_ / step))
+    rng2 = np.random.default_rng(10)
+
+    def fld(s_):
+        # the first section keeps the noise it was planted on; the rest of the grid gets its own
+        f = rng2.standard_normal(H.shape, dtype=np.float32)
+        f[nz - old_nz:, nx - old_nx:] = rng.standard_normal((old_nz, old_nx)).astype(np.float32)
+        f = ndimage.gaussian_filter(f, s_ / step)
+        return f / f[nz - old_nz:, nx - old_nx:].std()
     Hb = ndimage.gaussian_filter(H, 5.0 / step)
     gzb, gxb = np.gradient(Hb, step)
     steep = np.hypot(gxb, gzb)
@@ -498,6 +604,7 @@ def grade(cl, plaza):
     rill = 1.0 - np.minimum(np.abs(fld(1.5)), 1.5) / 1.5
     amp = np.clip((road_d - (e_out + 2.0)) / 9.0, 0.0, 1.0) ** 1.3 * np.clip(steep * 1.7, 0.12, 1.0)
     # ... nor at the estate's loop road and gate (not part of this route) or beside the lay-by and the plaza
+    amp *= np.maximum(sstep(BAY_Y + 0.4, BAY_Y + 3.0, H), 1.0 - bay_box(X, Z))     # the beach and the bed of the bay stay smooth
     amp *= sstep(-66.0, -100.0, Z) * np.clip((ndimage.distance_transform_edt(road_d > 0.01) * step - 2.0) / 9.0, 0.0, 1.0) ** 1.3
     relief = -1.25 * gully_n ** 2.2 + 0.40 * fld(6.5) - 0.28 * rill ** 2 + 0.10 * fld(1.1)
     H = H + amp * (relief + 0.45)
@@ -534,6 +641,7 @@ def write_region(x, z, hdr):
     d = d.reshape(CX.shape)
     old = (CX > REGION_OLD[0]) & (CX < REGION_OLD[1]) & (CZ > REGION_OLD[2]) & (CZ < REGION_OLD[3])
     inside = (CX - C_ / 2 >= gx0 + 4.0) & (CX + C_ / 2 <= gx1 - 4.0) & (CZ - C_ / 2 >= gz0 + 4.0)
+    d = np.where((bay_sdf(CX, CZ) < 45.0) & (d < 260.0), 100.0, d)                   # the shores around the bridge
     m = old | ((d < 165.0) & (CZ + C_ / 2 <= -456.0) & inside)
     rows = ["".join("1" if v else "0" for v in r) for r in m]
     json.dump(dict(cell=C_, x0=rx0, z0=rz0, nx=nx, nz=nz, rows=rows,
@@ -546,6 +654,7 @@ def main():
     global CONFORM
     st, x, z, tx, tz, kappa = build_route()
     y, nat = profile(st, x, z)
+    st, x, z, tx, tz, kappa, y, joint = beyond(st, x, z, tx, tz, kappa, y)
     sub = slice(0, None, 4)
     sub2 = slice(0, None, 16)
     s_ext = sstep(EXT_S0 - 40.0, EXT_S0 + 60.0, st[sub2])
@@ -581,6 +690,11 @@ def main():
     # centre line, + 9 m each way onto the abutments)
     gc = gully(x, z)
     bridge = ndimage.binary_dilation(gc > 1.5, np.ones(19))
+    sea = np.zeros(n, bool)                              # Phase 10: the long bridge over the bay
+    wi = np.nonzero((np.arange(n) >= joint) & (nat < y - 2.6) & (np.abs((x - BAY_C[0]) * BAY_U[0] + (z - BAY_C[1]) * BAY_U[1]) < 235.0))[0]
+    sea[wi[0] - 7:wi[-1] + 8] = True
+    bridge |= sea
+    print("bay bridge: s %d-%d, %d m, deck at %.1f m, water at %.1f m" % (wi[0] - 7, wi[-1] + 7, sea.sum(), BRIDGE_Y, BAY_Y))
     for sd in range(2):
         wall[bridge, sd] = False
         ditch[bridge, sd] = False
@@ -648,8 +762,24 @@ def main():
     hs = natural(np.array([pcx - uz * 22.0, pcx + uz * 22.0]), np.array([pcz + ux * 22.0, pcz - ux * 22.0]))
     plaza["hill"] = 1 if hs[0] > hs[1] else -1
     guard[pad_rng, lb_sd] = False
-    cl = dict(s=st, x=x, z=z, y=y, tx=tx, tz=tz, bank_left=bank_left, crown=crown, wall=wall, wall_h=wall_h, ditch=ditch,
-              bridge=bridge, pads=[layby])
+    # Phase 10: level yards for the houses, at the height of the road's edge
+    yards, houses = [], []
+    for dist, sg, model, hl, hwid in HOUSES:
+        i = joint - 1 + int(dist)
+        sd = 0 if sg > 0 else 1
+        latc = sg * (HALF + SHOULDER + 1.2 + hwid)
+        hx, hz = x[i] + tz[i] * latc, z[i] - tx[i] * latc
+        rng_ = np.abs(st - st[i]) < hl + 5.0
+        ylev = float(surface_y(y, bank_left, crown, sg * HALF)[i] - 0.05)
+        yards.append(dict(s=float(st[i]), cx=float(hx), cz=float(hz), ux=float(tx[i]), uz=float(tz[i]), half_length=hl, half_width=hwid + 0.9, radius=3.0, side=sg,
+                          edge_s=[float(st[0]), float(st[-1])], edge_y=[ylev, ylev]))
+        houses.append(dict(model=model, s=float(st[i]), side=sg, x=float(hx + tz[i] * sg * 1.2), z=float(hz - tx[i] * sg * 1.2), y=ylev - 0.03, fx=float(-sg * tz[i]), fz=float(sg * tx[i]), hl=hl, hw=hwid))
+        ditch[rng_, sd] = False; wall[rng_, sd] = False; guard[rng_, sd] = False
+    ditch[joint:] = False
+    wall[joint:] = False                                 # planted banks instead of concrete beyond the old summit
+    wall_h = wall_h * wall
+    cl = dict(joint=joint, s=st, x=x, z=z, y=y, tx=tx, tz=tz, bank_left=bank_left, crown=crown, wall=wall, wall_h=wall_h, ditch=ditch,
+              bridge=bridge, pads=[layby] + yards)
     hdr, H, W, N = grade(cl, plaza)
     os.makedirs(EXP, exist_ok=True)
     H.tofile(os.path.join(EXP, "terrain_near.f32")); W.tofile(os.path.join(EXP, "terrain_near_w.f32"))
@@ -657,7 +787,10 @@ def main():
     # far relief (added to the base landscape everywhere north of the estate)
     fx0, fz0, fst, fnx, fnz = -2400.0, -4000.0, 8.0, 601, 501
     FX, FZ = np.meshgrid(fx0 + np.arange(fnx) * fst, fz0 + np.arange(fnz) * fst)
-    relief(FX, FZ).astype(np.float32).tofile(os.path.join(EXP, "terrain_far.f32"))
+    rel = relief(FX, FZ)
+    bf = base_far(np.clip(FX, -2399, 2399), np.clip(FZ, -3999, -1)).reshape(FX.shape)
+    rel = np.where(FZ < -1100.0, basin(FX, FZ, bf + rel) - bf, rel)                  # Phase 10: the bay beyond the near grid
+    rel.astype(np.float32).tofile(os.path.join(EXP, "terrain_far.f32"))
     json.dump(dict(x0=fx0, z0=fz0, nx=fnx, nz=fnz, step=fst, format="float32 relief added to the base landscape"), open(os.path.join(EXP, "terrain_far.f32.json"), "w"))
     samples = []
     for i in range(n):
@@ -667,10 +800,15 @@ def main():
                             cut=[round(float(cf[i, 0]), 2), round(float(cf[i, 1]), 2)],
                             wall=[float(round(wall_h[i, 0], 2)), float(round(wall_h[i, 1], 2))],
                             ditch=[bool(ditch[i, 0]), bool(ditch[i, 1])], guard=[bool(guard[i, 0]), bool(guard[i, 1])],
-                            no_pass=bool(no_pass[i]), scenic=bool(scenic[i]), bridge=bool(bridge[i]), shed=bool(shed[i])))
+                            no_pass=bool(no_pass[i]), scenic=bool(scenic[i]), bridge=bool(bridge[i]), sea=bool(sea[i]), shed=bool(shed[i])))
     meta = dict(units="metres", axes="OpenGL: +X east, +Y up, +Z south; lateral offsets along left = (tz, -tx)",
                 half_width=HALF, shoulder=SHOULDER, ditch_width=DITCH_W, under=UNDER, junction=JUNCTION,
-                length=float(st[-1]), plaza=plaza, layby=layby, shed_side=shed_side, samples=samples)
+                length=float(st[-1]), plaza=plaza, layby=layby, shed_side=shed_side, joint=int(joint), houses=houses,
+                bay=dict(cx=BAY_C[0], cz=BAY_C[1], ux=BAY_U[0], uz=BAY_U[1], y=BAY_Y, isles=BAY_ISLES), samples=samples)
+    # water cells for the surface mesh (build_world_blender.py): 8 m squares that touch the water
+    wx, wz = np.meshgrid(np.arange(BAY_C[0] - 640.0, BAY_C[0] + 640.0, 8.0) + 4.0, np.arange(BAY_C[1] - 840.0, BAY_C[1] + 260.0, 8.0) + 4.0)
+    m_ = bay_sdf(wx, wz) < 9.0
+    meta["bay"]["cells"] = [[round(float(a), 1), round(float(b), 1)] for a, b in zip(wx[m_], wz[m_])]
     json.dump(meta, open(os.path.join(EXP, "centerline.json"), "w"))
     write_region(x, z, hdr)
     # report

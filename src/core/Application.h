@@ -50,11 +50,13 @@ struct AppOptions {
     bool benchmarkCockpit = false; // --cockpit (with --drive): seen from the driver's seat
     std::string recordDir;
     bool edgeTest = false;            // --edgetest (Phase 6 hotfix): drive off / onto the paving edges, log the suspension
+    bool launchTest = false;          // --launchtest (Phase 10.1): pull away from a standstill, log every frame to logs/launch.csv
     bool garageTest = false;          // --garage: scripted drive in, door cycle, obstruction, reverse out (log + exit, or --record)
     bool noInterp = false;
     std::string engineSweep;           // --engine-sweep OUT.wav: render a scripted rev sweep (audio check) and exit            // --no-interp: no render interpolation of the car (diagnostics)
     bool entryTest = false;           // --entrytest (Phase 6 hotfix): frames right after getting into the car
     bool keytest = false;             // --keytest: scripted key presses through the GLUT callbacks
+    bool resetTest = false;           // --resettest (Phase 10.2): crashes and runs off the road, then Z
     bool driveTest = false;           // --drivetest (Phase 8.4): nitro, hand-brake drift and a crash on the mountain road
     bool cockpitTest = false;         // --cockpittest (Phase 8): driver's seat, instruments, head motion, view glide
     bool cinematic = false;           // --cinematic [KM/H] (Phase 9.1): straight to the Silent Hill arrival; with --offscreen or
@@ -137,6 +139,7 @@ private:
     void buildKeyTest();
     void buildCockpitTest();
     void buildDriveTest();
+    void buildResetTest();
     void buildEntryTest();
     void stepCapture();
     void stepBenchmark(double dt);
@@ -182,6 +185,16 @@ private:
     void updateSilentHill(float dt);      // before the car: trigger, autopilot, sound cues
     void viewSilentHill();                // after the chase camera: the sequence's own view
     void replaySilentHill();
+    // Phase 10.2: Z while driving puts a crashed car back on the road where it left it
+    struct RoadSpot {
+        bool known = false, route = false;                // route: on the mountain road, else the newest of 'trail'
+        size_t station = 0;                               // route sample
+        float side = 1.0f, way = 0.0f;                    // lane (+1 = left of the route) and direction (+1 = uphill)
+        struct Pose { glm::vec3 pos{0.0f}; float yaw = 0.0f, pitch = 0.0f; };
+        std::vector<Pose> trail;                          // estate roads, driveway and plaza: every 2 m, newest last
+    } m_spot;
+    void trackRoadSpot();
+    void backOnRoad();
     void stepCinematicRun(double dt);
     bool m_showPanel = false;
     int m_panelSel = 0;
@@ -234,10 +247,16 @@ private:
     // benchmark
     double m_benchTime = 0.0;
     int m_autoWaypoint = 0;
+    // Phase 10
+    bool m_duskRain = false;      // the rain came with the rainy dusk (leaves with it)
+    bool m_motionBlurOn = true;   // B while driving
+    bool m_lookDrive = false;     // --look drive@S: the car is moving for a still
+    float m_lens = 0.0f;          // water on the chase camera's lens 0..1
     void stepAutopilot();
     // --garage: scripted garage test / demo (Phase 6)
     void stepGarage(double dt);
     void stepEdge(double dt);
+    void stepLaunch();
     int m_edgeRun = -1, m_edgeFrame = 0;
     struct EdgeStats { float minVy = 0, maxAcc = 0, maxPitch = 0, maxRoll = 0, y0 = 0, minY = 1e9f, maxY = -1e9f; int airFrames = 0; } m_edge;
     int m_garagePhase = 0;
