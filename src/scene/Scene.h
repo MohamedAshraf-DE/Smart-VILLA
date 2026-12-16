@@ -87,8 +87,27 @@ struct GrassField {
     glm::vec4 benders[4]{};                    // xyz + radius (player feet, car axles); w = 0: unused
 };
 
+// Phase 9: what moves the vegetation besides the wind: the walker's feet, and the wake of the
+// vehicle (its path over the last seconds, with strengths that swing back to rest).
+struct LocalMist {
+    glm::vec3 centre{0.0f};
+    float inner = 0.0f, outer = 0.0f;   // full strength within, none beyond (m; outer 0 = off)
+    float density = 0.0f;               // extinction at full strength (1 / m)
+    float cool = 0.0f;                  // 0..1: how far the light turns cooler and greyer
+};
+
+struct VegetationWake {
+    static constexpr int N = 8;
+    glm::vec4 feet{0.0f};       // xyz, radius (0 = none)
+    glm::vec4 node[N]{};        // xyz path point at the road, w push strength (-1..1)
+    glm::vec4 draft{0.0f};      // xz direction of travel * airflow strength at the vehicle
+};
+
 class Scene {
 public:
+    VegetationWake wake;
+    std::vector<glm::vec4> leafTrees;   // Phase 9: maples that shed leaves (xyz ground, w height)
+    LocalMist mist;   // Phase 9: a place where the air itself changes (the sign on the mountain road)
     SceneNode root{"root"};
     DirectionalLight sun;
     std::vector<LocalLight> lights;
@@ -122,6 +141,8 @@ public:
     // Textures bound to fixed units for every frame (the forest-floor / road texture sets of the
     // terrain and road shading, which need more maps than one material carries)
     std::vector<std::pair<int, TexturePtr>> globalTextures;
+    // Phase 9: sets of equally sized maps bound as one texture array each (layers in order)
+    std::vector<std::pair<int, std::vector<TexturePtr>>> textureArrays;
     float groundHeight(float x, float z, float feetY, float maxStep = 0.45f) const;
 
     int  addGroup(const std::string& name, bool on);

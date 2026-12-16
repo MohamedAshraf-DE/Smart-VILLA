@@ -352,11 +352,14 @@ def cross_section(kappa, st):
     V = 50.0
     e = np.minimum(0.07, 0.35 * V * V / (127.0 * R))
     e = np.where(R > 400, 0.0, e)
-    e = ndimage.gaussian_filter1d(e, 10.0 / DS, mode="nearest")
+    # bank towards the centre of curvature: left side lower when turning left. Phase 9: the signed
+    # bank is smoothed as a whole. Smoothing only its size left a step of up to 0.2 m at the road's
+    # edges where one bend turns into the next (s = 450): a jolt for the car and a kink in the lines.
+    turn_left = np.sign(ndimage.gaussian_filter1d(kappa, 3.0 / DS, mode="nearest"))
+    signed = ndimage.gaussian_filter1d(turn_left * e, 10.0 / DS, mode="nearest")
+    e = np.abs(signed)
     crown = 0.02 * (1.0 - np.clip(e / 0.02, 0.0, 1.0))
-    # bank towards the centre of curvature: left side lower when turning left
-    turn_left = np.sign(ndimage.gaussian_filter1d(kappa, 10.0 / DS, mode="nearest"))
-    bank_left = -turn_left * e       # dz/dlat for lat along the left vector
+    bank_left = -signed              # dz/dlat for lat along the left vector
     bank_left[st < 15] = 0.0
     crown[st < 15] = 0.0             # the junction stays flat (meets the level loop road)
     ramp = np.clip((st - 8.0) / 7.0, 0.0, 1.0)
@@ -378,7 +381,17 @@ def grade(cl, plaza):
     gx = x0 + np.arange(nx) * step
     gz = z0 + np.arange(nz) * step
     X, Z = np.meshgrid(gx, gz)
-    N = natural(X, Z)
+    # the landform takes ten minutes to evaluate: kept while the route and the code above are unchanged
+    import hashlib
+    key = hashlib.md5(open(__file__, encoding="utf-8").read().split("# grading")[0].split("def cross_section")[0].encode()
+                      + np.round(np.c_[cl["x"], cl["y"], cl["z"]], 4).tobytes() + repr((x0, z0, nx, nz)).encode()).hexdigest()[:12]
+    cache = os.path.join(EXP, "natural_cache.npz")
+    old = np.load(cache) if os.path.exists(cache) else None
+    if old is not None and str(old["key"]) == key:
+        N = old["N"].astype(np.float64)
+    else:
+        N = natural(X, Z)
+        np.savez(cache, key=key, N=N.astype(np.float32))
     H = N.copy()
     pts = np.c_[X.ravel(), Z.ravel()]
     lx, lz = cl["tz"], -cl["tx"]                      # left vector (t x up)
@@ -413,6 +426,9 @@ def grade(cl, plaza):
         # top (build_world_blender.py), so from the road the face is concrete, not stretched soil
         cut = np.where(wall, sh_y + np.clip((beyond - 0.9) / 0.7, 0.0, 1.0) * wall_h + np.maximum(beyond - 1.6, 0) * 1.0,
                        sh_y + beyond * CUT_SLOPE)
+        # Phase 9: the 0.5 m grid filled the U-ditch and left its outer wall floating in the slope.
+        # The ground now stays below the channel and below the concrete apron behind it.
+        cut = np.where(ditch & (beyond < 0.55), ey - 0.50, np.where(ditch & ~wall, sh_y + np.maximum(beyond - 0.55, 0) * CUT_SLOPE, cut))
         fill = sh_y - beyond * FILL_SLOPE
         # Phase 8.4: on the bridge the gully stays open under the deck: no embankment, no ground
         # under the road, and the ground kept at least 1.4 m under the deck where it rises
@@ -425,7 +441,7 @@ def grade(cl, plaza):
         inside = rr <= e_out
         under = np.where(np.abs(lat) <= HALF, surface_y(cl["y"][i], cl["bank_left"][i], cl["crown"][i], lat) - UNDER,
                          ey - 0.04 * (np.abs(lat) - HALF) - 0.02)
-        under = np.where(ditch & (np.abs(lat) > e_out - DITCH_W - 0.05), ey - 0.40, under)
+        under = np.where(ditch & (np.abs(lat) > HALF - 0.45), ey - 0.50, under)      # from under the asphalt: the grid is as coarse as the ditch is wide
         cur_d = road_d[sel]; cur_v = road_val[sel]
         better = inside & (rr < cur_d) & ~isb
         cur_d = np.where(better, rr, cur_d); cur_v = np.where(better, under, cur_v)
@@ -469,6 +485,22 @@ def grade(cl, plaza):
     Hs = ndimage.gaussian_filter(H, 1.2)
     far_from_road = np.clip((road_d - (e_out + 1.0)) / 3.0, 0.0, 1.0)
     H = H + (Hs - H) * far_from_road
+    # Phase 9: weathered relief. The slopes were as smooth as the splines they came from; water cuts
+    # gullies down them (ridged noise stretched along the fall line, deeper where it is steeper) and
+    # leaves hummocks between. Nothing changes within 2 m of the shoulder, the walls or the ditches.
+    rng = np.random.default_rng(9)
+    fld = lambda s_: (lambda f: f / f.std())(ndimage.gaussian_filter(rng.standard_normal(H.shape).astype(np.float32), s_ / step))
+    Hb = ndimage.gaussian_filter(H, 5.0 / step)
+    gzb, gxb = np.gradient(Hb, step)
+    steep = np.hypot(gxb, gzb)
+    warp = fld(9.0) * 2.2
+    gully_n = 1.0 - np.minimum(np.abs(fld(4.2) + 0.25 * warp), 1.6) / 1.6            # 1 in the bed of a gully
+    rill = 1.0 - np.minimum(np.abs(fld(1.5)), 1.5) / 1.5
+    amp = np.clip((road_d - (e_out + 2.0)) / 9.0, 0.0, 1.0) ** 1.3 * np.clip(steep * 1.7, 0.12, 1.0)
+    # ... nor at the estate's loop road and gate (not part of this route) or beside the lay-by and the plaza
+    amp *= sstep(-66.0, -100.0, Z) * np.clip((ndimage.distance_transform_edt(road_d > 0.01) * step - 2.0) / 9.0, 0.0, 1.0) ** 1.3
+    relief = -1.25 * gully_n ** 2.2 + 0.40 * fld(6.5) - 0.28 * rill ** 2 + 0.10 * fld(1.1)
+    H = H + amp * (relief + 0.45)
     H = np.where(np.isfinite(road_d), np.where(road_d <= e_out, road_val, H), H)
     H = np.where(road_d <= 0.0, road_val, H)
     # weight: 1 inside, fading over the outer 20 m of the grid (there H == natural anyway)

@@ -121,6 +121,9 @@ void main() {
 
     if (uFeatures2.z > 0.0 && d.y < 0.08)   // haze towards the horizon
         c = mix(c, uFogColor.rgb, smoothstep(0.08, -0.1, d.y) * 0.8);
+    // Phase 9: inside the local mist the sky is veiled too, most of all towards the horizon
+    if (uCarInfo.y > 0.0 && uFeatures2.w < 0.5)
+        c = mix(c, uFogColor.rgb, uCarInfo.y * mix(0.62, 0.99, 1.0 - smoothstep(0.02, 0.7, d.y)));
     outColor = vec4(c, 1.0);
     outTransmit = vec4(0.0);
 }

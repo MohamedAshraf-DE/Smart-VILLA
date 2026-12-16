@@ -52,7 +52,13 @@ void CarFX::update(const Frame& f, const VehicleState& s, const std::vector<Vehi
         const float groundSpeed = glm::length(s.velocity - up * glm::dot(s.velocity, up));
         const bool burnout = longSlip > 0.5f && groundSpeed < 4.0f;   // spinning on the spot
         if (!contact || (groundSpeed < 2.0f && !burnout)) slide = 0.0f;
-        const glm::vec3 cp = s.contactPoint[i];
+        glm::vec3 cp = s.contactPoint[i];
+        // Phase 9: the solver reports whichever edge of the wide tyre touches first, so the point jumps
+        // from side to side and the marks zigzagged. Along the path it is taken as it is, across it eased.
+        if (m_marking[i] && groundSpeed > 2.0f) {
+            const glm::vec3 across = glm::normalize(glm::cross(up, s.velocity));
+            cp -= across * (0.8f * glm::dot(cp - m_lastMark[i], across));
+        }
         // skid marks: on the road surfaces only (the terrain has no rubber to show)
         bool mark = std::max({(longSlip - 0.25f) / 0.5f, (lat - 0.15f) / 0.35f, 0.0f}) > 0.12f && contact && s.paved[i] && groundSpeed > 2.0f;
         if (mark) {

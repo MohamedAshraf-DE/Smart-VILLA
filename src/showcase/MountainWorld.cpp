@@ -22,6 +22,7 @@
 #include "core/Timer.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -167,20 +168,82 @@ void collectObstacle(Scene& scene, const SceneNode& node) {
 
 // Forest and roadside planting from world/export/forest.json.
 // Trees use three mesh LODs and a crossed billboard, cross-faded by distance.
+// Phase 9: the old town sign, 454 m up the road on its right-hand side, on the outside of the
+// left-hand bend (world/scripts/p9/build_sign.py, sign_textures.py). compose_forest.py keeps the
+// same spot and the line of sight to it free of trees.
+void placeSign(Ctx& c) {
+    Scene& s = c.scene;
+    constexpr size_t kStation = 454;
+    if (g_route.size() < kStation + 2) return;
+    const std::string t = "textures/p9_sign/front_";
+    auto face = c.mf.plain("SV9 sign face", vec3(0.75f), 1.0f);
+    face->albedoMap = c.mf.t(t + "d.png", TexUsage::Color);
+    face->normalMap = c.mf.t(t + "n.png", TexUsage::Normal);
+    face->occlusionMap = face->roughnessMap = face->metallicMap = c.mf.t(t + "arm.png", TexUsage::Linear);
+    face->roughnessChannel = 1;
+    face->metallicChannel = 2;
+    auto wood = c.mf.polyHaven("japanese_cedar_planks", 1.4f);
+    wood->name = "SV9 sign posts";
+    wood->baseColor = glm::vec4(0.085f, 0.105f, 0.115f, 1.0f);   // weathered, tarred
+    auto metal = c.mf.plain("SV9 sign lamps", vec3(0.022f, 0.021f, 0.019f), 0.42f, 0.0f);
+    metal->macroVariation = 0.4f;
+    auto bulb = c.mf.plain("SV9 sign bulb", vec3(0.9f, 0.85f, 0.7f), 0.3f);
+    bulb->emissive = vec3(1.0f, 0.66f, 0.34f) * 9.0f;
+    for (auto& [k, m] : std::initializer_list<std::pair<const char*, MaterialPtr>>{
+             {"SV9_SignFace", face}, {"SV9_SignBack", metal}, {"SV9_SignWood", wood}, {"SV9_SignMetal", metal}, {"SV9_SignBulb", bulb}})
+        c.library[k] = m;
+    auto model = c.load("models/p9_sign/sign.glb", -1);
+    if (!model) return;
+
+    const vec3 p = g_route[kStation], q = g_route[kStation + 1], from = g_route[kStation - 34];
+    const vec2 dir = glm::normalize(vec2(q.x - p.x, q.z - p.z));
+    const vec2 at = vec2(p.x, p.z) + vec2(-dir.y, dir.x) * 7.4f;             // to the right of the driving direction
+    const vec2 look = glm::normalize(vec2(from.x, from.z) - at);             // towards a car coming round the bend
+    const float yaw = std::atan2(look.x, look.y);
+    const vec2 side(look.y, -look.x);                                        // the model's +X
+    const float y = std::min(worldHeight(at.x + side.x * 1.15f, at.y + side.y * 1.15f), worldHeight(at.x - side.x * 1.15f, at.y - side.y * 1.15f));
+    const vec3 origin(at.x, y, at.y);
+    SceneNode* n = s.root.addChild("town sign");
+    n->transform.position = origin;
+    n->transform.rotation = glm::angleAxis(yaw, vec3(0, 1, 0));
+    n->addChild(std::move(model));
+    auto world = [&](vec3 l) { return origin + vec3(side.x, 0, side.y) * l.x + vec3(0, l.y, 0) + vec3(look.x, 0, look.y) * l.z; };
+
+    const int lamps = s.addGroup("Town sign", true);
+    for (float sx : {-0.72f, 0.72f}) {   // the two gooseneck lamps: warm pools on the board, lit day and night
+        const vec3 head = world({sx, 3.26f, 0.48f}), aim = world({sx, 2.26f, 0.14f}) - world({sx, 3.26f, 0.48f});
+        LocalLight& l = c.spot("sign lamp", head, aim, 2900.0f, 2.6f, 20.0f, 47.0f, 6.0f, lamps);
+        l.sourceRadius = 0.05f;
+    }
+    // a solid slab for the car and the walker
+    vec3 b[8];
+    for (int i = 0; i < 8; ++i) b[i] = world({(i & 1) ? 1.8f : -1.8f, (i & 2) ? 3.0f : -0.4f, (i & 4) ? 0.06f : -0.20f});
+    for (auto f : {std::array<int, 4>{0, 1, 3, 2}, {4, 6, 7, 5}, {0, 2, 6, 4}, {1, 5, 7, 3}, {2, 3, 7, 6}, {0, 4, 5, 1}})
+        for (int i : {0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2}) s.barrierTriangles.push_back(b[f[static_cast<size_t>(i)]]);
+    s.mist = {world({0.0f, 1.6f, 0.0f}), 26.0f, 104.0f, 0.021f, 0.85f};
+    LOG_INFO("town sign at (%.1f, %.1f, %.1f)", origin.x, origin.y, origin.z);
+}
+
 void plantForest(Ctx& c) {
     if (std::getenv("SV8_PROFILE_NO_FOREST")) return;   // profiling switch (development only)
     std::string js = readText(exportDir() + "forest.json");
     if (js.empty()) { LOG_WARN("mountain: forest.json missing (world/scripts/scatter_forest.py)"); return; }
-    std::vector<std::string> species;
+    std::vector<std::string> species, setup;   // setup: Phase 9 settings per species ("-": the Phase 8 defaults below)
     std::vector<float> trunk, inst, footprint, embed, tilt;
     {
-        size_t p = js.find("\"species\": [");
-        size_t e = js.find(']', p);
-        for (size_t q = js.find('"', p + 12); q != std::string::npos && q < e; q = js.find('"', q + 1)) {
-            size_t r = js.find('"', q + 1);
-            species.push_back(js.substr(q + 1, r - q - 1));
-            q = r;
-        }
+        auto strings = [&](const char* key, std::vector<std::string>& outv) {
+            size_t p = js.find(key);
+            if (p == std::string::npos) return;
+            p += std::strlen(key);
+            size_t e = js.find(']', p);
+            for (size_t q = js.find('"', p); q != std::string::npos && q < e; q = js.find('"', q + 1)) {
+                size_t r = js.find('"', q + 1);
+                outv.push_back(js.substr(q + 1, r - q - 1));
+                q = r;
+            }
+        };
+        strings("\"species\": [", species);
+        strings("\"kinds\": [", setup);
         auto numbers = [&](const char* key, std::vector<float>& outv) {
             size_t a = js.find(key);
             if (a == std::string::npos) return;
@@ -203,7 +266,44 @@ void plantForest(Ctx& c) {
     Timer t;
     struct Kind { std::vector<std::string> files; std::vector<float> bands; const char* category; };
     std::vector<Kind> kinds;
-    for (const std::string& sp : species) {
+    for (size_t si = 0; si < species.size(); ++si) {
+        const std::string& sp = species[si];
+        if (si < setup.size() && setup[si].size() > 4) {   // Phase 9 plants (world/unreal/compose_forest.py)
+            char dir[16] = {}, cat[16] = {};
+            float H = 1.0f, b0, b1, b2, b3;
+            glm::vec4 w(0.0f), w2(0.0f);
+            vec3 tint(1.0f), bb(1.0f);
+            if (std::sscanf(setup[si].c_str(), "%15s %15s %f %f %f %f %f wind %f %f %f %f %f %f tint %f %f %f bb %f %f %f", dir, cat, &H, &b0, &b1, &b2, &b3,
+                            &w.x, &w.y, &w2.x, &w2.y, &w2.z, &w2.w, &tint.x, &tint.y, &tint.z, &bb.x, &bb.y, &bb.z) != 19)
+                LOG_WARN("forest: cannot read the settings of %s", sp.c_str());
+            const bool isTree = std::strcmp(cat, "tree") == 0;
+            const std::string b = std::string("models/") + dir + "/" + sp;
+            Kind k{{b + "_lod0.glb", b + "_lod1.glb", b + "_lod2.glb"}, {b0, b1, b2, b3}, isTree ? "tree" : "plant"};
+            if (isTree) { k.files.push_back(b + "_bb.glb"); k.bands.push_back(1e9f); }
+            w.z = H;
+            w.w = 1.0f;
+            std::vector<Material*> done;
+            for (const std::string& f : k.files) {
+                auto m = c.load(f, -1);
+                if (!m) continue;
+                tintMaterials(m.get(), [&](Material& mat) {
+                    const bool leaf = mat.name.find("_leaf") != std::string::npos, billboard = mat.name.find("_billboard_leaf") != std::string::npos;
+                    if (billboard) mat.doubleSided = false;   // both windings are in the mesh
+                    if (leaf) mat.baseColor *= glm::vec4(billboard ? bb : tint, 1.0f);
+                    mat.wind = w;
+                    mat.wind2 = billboard ? glm::vec4(0.0f, 0.0f, 1.0f, 0.0f) : w2;   // impostors bend with the trunk
+                    if (isTree) mat.forestTree = {H, billboard ? 1.0f : 0.0f};
+                    else {
+                        mat.castShadow = false;
+                        mat.metallic = 0.0f;         // some of the source maps mark leaves as metal
+                        mat.metallicMap = nullptr;
+                        mat.roughness = std::max(mat.roughness, 0.8f);
+                    }
+                }, done);
+            }
+            kinds.push_back(std::move(k));
+            continue;
+        }
         std::string b = "models/p8/" + sp + "/" + sp;
         bool tree = sp.rfind("sugi", 0) == 0 || sp.rfind("maple", 0) == 0 || sp == "conifer_young";
         bool hard = sp.rfind("rock", 0) == 0 || sp == "stump" || sp == "deadwood" || sp == "roots";
@@ -233,8 +333,8 @@ void plantForest(Ctx& c) {
                 // the far forest read as a pale grey-mint. Both now share the deep,
                 // slightly yellow cedar green; the cards stay ~20 % darker (no
                 // self-occlusion between needles on a flat card).
-                if (conifer && leaf) mat.baseColor *= billboard ? glm::vec4(0.17f, 0.235f, 0.12f, 1.0f)
-                                                                : glm::vec4(0.28f, 0.33f, 0.26f, 1.0f);
+                if (conifer && leaf) mat.baseColor *= billboard ? glm::vec4(0.098f, 0.112f, 0.066f, 1.0f)
+                                                                : glm::vec4(0.255f, 0.262f, 0.205f, 1.0f);
                 else if (conifer) mat.baseColor *= glm::vec4(0.78f, 0.56f, 0.44f, 1.0f);          // reddish-brown cedar bark
                 else if (billboard) mat.baseColor *= glm::vec4(0.62f, 0.60f, 0.50f, 1.0f);
                 if (tree) {
@@ -247,6 +347,7 @@ void plantForest(Ctx& c) {
                     const bool grass = sp.rfind("grass", 0) == 0;
                     mat.wind = grass ? glm::vec4(0.085f, 0.007f, 0.8f, 2.0f) : glm::vec4(0.032f, 0.005f, 0.8f, 1.2f);
                 }
+                if (sp.rfind("rock", 0) == 0) mat.baseColor *= glm::vec4(0.60f, 0.74f, 0.84f, 1.0f);   // Phase 9: grey, not brick red
                 if (!tree && !hard) mat.castShadow = false;   // ground cover: contact shading comes from SSAO
             }, done);
         }
@@ -314,6 +415,10 @@ void plantForest(Ctx& c) {
         vec3 n = glm::normalize(vec3(-grad.x, 1.0f, -grad.y));
         float y = hmin - at(embed, k, 0.05f) * sc;
         float yaw = inst[i + 4];
+        // Phase 9: patches of low plants lean with the slope, so they sit on its plane (seated at
+        // the lowest point under them they were half buried on the cut slopes)
+        if (static_cast<size_t>(k) < setup.size() && setup[k].size() > 4 && std::strcmp(kinds[k].category, "plant") == 0)
+            y = hsum / 8.0f - at(embed, k, 0.03f) * sc;
         // Phase 8.3: fallen logs and root plates lie ON the slope. Seated at the lowest point of
         // a 1.3-1.4 m footprint and then tilted, one end dug into the hill while the other stood
         // out of it like a plank. Now they rest on the fitted plane of the ground (its height at
@@ -356,6 +461,7 @@ void plantForest(Ctx& c) {
                 node->updateWorld(glm::mat4(1.0f));
             }
         }
+        if (node && species[k].rfind("maple", 0) == 0) c.scene.leafTrees.push_back(glm::vec4(p, 6.5f * sc));
         float r = k < static_cast<int>(trunk.size()) ? trunk[k] * inst[i + 5] : 0.0f;
         if (node && !node->children().empty() && (species[k].rfind("rock_", 0) == 0 ||
                                                   species[k] == "stump" || species[k] == "deadwood"))
@@ -558,11 +664,11 @@ void buildMountain(Ctx& c, SceneNode* root, const MaterialPtr& terrainMat) {
     auto lineYellow = paint("SV8 road paint (yellow)", vec3(0.78f, 0.50f, 0.07f), 2.0f);
     auto concrete = c.mf.polyHaven("concrete_wall_008", 2.0f);
     concrete->name = "SV8 concrete";
-    concrete->baseColor = glm::vec4(0.82f, 0.81f, 0.78f, 1.0f);
-    concrete->macroVariation = 0.6f;
+    concrete->baseColor = glm::vec4(0.44f, 0.44f, 0.41f, 1.0f);   // Phase 9: old, damp concrete
+    concrete->macroVariation = 0.9f;
     auto wall = c.mf.polyHaven("concrete_wall_008", 3.0f);
     wall->name = "SV8 retaining wall";
-    wall->baseColor = glm::vec4(0.70f, 0.70f, 0.66f, 1.0f);
+    wall->baseColor = glm::vec4(0.50f, 0.50f, 0.465f, 1.0f);
     wall->macroVariation = 0.8f;
     wall->layer = 3.0f;   // weathering streaks and moss towards the ground (pbr.frag)
     // Phase 8.3: weathered white paint, not a fresh gloss white: the beams and posts glowed
@@ -586,13 +692,18 @@ void buildMountain(Ctx& c, SceneNode* root, const MaterialPtr& terrainMat) {
 
     // texture sets the terrain and road shading sample besides their material's maps (pbr.frag)
     s.globalTextures = {{25, c.mf.t(as + "displacement_4k.jpg", TexUsage::Single)},
-                        {26, c.mf.t("textures/forest_floor/forest_floor_diffuse_2k.jpg", TexUsage::Color)},
-                        {27, c.mf.t("textures/forest_floor/forest_floor_nor_gl_2k.jpg", TexUsage::Normal)},
-                        {28, c.mf.t("textures/forest_ground_04/forest_ground_04_diffuse_2k.jpg", TexUsage::Color)},
-                        {29, c.mf.t("textures/forest_ground_04/forest_ground_04_nor_gl_2k.jpg", TexUsage::Normal)},
                         {30, asphalt->albedoMap},
-                        {31, c.mf.t("../world/export/groundcover.png", TexUsage::Single)},    // scatter_forest.py
+                        {31, c.mf.t("../world/export/ground_site.png", TexUsage::Color)},      // world/scripts/p9/build_ground.py
                         {23, c.mf.t("textures/aerial_asphalt_01/aerial_asphalt_01_diffuse_4k.jpg", TexUsage::Color)}};   // road macro layer
+
+    {   // Phase 9: the ground's scans as two arrays (shaders/common/ground.glsl)
+        std::vector<TexturePtr> ah, n;
+        for (int i = 0; i < 6; ++i) {
+            ah.push_back(c.mf.t("textures/p9_ground/" + std::to_string(i) + "_ah.png", TexUsage::Color));
+            n.push_back(c.mf.t("textures/p9_ground/" + std::to_string(i) + "_n.jpg", TexUsage::Normal));
+        }
+        s.textureArrays = {{26, std::move(ah)}, {27, std::move(n)}};
+    }
 
     // ---------------------------------------------------------------- road model
     if (auto model = c.load("../world/export/road.glb", -1)) {
@@ -625,6 +736,7 @@ void buildMountain(Ctx& c, SceneNode* root, const MaterialPtr& terrainMat) {
     }
     LOG_INFO("mountain road: %zu surface + %zu barrier collision triangles; built in %.2f s", s.collisionTriangles.size() / 3,
              s.barrierTriangles.size() / 3, timer.elapsed());
+    placeSign(c);
     plantForest(c);
 }
 

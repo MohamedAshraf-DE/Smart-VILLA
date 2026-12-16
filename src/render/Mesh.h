@@ -14,6 +14,13 @@ struct Vertex {
     glm::vec4 tangent;   // xyz = tangent (direction of +u), w = handedness of the bitangent (+v)
 };
 
+// Phase 9: hierarchical wind data (after Pivot Painter 2, see world/scripts/p9/wind_data.py), in a
+// second vertex stream that only vegetation meshes have.
+struct WindVertex {
+    glm::vec4 branch;   // xyz = pivot of the branch (object space), w = stable branch id 0..1 (< 0: trunk)
+    glm::vec2 twig;     // x = metres from the twig's attachment, y = baked crown occlusion
+};
+
 struct AABB {
     glm::vec3 min{ 1e30f};
     glm::vec3 max{-1e30f};
@@ -32,7 +39,8 @@ public:
     Mesh(const Mesh&) = delete;
     Mesh& operator=(const Mesh&) = delete;
 
-    void upload(const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices);
+    void upload(const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices,
+                const std::vector<WindVertex>& wind = {});
     void draw() const;
     void drawInstanced(int instances) const;   // one call, N copies (transforms from the instance buffer)
 
@@ -43,7 +51,7 @@ public:
     size_t  gpuBytes() const { return m_bytes; }
 
 private:
-    GLuint  m_vao = 0, m_vbo = 0, m_ebo = 0;
+    GLuint  m_vao = 0, m_vbo = 0, m_ebo = 0, m_windVbo = 0;
     GLsizei m_indexCount = 0;
     size_t  m_bytes = 0;
     AABB    m_bounds;

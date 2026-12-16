@@ -161,6 +161,9 @@ bool Renderer::init(int width, int height) {
     m_gpu.init();
     m_textures.cacheDir = paths::asset("cache/textures/");
 
+    // meshes without the wind stream (see Mesh::upload): no branch, no occlusion
+    glVertexAttrib4f(4, 0.0f, 0.0f, 0.0f, -1.0f);
+    glVertexAttrib2f(5, 0.0f, 1.0f);
     m_frameUBO = makeBuffer(sizeof(gpu::FrameData));
     m_lightUBO = makeBuffer(sizeof(gpu::LightData));
     m_probeUBO = makeBuffer(sizeof(gpu::ProbeData));
@@ -819,14 +822,29 @@ void Renderer::uploadFrame(const Scene& scene, const glm::mat4& view, const glm:
     }
     // Phase 8.1: height fog in the mountains - mist pools in the valleys and thins over the
     // ridges (more of it in rain); zero on the estate
-    f.fog2 = glm::vec4(m_mountain, 4.0f, 18.0f, m_mountain * (0.0025f + 0.016f * rain));
+    f.fog2 = glm::vec4(m_mountain, 4.0f, 18.0f, m_mountain * (0.0013f + 0.0145f * rain));
+    // Phase 9: the local mist thickens as the viewer walks or drives into it, and is gone behind it
+    float fogStart = 30.0f;
+    m_mistLevel = 0.0f;
+    if (scene.mist.outer > 0.0f && !capture) {
+        const float d = glm::distance(eye, scene.mist.centre);
+        const float t = std::clamp((scene.mist.outer - d) / (scene.mist.outer - scene.mist.inner), 0.0f, 1.0f);
+        const float k = m_mistLevel = t * t * t * (t * (6.0f * t - 15.0f) + 10.0f);   // smootherstep: no visible start
+        f.features2.z += scene.mist.density * (1.0f - 0.55f * rain) * k;   // rain brings its own mist
+        fogStart = glm::mix(fogStart, 6.0f, k);
+        const float l = glm::dot(fogCol, glm::vec3(0.2126f, 0.7152f, 0.0722f));
+        fogCol = glm::mix(fogCol, glm::vec3(l) * glm::vec3(0.84f, 0.95f, 1.03f) * 0.72f, scene.mist.cool * k);
+        f.skyA.w *= 1.0f - 0.12f * k;
+        f.skyB.w *= 1.0f - 0.12f * k;
+        f.skyTint = glm::vec4(glm::mix(e.skyTint, e.skyTint * glm::vec3(0.90f, 0.98f, 1.06f), scene.mist.cool * k), 0.0f);
+    }
     f.rainViewProj = m_rainVP;
     f.weather = glm::vec4(rain, std::clamp(weather.wetness, 0.0f, 1.0f), m_rainMapReady ? 1.0f : 0.0f, time);
     f.weather2 = glm::vec4(weather.cameraVelocity, m_rainRange);
     f.carFrame = weather.carInv;
-    f.carInfo = glm::vec4(weather.car ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
-    f.skyTint = glm::vec4(e.skyTint, 0.0f);
-    f.fogColor = glm::vec4(fogCol, 30.0f);
+    f.carInfo = glm::vec4(weather.car ? 1.0f : 0.0f, m_mistLevel, 0.0f, 0.0f);
+    if (m_mistLevel <= 0.0f) f.skyTint = glm::vec4(e.skyTint, 0.0f);
+    f.fogColor = glm::vec4(fogCol, fogStart);
     // clusters: slice = log(z) * scale + bias  (exponential depth distribution)
     const float nearZ = 0.05f, farZ = 250.0f;
     float S = static_cast<float>(m_clusterDims.z);
@@ -882,6 +900,51 @@ void Renderer::bindGrass(const Scene& scene) {
     }
 }
 
+// Phase 9: ground material layers. The maps are loaded (and compressed, cached) like every other
+// texture, then copied block by block into arrays; maps nobody else uses give their memory back.
+void Renderer::bindTextureArrays(const Scene& scene) {
+    m_textureArrays.resize(scene.textureArrays.size(), 0);
+    for (size_t k = 0; k < scene.textureArrays.size(); ++k) {
+        const auto& [unit, maps] = scene.textureArrays[k];
+        GLuint& arr = m_textureArrays[k];
+        if (!arr && !maps.empty()) {
+            bool ready = true;
+            for (const TexturePtr& t : maps) ready &= t && t->id && t->width == maps[0]->width && t->height == maps[0]->height;
+            if (!ready) continue;
+            GLint format = 0, levels = 0;
+            glGetTextureLevelParameteriv(maps[0]->id, 0, GL_TEXTURE_INTERNAL_FORMAT, &format);
+            glGetTextureParameteriv(maps[0]->id, GL_TEXTURE_IMMUTABLE_LEVELS, &levels);
+            if (levels <= 0) levels = 1 + static_cast<GLint>(std::floor(std::log2(std::max(maps[0]->width, maps[0]->height))));
+            glCreateTextures(GL_TEXTURE_2D_ARRAY, 1, &arr);
+            glTextureStorage3D(arr, levels, format, maps[0]->width, maps[0]->height, static_cast<GLsizei>(maps.size()));
+            for (size_t i = 0; i < maps.size(); ++i)
+                for (int l = 0; l < levels; ++l)
+                    glCopyImageSubData(maps[i]->id, GL_TEXTURE_2D, l, 0, 0, 0, arr, GL_TEXTURE_2D_ARRAY, l, 0, 0, static_cast<GLint>(i),
+                                       std::max(1, maps[0]->width >> l), std::max(1, maps[0]->height >> l), 1);
+            setAnisotropy(arr);
+            for (const TexturePtr& t : maps)
+                if (t.use_count() <= 2) { glDeleteTextures(1, &t->id); t->id = 0; t->gpuBytes = 0; }   // cache + scene only
+        }
+        if (arr) glBindTextureUnit(unit, arr);
+    }
+}
+
+// Phase 9: the state of the wind and of the vehicle's wake, for this frame and the previous one
+// (the motion vectors re-evaluate last frame's pose exactly).
+void Renderer::bindWind() {
+    for (Shader* s : {&m_pbr, &m_prepass, &m_velocity}) {
+        s->use();
+        s->set("uWindState", m_wind);
+        s->set("uWindStatePrev", m_prevWind);
+        s->set("uFeet", m_wake.feet);
+        s->set("uFeetPrev", m_prevWake.feet);
+        s->set("uDraft", m_wake.draft);
+        s->set("uDraftPrev", m_prevWake.draft);
+        glUniform4fv(s->loc("uWake"), VegetationWake::N, &m_wake.node[0].x);
+        glUniform4fv(s->loc("uWakePrev"), VegetationWake::N, &m_prevWake.node[0].x);
+    }
+}
+
 void Renderer::bindMaterial(Shader& s, const Material& m, const Scene& scene) {
     float level = sceneGroupLevel(scene, m.lightGroup);
     s.set("uBaseColor", m.baseColor);
@@ -903,6 +966,7 @@ void Renderer::bindMaterial(Shader& s, const Material& m, const Scene& scene) {
     s.set("uWaterGlow", glm::vec4(m.waterGlow * (m.waterGlowGroup >= 0 ? sceneGroupLevel(scene, m.waterGlowGroup) : 0.0f), 0));
     s.set("uForestTree", m.forestTree);
     s.set("uWind", m.wind);
+    s.set("uWind2", m.wind2);
     {   // eased amount now and one frame ago (smoothstep: no sudden start or stop)
         auto ease = [](float x) { return x * x * (3.0f - 2.0f * x); };
         s.set("uWindScale", glm::vec2(ease(m_windAmount), ease(m_prevWindAmount)));
@@ -1430,7 +1494,7 @@ void Renderer::toneMap(const Scene& scene) {
     // of the estate the grade adds saturation and a little contrast (the AgX "punchy" idea),
     // eased in with the same factor as the mountain fog. The estate keeps its own grade.
     const float mg = m_mountain * (settings.debugView == DebugView::None ? 1.0f : 0.0f);
-    m_tonemap.set("uGrade", glm::vec4(g.contrast * (1.0f + 0.06f * mg), g.saturation * (1.0f + 0.22f * mg), 0.0f, 0.0f));
+    m_tonemap.set("uGrade", glm::vec4(g.contrast * (1.0f + 0.17f * mg), g.saturation * (1.0f + 0.08f * mg), 0.0f, 0.0f));
     glBindTextureUnit(0, m_prevColor);
     glBindTextureUnit(1, m_bloomTex.empty() ? m_prevColor : m_bloomTex[0]);
     glDrawArrays(GL_TRIANGLES, 0, 3);
@@ -1449,6 +1513,17 @@ void Renderer::render(Scene& scene, const Camera& camera, float dt, float time) 
         m_prevWindAmount = m_windAmount;
         const float target = settings.wind ? 1.0f : 0.0f;
         m_windAmount += std::clamp(target - m_windAmount, -dt / 1.5f, dt / 1.5f);
+        // Phase 9: direction and strength wander slowly, a rain front brings wind. The gusts are a
+        // noise field carried along by the integrated wind, so a change of speed never jumps.
+        const float rain = std::clamp(weather.rain, 0.0f, 1.0f);
+        const float ang = 0.6435f + 0.38f * std::sin(time * 0.043f) + 0.17f * std::sin(time * 0.117f + 1.3f);
+        const float strength = (1.0f + 1.25f * rain) * (0.86f + 0.14f * std::sin(time * 0.071f + 0.6f) + 0.10f * std::sin(time * 0.193f));
+        const glm::vec2 dir(std::cos(ang), std::sin(ang));
+        m_prevWind = m_wind;
+        const glm::vec2 travelled = glm::vec2(m_wind.z, m_wind.w) + dir * ((5.0f + 4.0f * rain) * dt);
+        m_wind = glm::vec4(dir * strength, travelled);
+        m_prevWake = m_wake;
+        m_wake = scene.wake;
     }
     m_gpu.beginFrame();
     // new frame: fresh instance storage (orphaning), no wait for last frame's draws
@@ -1480,6 +1555,7 @@ void Renderer::render(Scene& scene, const Camera& camera, float dt, float time) 
     glBindTextureUnit(24, m_rainMap);
     for (const auto& [unit, tex] : scene.globalTextures)
         if (tex && tex->id) glBindTextureUnit(unit, tex->id);
+    bindTextureArrays(scene);
 
     // sky maps of the current time-of-day cross-fade
     if (!m_skies.empty()) {
@@ -1498,6 +1574,7 @@ void Renderer::render(Scene& scene, const Camera& camera, float dt, float time) 
     { cpuprof::Scope ps("spotshadow"); renderSpotShadows(scene); }
     uploadLightData(scene);
     bindGrass(scene);
+    bindWind();
 
     {
         GpuScope s(m_gpu, "Probes");

@@ -1,0 +1,14 @@
+{
+	"FileVersion": 3,
+	"EngineAssociation": "5.9",
+	"Category": "Offline authoring workspace for the Smart Villa OpenGL project. Not a game.",
+	"Description": "Asset preparation only: PCG forest placement and mesh reduction. Nothing here ships.",
+	"Plugins": [
+		{ "Name": "PCG", "Enabled": true },
+		{ "Name": "PythonScriptPlugin", "Enabled": true },
+		{ "Name": "EditorScriptingUtilities", "Enabled": true },
+		{ "Name": "GeometryScripting", "Enabled": true },
+		{ "Name": "Fab", "Enabled": false },
+		{ "Name": "Bridge", "Enabled": false }
+	]
+}

@@ -18,6 +18,9 @@ p3 = "".join(read(*f.split("/")) for f in ["src/showcase/VillaScene.cpp", "src/s
                                           "tools/blender/author_furniture.py", "tools/blender/prepare_vegetation.py"])
 p2 = read("src", "showcase", "LivingRoomScene.cpp")
 
+p9 = "".join(read("world", "scripts", "p9", f) for f in ("build_conifers.py", "build_plants.py", "build_ground.py"))
+p8 = "".join(read(*f.split("/")) for f in ("src/showcase/MountainWorld.cpp", "world/scripts/prepare_forest.py", "world/scripts/scatter_forest.py"))
+
 recipes = {k: v for k, v in json.loads(read("assets", "asset_recipes.json")).items() if isinstance(v, dict)}
 
 def prepared_ids(a):
@@ -25,10 +28,15 @@ def prepared_ids(a):
     return [rid for rid, r in recipes.items() if "/%s/" % a["id"] in r.get("source", "")]
 
 def used(a):
+    if a["id"].startswith("p9_"):         # Phase 9: unpacked to models/p9src/<id without p9_>
+        return "Phase 9" if "p9src/%s" % a["id"][3:] in p9 else "not used (downloaded as a candidate)"
+    if a["id"].startswith("p8_") and a["id"] in p8: return "Phase 8"
+    if a["id"] == "sports_seat": return "Phase 8.4 (car cabin)"
+    if a["id"] == "grass_clump" and '"grass_clump"' in p8: return "Phase 8"
     if a.get("source") == "BlenderKit":   # Phase 4: loaded as models/prepared/<recipe id>
         rids = [r for r in prepared_ids(a) if ('"%s"' % r) in p3 or ("%s.glb" % r) in p3 or ("%s_lod" % r) in p3]
         return "Phase 4 (`%s`)" % "`, `".join(rids) if rids else "not used (downloaded as a candidate)"
-    u = [n for n, src in (("Phase 3-4", p3), ("Phase 2", p2)) if a["id"] in src]
+    u = [n for n, src in (("Phase 3-4", p3), ("Phase 2", p2), ("Phase 8", p8), ("Phase 9", p9)) if a["id"] in src]
     return ", ".join(u) if u else "not used (downloaded as a candidate)"
 
 L = ["# Asset sources and licences", "",
@@ -90,6 +98,13 @@ L += ["", "## Derived assets (Blender processing of downloads)", "",
       "* `tools/blender/inspect_models.py`: dimensions, triangle counts and materials of every model.",
       "* `tools/blender/validate_layout.py`: floating / sunk / clash / mesh-overlap checks of the placed",
       "  villa layout and a top-down plan (`export/layout_plan.png`).", "",
+      "## Phase 9: forest, ground and sign", "",
+      "`world/scripts/p9/` turns the scans marked *Phase 9* into `assets/models/p9/` and",
+      "`assets/textures/p9_ground/`; see `docs/PHASE9.md`. The raw BlenderKit files and everything derived",
+      "from them stay out of git. The roadside sign (`assets/models/p9_sign`, `assets/textures/p9_sign`) is",
+      "original work of this project: modelled and painted by `build_sign.py` and `sign_textures.py`, with the",
+      "lettering rasterised from the Windows font Palatino Linotype. Unreal Engine 5.9 was used offline to",
+      "compute plant positions only; no Unreal, Fab or Megascans content is used or distributed.", "",
       "## Software libraries (via vcpkg)", "",
       "| Library | Licence | Use |", "|---|---|---|",
       "| FreeGLUT 3.8 | MIT/X11 | window, OpenGL context, input |",
@@ -99,5 +114,6 @@ L += ["", "## Derived assets (Blender processing of downloads)", "",
       "| stb_image, stb_image_write, stb_truetype | Public domain / MIT | image decode, PNG/JPEG output, font baking |",
       "", "The UI font is the Windows system font Segoe UI, read from `C:\\Windows\\Fonts` at runtime. It is not redistributed.",
       "Blender 5.2.1 (GPL) is used only as an offline tool; nothing from Blender is linked or redistributed.", ""]
+L += [read("docs", "ASSETS_phase5_7.md").replace("\r\n", "\n")]   # hand-written notes, kept apart so that regenerating does not lose them
 open(os.path.join(ROOT, "docs", "ASSETS.md"), "w", encoding="utf-8").write("\n".join(L))
 print("docs/ASSETS.md:", len(items), "downloaded,", len(authored), "authored")

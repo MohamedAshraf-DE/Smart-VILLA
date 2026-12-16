@@ -76,6 +76,9 @@ PH_TEXTURES = [
     ("mossy_rock", "2k", ["Diffuse", "nor_gl", "Rough"]),
     ("japanese_cedar_bark", "2k", ["Diffuse", "nor_gl", "Rough"]),
     ("trident_maple_bark", "2k", ["Diffuse", "nor_gl", "Rough"]),
+    # Phase 9: layered forest terrain (with height maps for height-blended transitions)
+    ("forrest_ground_01", "2k", ["Diffuse", "nor_gl", "Rough", "Displacement"]),   # mossy grass with twigs
+    ("rocks_ground_08", "2k", ["Diffuse", "nor_gl", "Rough", "Displacement"]),     # stony soil
 ]
 PH_MODELS = [
     ("mid_century_lounge_chair", "2k"),
@@ -108,10 +111,25 @@ PH_MODELS = [
     ("dead_tree_trunk", "2k"),
     ("root_cluster_01", "2k"),
     ("modular_electricity_poles", "2k"),
+    # Phase 9: photoscanned forest (prepared by world/scripts/p9)
+    ("fir_tree_01", "2k"),             # three scanned firs, 13-19 m
+    ("fir_sapling_medium", "2k"),
+    ("pine_tree_01", "2k"),            # three scanned pines, 12-17 m (950 MB of geometry, reduced offline)
+    ("pine_sapling_medium", "2k"),
+    ("celandine_01", "2k"),            # leafy ground cover of the verges
+    ("periwinkle_plant", "2k"),
+    ("grass_medium_01", "2k"),
+    ("grass_medium_02", "2k"),
+    ("shrub_02", "2k"),
 ]
 # Extra single maps needed by the Blender preparation step (e.g. leaf alpha that the
 # JPEG-based glTF package cannot carry in its base-colour image).
-PH_EXTRA_MAPS = [("jacaranda_tree", "leaves_alpha", "2k", "models/jacaranda_tree/textures")]
+PH_EXTRA_MAPS = [("jacaranda_tree", "leaves_alpha", "2k", "models/jacaranda_tree/textures")] + [
+    # Phase 9: the glTF packages carry JPEG base colours without the cut-out
+    (i, k, "2k", "models/%s/textures" % i) for i, k in (
+        ("fir_tree_01", "twig_alpha"), ("fir_sapling_medium", "twigs_alpha"), ("pine_tree_01", "twig_alpha"),
+        ("pine_sapling_medium", "twig_alpha"), ("celandine_01", "Alpha"), ("periwinkle_plant", "opacity"),
+        ("grass_medium_01", "Alpha"), ("grass_medium_02", "Alpha"))]
 ACG_TEXTURES = [
     # id, maps wanted (ambientCG file suffixes)
     ("Marble016", ["Color", "NormalGL", "Roughness"]),
@@ -167,8 +185,14 @@ def fetch_file(url, path, size=None):
     if os.path.exists(path) and (size is None or os.path.getsize(path) == size):
         print("  skip", os.path.basename(path))
         return
-    print("  get ", os.path.basename(path))
-    save(path, get(url))
+    print("  get ", os.path.basename(path), flush=True)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=120) as r, open(path + ".part", "wb") as f:
+        while chunk := r.read(1 << 20):   # streamed: the scanned trees are up to 950 MB
+            f.write(chunk)
+    if size is not None and os.path.getsize(path + ".part") != size:
+        raise IOError("incomplete download: " + path)
+    os.replace(path + ".part", path)
 
 
 def safe_join(root, rel):

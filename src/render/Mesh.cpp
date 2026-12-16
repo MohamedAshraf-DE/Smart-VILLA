@@ -16,11 +16,13 @@ AABB AABB::transformed(const glm::mat4& m) const {
 
 Mesh::~Mesh() {
     if (m_ebo) glDeleteBuffers(1, &m_ebo);
+    if (m_windVbo) glDeleteBuffers(1, &m_windVbo);
     if (m_vbo) glDeleteBuffers(1, &m_vbo);
     if (m_vao) glDeleteVertexArrays(1, &m_vao);
 }
 
-void Mesh::upload(const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices) {
+void Mesh::upload(const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices,
+                  const std::vector<WindVertex>& wind) {
     m_bounds = AABB();
     for (const Vertex& v : vertices) m_bounds.expand(v.position);
 
@@ -46,10 +48,21 @@ void Mesh::upload(const std::vector<Vertex>& vertices, const std::vector<uint32_
     glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride, (void*)offsetof(Vertex, uv));
     glEnableVertexAttribArray(3);
     glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, stride, (void*)offsetof(Vertex, tangent));
+    // 4 branch pivot + id, 5 twig hinge + occlusion (meshes without it read the constant values
+    // set in Renderer::init)
+    if (!wind.empty() && wind.size() == vertices.size()) {
+        if (!m_windVbo) glGenBuffers(1, &m_windVbo);
+        glBindBuffer(GL_ARRAY_BUFFER, m_windVbo);
+        glBufferData(GL_ARRAY_BUFFER, wind.size() * sizeof(WindVertex), wind.data(), GL_STATIC_DRAW);
+        glEnableVertexAttribArray(4);
+        glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, sizeof(WindVertex), (void*)offsetof(WindVertex, branch));
+        glEnableVertexAttribArray(5);
+        glVertexAttribPointer(5, 2, GL_FLOAT, GL_FALSE, sizeof(WindVertex), (void*)offsetof(WindVertex, twig));
+    }
 
     glBindVertexArray(0);
     m_indexCount = static_cast<GLsizei>(indices.size());
-    m_bytes = vertices.size() * sizeof(Vertex) + indices.size() * sizeof(uint32_t);
+    m_bytes = vertices.size() * sizeof(Vertex) + indices.size() * sizeof(uint32_t) + wind.size() * sizeof(WindVertex);
 }
 
 void Mesh::draw() const {

@@ -299,8 +299,9 @@ def runs(flag):
 def build_ditches():
     e = HALF + SHOULDER
     # U-ditch: inner lip at the shoulder, 0.35 deep, 0.5 wide, 7 cm walls (seen from the road)
-    prof = [(e - DITCH_W - 0.07, -0.04 - 0.04 * SHOULDER + 0.02), (e - DITCH_W, -0.04 - 0.04 * SHOULDER + 0.02),
-            (e - DITCH_W, -0.40), (e, -0.40), (e, -0.04 * SHOULDER + 0.02), (e + 0.07, -0.04 * SHOULDER + 0.02)]
+    prof = [(HALF - 0.12, -0.10), (HALF - 0.02, -0.012), (e - DITCH_W, -0.04 - 0.04 * SHOULDER + 0.02),
+            (e - DITCH_W, -0.40), (e, -0.40), (e, -0.04 * SHOULDER + 0.02), (e + 0.07, -0.04 * SHOULDER + 0.02),
+            (e + 0.52, -0.04 * SHOULDER + 0.09), (e + 0.56, -0.55)]      # Phase 9: concrete apron to the foot of the slope
     objs = []
     for si, sg in ((0, 1.0), (1, -1.0)):
         for r in runs(lambda i: S[i]["ditch"][si]):
@@ -329,9 +330,24 @@ def build_walls():
                     along += (Vector(smp["p"]) - Vector(prev["p"])).length
                 prev = smp
                 rings.append((ring, along, h))
+            # Phase 9: the wall used to stop in the air, and its deep top looked like a tunnel's roof.
+            # Each end now runs on for 5 m, sinking and turning into the slope, and is closed.
+            for end in (0, -1):
+                i0, step_i = (r[0], -1) if end == 0 else (r[-1], 1)
+                for k in range(1, 6):
+                    i = i0 + step_i * k
+                    if not 0 <= i < N: break
+                    smp, t = S[i], k / 5.0
+                    h0 = max(0.6, S[i0]["wall"][si]); h = h0 * (1 - t) ** 1.2 - 0.25 * t; tl = 0.9 * t * t; base = -0.04 * SHOULDER - 0.9
+                    prof = [(e + tl, base), (e + tl, h - 0.15), (e - 0.03 + tl, h - 0.12), (e - 0.03 + tl, h), (e + 1.45 * (1 - 0.6 * t) + tl, h), (e + 1.55 * (1 - 0.6 * t) + tl, h - 1.0)]
+                    ring = [bm.verts.new(offset_point(smp, sg * lat, dy)) for lat, dy in prof]
+                    if end == 0: rings.insert(0, (ring, rings[0][1] - 1.0, h))
+                    else: rings.append((ring, rings[-1][1] + 1.0, h))
+            for rg in (rings[0], rings[-1]):
+                bm.faces.new(rg[0]); bm.faces.new([bm.verts.new(v.co) for v in rg[0][::-1]])
             for (r0, a0, h0), (r1, a1, h1) in zip(rings, rings[1:]):
                 for j in range(5):
-                    q = (r0[j], r1[j], r1[j + 1], r0[j + 1]) if sg < 0 else (r0[j + 1], r1[j + 1], r1[j], r0[j])
+                    q = (r0[j], r1[j], r1[j + 1], r0[j + 1]) if sg > 0 else (r0[j + 1], r1[j + 1], r1[j], r0[j])      # Phase 9: was wound inside out (a see-through wall)
                     f = bm.faces.new(q)
                     for loop in f.loops:
                         v = loop.vert

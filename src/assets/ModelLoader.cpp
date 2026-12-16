@@ -178,6 +178,16 @@ std::shared_ptr<Mesh> convertMesh(const aiMesh* am, ModelStats& stats, const Mat
             v.tangent = glm::vec4(t, 1.0f);
         }
     }
+    // Phase 9 vegetation: branch pivot, branch id, twig hinge and crown occlusion in three extra
+    // UV sets (Assimp flips the second component of every UV set, undone here)
+    std::vector<WindVertex> wind;
+    if (am->mTextureCoords[1] && am->mTextureCoords[2] && am->mTextureCoords[3]) {
+        wind.resize(verts.size());
+        for (unsigned i = 0; i < am->mNumVertices; ++i) {
+            const aiVector3D &a = am->mTextureCoords[1][i], &b = am->mTextureCoords[2][i], &c = am->mTextureCoords[3][i];
+            wind[i] = {{a.x, 1.0f - a.y, b.x, 1.0f - b.y}, {c.x, 1.0f - c.y}};
+        }
+    }
     std::vector<uint32_t> idx;
     idx.reserve(am->mNumFaces * 3);
     for (unsigned f = 0; f < am->mNumFaces; ++f) {
@@ -206,12 +216,19 @@ std::shared_ptr<Mesh> convertMesh(const aiMesh* am, ModelStats& stats, const Mat
     if (!idx.empty()) {
         meshopt_optimizeVertexCache(idx.data(), idx.data(), idx.size(), verts.size());
         meshopt_optimizeOverdraw(idx.data(), idx.data(), idx.size(), &verts[0].position.x, verts.size(), sizeof(Vertex), 1.05f);
-        size_t used = meshopt_optimizeVertexFetch(verts.data(), idx.data(), idx.size(), verts.data(), verts.size(), sizeof(Vertex));
+        std::vector<unsigned int> remap(verts.size());
+        const size_t used = meshopt_optimizeVertexFetchRemap(remap.data(), idx.data(), idx.size(), verts.size());
+        meshopt_remapIndexBuffer(idx.data(), idx.data(), idx.size(), remap.data());
+        meshopt_remapVertexBuffer(verts.data(), verts.data(), verts.size(), sizeof(Vertex), remap.data());
+        if (!wind.empty()) {
+            meshopt_remapVertexBuffer(wind.data(), wind.data(), wind.size(), sizeof(WindVertex), remap.data());
+            wind.resize(used);
+        }
         verts.resize(used);
     }
     stats.triangles += idx.size() / 3;
     auto mesh = std::make_shared<Mesh>();
-    mesh->upload(verts, idx);
+    mesh->upload(verts, idx, wind);
     if (obstacle && !verts.empty()) {
         // Keep 26 extreme points from the actual scan, independent of the visual LOD.
         for (int x = -1; x <= 1; ++x)

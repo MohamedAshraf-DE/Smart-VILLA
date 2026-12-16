@@ -329,6 +329,59 @@ void Application::drawLoading(float f, const std::string& stage) {
     glutSwapBuffers();
 }
 
+// Phase 9: now and then the wind takes a leaf off one of the maples near the viewer. It flutters down
+// on the same wind that moves the trees, is caught by the air behind a passing car, and is gone once
+// it has lain on the ground for a moment. At most 48 sprites; none where no maple stands nearby.
+void Application::updateLeaves(float dt) {
+    if (dt <= 0.0f || m_scene.leafTrees.empty()) return;
+    auto rnd = [this] { m_leafSeed = m_leafSeed * 1664525u + 1013904223u; return static_cast<float>(m_leafSeed >> 8) / 16777216.0f; };
+    const glm::vec3 eye = m_camera.position();
+    const glm::vec2 wind = m_renderer->wind();
+    const float strength = glm::length(wind);
+    m_leafClock -= dt * strength;
+    if (m_leafClock <= 0.0f && m_leaves.size() < 48) {
+        m_leafClock = 0.10f + 0.35f * rnd();
+        for (int tries = 0; tries < 24; ++tries) {
+            const glm::vec4& t = m_scene.leafTrees[static_cast<size_t>(rnd() * 0.99999f * m_scene.leafTrees.size())];
+            const glm::vec2 d(t.x - eye.x, t.z - eye.z);
+            if (glm::dot(d, d) > 45.0f * 45.0f) continue;
+            const float an = 6.2831853f * rnd(), r = 1.8f * std::sqrt(rnd());
+            const glm::vec3 tones[3] = {{0.42f, 0.17f, 0.025f}, {0.46f, 0.29f, 0.04f}, {0.30f, 0.06f, 0.025f}};
+            m_leaves.push_back({glm::vec3(t.x + std::cos(an) * r, t.y + t.w * (0.45f + 0.4f * rnd()), t.z + std::sin(an) * r), glm::vec3(0.0f),
+                                (rnd() - 0.5f) * 5.0f, 6.2831853f * rnd(), 0.032f + 0.022f * rnd(), 0.0f, tones[static_cast<int>(rnd() * 2.999f)]});
+            break;
+        }
+    }
+    for (size_t i = 0; i < m_leaves.size();) {
+        FallingLeaf& l = m_leaves[i];
+        const float ground = m_scene.terrainHeight ? m_scene.terrainHeight(l.p.x, l.p.z) + 0.03f : 0.0f;
+        l.age += dt;
+        if (l.p.y > ground) {
+            const float ph = l.phase + l.age * 3.4f;
+            glm::vec3 air(wind.x * 1.5f + 0.7f * std::sin(ph), -0.95f + 0.45f * std::cos(2.0f * ph), wind.y * 1.5f + 0.7f * std::cos(ph * 0.83f));
+            const glm::vec3 d = l.p - m_trailLast;
+            const float dist2 = glm::dot(d, d);
+            if (m_trailInit && dist2 < 36.0f) air += m_draft * (0.5f * std::exp(-dist2 / 9.0f)) + glm::vec3(0.0f, 0.12f * glm::length(m_draft) * std::exp(-dist2 / 9.0f), 0.0f);
+            l.v += (air - l.v) * (1.0f - std::exp(-dt * 3.0f));
+            l.p += l.v * dt;
+            if (l.p.y <= ground) { l.p.y = ground; l.age = 1000.0f; }
+        }
+        if (l.age > 1004.0f || (l.age > 30.0f && l.age < 900.0f) || glm::distance(l.p, eye) > 60.0f) { m_leaves[i] = m_leaves.back(); m_leaves.pop_back(); continue; }
+        ++i;
+    }
+    for (const FallingLeaf& l : m_leaves) {
+        const bool down = l.age >= 1000.0f;
+        const float a = l.phase + (down ? 0.0f : l.age * l.spin), b = down ? 0.12f : 0.9f * std::sin(l.phase + l.age * 3.4f);
+        const glm::vec3 u(std::cos(a) * std::cos(b), std::sin(b), std::sin(a) * std::cos(b)), v = glm::normalize(glm::cross(u, glm::vec3(0.18f, 1.0f, 0.1f)));
+        FxSprite s;
+        s.posSize = glm::vec4(l.p, l.size);
+        s.color = glm::vec4(l.color, down ? std::clamp(1004.0f - l.age, 0.0f, 1.0f) : std::min(l.age * 3.0f, 1.0f));
+        s.axisU = glm::vec4(u * l.size, static_cast<float>(FxKind::Leaf));
+        s.axisV = glm::vec4(v * l.size, l.phase);
+        m_renderer->effects.push_back(s);
+    }
+}
+
 bool Application::initScene() {
     if (!m_villa.build(m_scene, m_animator, m_renderer->textures())) return false;
     m_villa.setPhase(m_scene, DayPhase::Day, 0.0f);
@@ -920,6 +973,7 @@ void Application::update(float dt) {
         for (int k : {GLUT_KEY_UP, GLUT_KEY_DOWN}) camIn.specialDown[k] = false;
     if (!m_driving && m_wakeT < 0.0f) m_camera.update(camIn, dt, m_scene);
     m_animator.update(dt, m_scene);
+    m_renderer->effects.clear();
     if (m_physics.ready()) {
         // a door or gate that would sweep into the car stops (opening) or reopens (closing)
         for (int i : m_physics.syncKinematic(m_animator, dt)) {
@@ -935,7 +989,6 @@ void Application::update(float dt) {
             seatToast(m_car.adjustSeat(m_in.wheel > 0.0f ? 1 : -1));
         if (m_driving) m_car.updateCamera(dt, m_in, m_camera, m_scene);
         // Phase 8.4: tyre smoke, skid marks, sparks and exhaust flames
-        m_renderer->effects.clear();
         m_car.appendEffects(m_renderer->effects);
     }
     {   // Phase 8: in the driver's seat the exposure is metered for the road (eases with the glide)
@@ -953,10 +1006,38 @@ void Application::update(float dt) {
         const bool walking = !m_driving && m_camera.mode() == Camera::Mode::FirstPerson && !m_camera.noclip;
         glm::vec3 feet = m_camera.position() - glm::vec3(0.0f, m_camera.eyeHeight, 0.0f);
         b[0] = walking ? glm::vec4(feet, 0.55f) : glm::vec4(0.0f);
+        updateLeaves(static_cast<float>(dt));
         if (m_car.bound()) {
             glm::vec3 p = m_car.position(), f = m_car.forward();
             b[1] = glm::vec4(p + f * 1.45f, 1.05f);
             b[2] = glm::vec4(p - f * 1.45f, 1.05f);
+        }
+        // Phase 9: feet and vehicle for the forest's plants. The path of the last 1.8 s is kept in
+        // nodes; each pushes the plants beside it with a strength that swings back to rest.
+        VegetationWake& w = m_scene.wake;
+        w.feet = b[0];
+        if (m_car.bound()) {
+            const glm::vec3 p = m_car.position(), v = m_trailInit && dt > 1e-4 ? (p - m_trailLast) / static_cast<float>(dt) : glm::vec3(0.0f);
+            const float speed = std::min(glm::length(v), 60.0f);
+            if (!m_trailInit || glm::distance(p, m_trailLast) > 8.0f) {
+                for (TrailNode& n : m_trail) n = {p, 0.0f, 10.0f};
+                m_trailInit = true;
+            }
+            m_trailLast = p;
+            for (TrailNode& n : m_trail) n.age += static_cast<float>(dt);
+            m_trail[0] = {p, speed, 0.0f};                          // the head follows the car
+            if (m_trail[1].age > 0.28f) {                           // a new node every 0.28 s
+                for (int i = VegetationWake::N - 1; i > 1; --i) m_trail[i] = m_trail[i - 1];
+                m_trail[1] = m_trail[0];
+            }
+            for (int i = 0; i < VegetationWake::N; ++i) {
+                const TrailNode& n = m_trail[i];
+                const float s = std::min(n.speed / 16.0f, 1.3f) * std::exp(-n.age * 1.9f) * std::cos(n.age * 4.2f);
+                w.node[i] = glm::vec4(n.pos, i == VegetationWake::N - 1 ? 0.0f : s);
+            }
+            glm::vec3 d = speed > 0.5f ? v / glm::length(v) * std::min(speed / 14.0f, 2.2f) : glm::vec3(0.0f);
+            m_draft += (d - m_draft) * (1.0f - std::exp(-static_cast<float>(dt) * 4.0f));
+            w.draft = glm::vec4(m_draft, 0.0f);
         }
     }
 
@@ -1394,13 +1475,22 @@ void Application::buildCaptureScript() {
             add(f[4], [=] {
                 resetDefaults(); tod(p);
                 for (const std::string& k : open) {
-                    if (k == "rain") m_rainTarget = m_rain = m_wet = 1.0f;   // Phase 7: full rain, soaked surfaces
+                    if (k.rfind("car@", 0) == 0) {   // Phase 9: the car standing on the mountain road at a station (m)
+                        const auto& R = villa::mountainRoute();
+                        const size_t i = static_cast<size_t>(std::max(0.0, std::atof(k.c_str() + 4)));
+                        if (i + 1 < R.size()) {
+                            const glm::vec3 d = glm::normalize(glm::vec3(R[i + 1].x - R[i].x, 0.0f, R[i + 1].z - R[i].z));
+                            const glm::vec3 lane = R[i] + glm::vec3(d.z, 0.0f, -d.x) * 1.75f;   // the left lane
+                            m_car.park(lane + glm::vec3(0.0f, 0.12f, 0.0f), glm::degrees(std::atan2(d.x, d.z)));
+                            m_car.setLights(true);
+                        }
+                    } else if (k == "rain") m_rainTarget = m_rain = m_wet = 1.0f;   // Phase 7: full rain, soaked surfaces
                     else m_animator.set(k, true, true);
                 }
                 m_camera.setMode(Camera::Mode::FirstPerson); m_camera.noclip = true;
                 m_camera.setPose(b.position, b.yawDeg, b.pitchDeg); m_camera.flyTo(b, 0.001f);
                 m_scene.probesDirty = true; m_renderer->resetExposure();
-            }, 40);
+            }, f.size() > 5 && f[5].find("car@") != std::string::npos ? 300 : 40);   // a placed car settles on its springs first
         }
         add("__done", [=] { glutLeaveMainLoop(); }, 1);
         return;

@@ -234,6 +234,16 @@ private:
     float m_prevFov = 0.0f, m_prevTime = 0.0f;
     // Phase 8.3: wind amount 0..1 eased towards settings.wind (and last frame's, for motion vectors)
     float m_windAmount = 1.0f, m_prevWindAmount = 1.0f;
+    // Phase 9: wind state now and one frame ago: xy direction * strength, zw distance the gusts travelled
+    glm::vec4 m_wind{0.8f, 0.6f, 0.0f, 0.0f}, m_prevWind{0.8f, 0.6f, 0.0f, 0.0f};
+    VegetationWake m_wake, m_prevWake;
+public:
+    glm::vec2 wind() const { return {m_wind.x, m_wind.y}; }   // direction x strength (Phase 9)
+private:
+    float m_mistLevel = 0.0f;   // Phase 9: strength of Scene::mist at the camera
+    void bindWind();
+    void bindTextureArrays(const Scene& scene);
+    std::vector<GLuint> m_textureArrays;   // Phase 9: one per Scene::textureArrays entry
     void resolveTemporal();
     // Phase 7: rain cover map (built once, the first time it rains) and the drops
     Shader m_rain;

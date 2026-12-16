@@ -8,6 +8,7 @@ in vec2 vQuad;
 in vec4 vColor;
 flat in int vKind;
 flat in float vSeed;
+flat in vec3 vFace;
 layout(location = 0, index = 0) out vec4 outColor;
 layout(location = 0, index = 1) out vec4 outOpacity;
 
@@ -55,6 +56,17 @@ void main() {
         if (a < 0.002) discard;
         outColor = vec4(vColor.rgb * tint * uSkyMix.w * a, -256.0 * min(a, 1.0));
         outOpacity = vec4(1.0, 1.0, 1.0, 0.0);
+    } else if (vKind == 3) {
+        // a maple leaf seen from a few metres: five lobes around the stalk's end
+        float an = atan(vQuad.y, vQuad.x + 0.25), r = length(vQuad + vec2(0.25, 0.0));
+        float lobes = 0.42 + 0.48 * pow(abs(cos(an * 2.5)), 0.8) * (0.72 + 0.28 * cos(an));
+        float a = smoothstep(lobes, lobes - 0.10, r) * vColor.a;
+        a = max(a, vColor.a * step(abs(vQuad.y), 0.035) * step(vQuad.x, -0.2));
+        if (a < 0.02) discard;
+        float sun = dot(vFace, uSunDir.xyz), through = 0.45 * max(-sun * sign(dot(vFace, uCamPos.xyz)), 0.0);
+        vec3 col = vColor.rgb * (uFogColor.rgb * 1.5 + uSunColor.rgb * 0.318 * (abs(sun) * 0.6 + through * 0.4) * uSunDir.w);
+        outColor = vec4(col * a, -256.0 * a);
+        outOpacity = vec4(vec3(1.0 - a), 0.0);
     } else {
         // skid mark: rubber laid on the road, soft at the edges, a faint tread pattern
         float across = smoothstep(1.0, 0.55, abs(vQuad.y));

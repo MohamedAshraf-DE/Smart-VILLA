@@ -15,14 +15,16 @@ pool, terrain) is generated in C++ from primitives, not imported.
 | [Qwantani Sunset (Pure Sky)](https://polyhaven.com/a/qwantani_sunset_puresky) | hdri | Phase 3-4 | Poly Haven | Greg Zaal, Jarod Guest | CC0-1.0 | none |
 | [Qwantani Dusk 2 (Pure Sky)](https://polyhaven.com/a/qwantani_dusk_2_puresky) | hdri | Phase 3-4 | Poly Haven | Greg Zaal, Jarod Guest | CC0-1.0 | none |
 | [Qwantani Night (Pure Sky)](https://polyhaven.com/a/qwantani_night_puresky) | hdri | Phase 3-4 | Poly Haven | Greg Zaal, Jarod Guest | CC0-1.0 | none |
+| [Kloofendal Overcast (Pure Sky)](https://polyhaven.com/a/kloofendal_overcast_puresky) | hdri | Phase 3-4 | Poly Haven | Greg Zaal | CC0-1.0 | none |
+| [Overcast Soil (Pure Sky)](https://polyhaven.com/a/overcast_soil_puresky) | hdri | not used (downloaded as a candidate) | Poly Haven | Jarod Guest, Sergej Majboroda | CC0-1.0 | none |
 | [Laminate Floor 02](https://polyhaven.com/a/laminate_floor_02) | texture | Phase 2 | Poly Haven | Dario Barresi, Charlotte Baglioni | CC0-1.0 | none |
 | [Concrete Slab Wall](https://polyhaven.com/a/concrete_slab_wall) | texture | Phase 3-4, Phase 2 | Poly Haven | Dimitrios Savva | CC0-1.0 | none |
 | [Plaster Grey 04](https://polyhaven.com/a/plaster_grey_04) | texture | Phase 3-4, Phase 2 | Poly Haven | Rob Tuytel | CC0-1.0 | only the normal map is used at runtime (painted walls/ceiling) |
 | [Walnut Veneer](https://polyhaven.com/a/walnut_veneer) | texture | Phase 3-4, Phase 2 | Poly Haven | Jenelle van Heerden | CC0-1.0 | none |
-| [Leafy Grass](https://polyhaven.com/a/leafy_grass) | texture | Phase 3-4, Phase 2 | Poly Haven | Charlotte Baglioni | CC0-1.0 | none |
+| [Leafy Grass](https://polyhaven.com/a/leafy_grass) | texture | Phase 3-4, Phase 2, Phase 9 | Poly Haven | Charlotte Baglioni | CC0-1.0 | none |
 | [Oak Veneer 01](https://polyhaven.com/a/oak_veneer_01) | texture | Phase 3-4 | Poly Haven | Jenelle van Heerden | CC0-1.0 | none |
 | [Herringbone Parquet](https://polyhaven.com/a/herringbone_parquet) | texture | Phase 3-4 | Poly Haven | Jenelle van Heerden, Sergej Majboroda | CC0-1.0 | none |
-| [Japanese Cedar Planks](https://polyhaven.com/a/japanese_cedar_planks) | texture | Phase 3-4 | Poly Haven | Charlotte Baglioni, Rico Cilliers | CC0-1.0 | none |
+| [Japanese Cedar Planks](https://polyhaven.com/a/japanese_cedar_planks) | texture | Phase 3-4, Phase 8 | Poly Haven | Charlotte Baglioni, Rico Cilliers | CC0-1.0 | none |
 | [White Plaster 02](https://polyhaven.com/a/white_plaster_02) | texture | not used (downloaded as a candidate) | Poly Haven | Rob Tuytel | CC0-1.0 | none |
 | [Marble 01](https://polyhaven.com/a/marble_01) | texture | Phase 3-4 | Poly Haven | Rob Tuytel | CC0-1.0 | none |
 | [Marble Tiles](https://polyhaven.com/a/marble_tiles) | texture | not used (downloaded as a candidate) | Poly Haven | Charlotte Baglioni | CC0-1.0 | none |
@@ -35,6 +37,22 @@ pool, terrain) is generated in C++ from primitives, not imported.
 | [Velour Velvet](https://polyhaven.com/a/velour_velvet) | texture | Phase 3-4 | Poly Haven | colormass, Rico Cilliers | CC0-1.0 | none |
 | [Leather White](https://polyhaven.com/a/leather_white) | texture | Phase 3-4 | Poly Haven | Rob Tuytel | CC0-1.0 | none |
 | [Poly Wool Herringbone](https://polyhaven.com/a/poly_wool_herringbone) | texture | not used (downloaded as a candidate) | Poly Haven | colormass, Rico Cilliers | CC0-1.0 | none |
+| [Asphalt 01](https://polyhaven.com/a/asphalt_01) | texture | Phase 8 | Poly Haven | Dario Barresi, Charlotte Baglioni | CC0-1.0 | none |
+| [Asphalt 02](https://polyhaven.com/a/asphalt_02) | texture | not used (downloaded as a candidate) | Poly Haven | Rob Tuytel | CC0-1.0 | none |
+| [Aerial Asphalt 01](https://polyhaven.com/a/aerial_asphalt_01) | texture | Phase 8 | Poly Haven | Rob Tuytel | CC0-1.0 | none (found through BlenderKit, asset b03af8df-ff8d-444a-b0f1-e957ec9bc420) |
+| [Tarred Gravel](https://polyhaven.com/a/tarred_gravel) | texture | not used (downloaded as a candidate) | Poly Haven | Dimitrios Savva | CC0-1.0 | none |
+| [Forest Floor](https://polyhaven.com/a/forest_floor) | texture | not used (downloaded as a candidate) | Poly Haven | eye-candy.xyz | CC0-1.0 | none |
+| [Leaves Forest Ground](https://polyhaven.com/a/leaves_forest_ground) | texture | Phase 9 | Poly Haven | Dario Barresi, Dimitrios Savva | CC0-1.0 | none |
+| [Forest Leaves 04](https://polyhaven.com/a/forest_leaves_04) | texture | Phase 9 | Poly Haven | Rob Tuytel | CC0-1.0 | none |
+| [Brown Mud Leaves 01](https://polyhaven.com/a/brown_mud_leaves_01) | texture | not used (downloaded as a candidate) | Poly Haven | Rob Tuytel | CC0-1.0 | none |
+| [Forest Ground 04](https://polyhaven.com/a/forest_ground_04) | texture | not used (downloaded as a candidate) | Poly Haven | Rob Tuytel, Rico Cilliers | CC0-1.0 | none |
+| [Concrete Wall 008](https://polyhaven.com/a/concrete_wall_008) | texture | Phase 8 | Poly Haven | Dario Barresi, Charlotte Baglioni | CC0-1.0 | none |
+| [Concrete Moss](https://polyhaven.com/a/concrete_moss) | texture | not used (downloaded as a candidate) | Poly Haven | Rob Tuytel | CC0-1.0 | none |
+| [Mossy Rock](https://polyhaven.com/a/mossy_rock) | texture | Phase 9 | Poly Haven | Rob Tuytel | CC0-1.0 | none |
+| [Japanese Cedar Bark](https://polyhaven.com/a/japanese_cedar_bark) | texture | not used (downloaded as a candidate) | Poly Haven | Charlotte Baglioni | CC0-1.0 | none |
+| [Trident Maple Bark](https://polyhaven.com/a/trident_maple_bark) | texture | not used (downloaded as a candidate) | Poly Haven | Charlotte Baglioni | CC0-1.0 | none |
+| [Forest Ground 01](https://polyhaven.com/a/forrest_ground_01) | texture | Phase 9 | Poly Haven | Rob Tuytel | CC0-1.0 | Phase 9: height map packed into alpha, exposure matched by world/scripts/p9/build_ground.py |
+| [Rocks Ground 08](https://polyhaven.com/a/rocks_ground_08) | texture | Phase 9 | Poly Haven | Rob Tuytel | CC0-1.0 | Phase 9: height map packed into alpha, exposure matched by world/scripts/p9/build_ground.py |
 | [Mid Century Lounge Chair](https://polyhaven.com/a/mid_century_lounge_chair) | model | Phase 2 | Poly Haven | Kuutti Siitonen | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
 | [Modern Arm Chair 01](https://polyhaven.com/a/modern_arm_chair_01) | model | Phase 2 | Poly Haven | Vibrant Nordic | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
 | [Modern Coffee Table 01](https://polyhaven.com/a/modern_coffee_table_01) | model | Phase 2 | Poly Haven | Amin | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
@@ -52,6 +70,26 @@ pool, terrain) is generated in C++ from primitives, not imported.
 | [Boulder 01](https://polyhaven.com/a/boulder_01) | model | Phase 3-4 | Poly Haven | Rico Cilliers | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
 | [Standing Picture Frame 02](https://polyhaven.com/a/standing_picture_frame_02) | model | Phase 3-4 | Poly Haven | James Ray Cock | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
 | [Wooden Bowl 01](https://polyhaven.com/a/wooden_bowl_01) | model | Phase 3-4 | Poly Haven | Oliver Harries | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
+| [Fern 02](https://polyhaven.com/a/fern_02) | model | Phase 8, Phase 9 | Poly Haven | Rob Tuytel, Rico Cilliers | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
+| [Shrub 03](https://polyhaven.com/a/shrub_03) | model | Phase 8, Phase 9 | Poly Haven | Rico Cilliers | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
+| [Shrub 04](https://polyhaven.com/a/shrub_04) | model | Phase 8 | Poly Haven | Rico Cilliers | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
+| [Nettle Plant](https://polyhaven.com/a/nettle_plant) | model | Phase 8 | Poly Haven | Rob Tuytel, Rico Cilliers | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
+| [Weed Plant 02](https://polyhaven.com/a/weed_plant_02) | model | Phase 8 | Poly Haven | Rob Tuytel, Rico Cilliers | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
+| [Rock Moss Set 01](https://polyhaven.com/a/rock_moss_set_01) | model | Phase 8 | Poly Haven | Kless Gyzen | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
+| [Rock Moss Set 02](https://polyhaven.com/a/rock_moss_set_02) | model | Phase 8 | Poly Haven | Kless Gyzen | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
+| [Tree Stump 01](https://polyhaven.com/a/tree_stump_01) | model | Phase 8 | Poly Haven | Rob Tuytel | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
+| [Dead Tree Trunk](https://polyhaven.com/a/dead_tree_trunk) | model | Phase 8 | Poly Haven | Rob Tuytel | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
+| [Root Cluster 01](https://polyhaven.com/a/root_cluster_01) | model | Phase 8 | Poly Haven | Jenelle van Heerden, Rico Cilliers | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
+| [Modular Electricity Poles](https://polyhaven.com/a/modular_electricity_poles) | model | not used (downloaded as a candidate) | Poly Haven | James Ray Cock | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
+| [Fir Tree 01](https://polyhaven.com/a/fir_tree_01) | model | Phase 9 | Poly Haven | Rob Tuytel, Rico Cilliers | CC0-1.0 | Phase 9: rebuilt for real time (twig atlas baked in Blender, wood decimated, 3 LODs + impostor, wind data) by world/scripts/p9/build_conifers.py |
+| [Fir Sapling Medium](https://polyhaven.com/a/fir_sapling_medium) | model | Phase 9 | Poly Haven | Rob Tuytel, Rico Cilliers | CC0-1.0 | Phase 9: rebuilt for real time (twig atlas baked in Blender, wood decimated, 3 LODs + impostor, wind data) by world/scripts/p9/build_conifers.py |
+| [Pine Tree 01](https://polyhaven.com/a/pine_tree_01) | model | Phase 9 | Poly Haven | Rob Tuytel, Rico Cilliers | CC0-1.0 | Phase 9: rebuilt for real time (twig atlas baked in Blender, wood decimated, 3 LODs + impostor, wind data) by world/scripts/p9/build_conifers.py |
+| [Pine Sapling Medium](https://polyhaven.com/a/pine_sapling_medium) | model | Phase 9 | Poly Haven | Rob Tuytel, Rico Cilliers | CC0-1.0 | Phase 9: rebuilt for real time (twig atlas baked in Blender, wood decimated, 3 LODs + impostor, wind data) by world/scripts/p9/build_conifers.py |
+| [Celandine 01](https://polyhaven.com/a/celandine_01) | model | Phase 9 | Poly Haven | Rob Tuytel, Rico Cilliers | CC0-1.0 | Phase 9: patches with 3 LODs, colour and cut-out joined, wind data by world/scripts/p9/build_plants.py |
+| [Periwinkle Plant](https://polyhaven.com/a/periwinkle_plant) | model | Phase 9 | Poly Haven | Amal Kumar | CC0-1.0 | Phase 9: patches with 3 LODs, colour and cut-out joined, wind data by world/scripts/p9/build_plants.py |
+| [Grass Medium 01](https://polyhaven.com/a/grass_medium_01) | model | Phase 9 | Poly Haven | Rob Tuytel, Rico Cilliers | CC0-1.0 | Phase 9: patches with 3 LODs, colour and cut-out joined, wind data by world/scripts/p9/build_plants.py |
+| [Grass Medium 02](https://polyhaven.com/a/grass_medium_02) | model | Phase 9 | Poly Haven | Rico Cilliers | CC0-1.0 | Phase 9: patches with 3 LODs, colour and cut-out joined, wind data by world/scripts/p9/build_plants.py |
+| [Shrub 02](https://polyhaven.com/a/shrub_02) | model | Phase 9 | Poly Haven | Rico Cilliers | CC0-1.0 | none (see docs/ASSETS.md for Blender steps) |
 | [Marble016](https://ambientcg.com/view?id=Marble016) | texture | Phase 3-4, Phase 2 | ambientCG | Lennart Demes (ambientCG) | CC0-1.0 | only the listed maps were kept |
 | [Marble012](https://ambientcg.com/view?id=Marble012) | texture | Phase 3-4, Phase 2 | ambientCG | Lennart Demes (ambientCG) | CC0-1.0 | only the listed maps were kept |
 | [Carpet014](https://ambientcg.com/view?id=Carpet014) | texture | Phase 3-4, Phase 2 | ambientCG | Lennart Demes (ambientCG) | CC0-1.0 | only the listed maps were kept; also used as the curtain weave normal map |
@@ -71,19 +109,37 @@ pool, terrain) is generated in C++ from primitives, not imported.
 | [Coffee machine](https://www.blenderkit.com/get-blenderkit/e433b3ae-83ca-4392-9be2-89f3b61166ba/) | model | Phase 4 (`coffee_machine`) | BlenderKit | Dovydas Alytas | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
 | [KITCHEN SET 2 - Cutting Board](https://www.blenderkit.com/get-blenderkit/4234ab25-b9f4-472e-949c-dc98a7b40ede/) | model | Phase 4 (`cutting_boards`) | BlenderKit | Lucas Paludo | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
 | [Simple Fruit Bowl](https://www.blenderkit.com/get-blenderkit/58c3f401-72f9-49f0-a9d2-07d21c4adcde/) | model | Phase 4 (`fruit_bowl`) | BlenderKit | cgi Moon | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
-| [Realistic grass clump](https://www.blenderkit.com/get-blenderkit/6fb05a3f-f141-4b94-8e39-18d19337cc49/) | model | Phase 4 (`grass_clump`) | BlenderKit | 3dhub  | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Realistic grass clump](https://www.blenderkit.com/get-blenderkit/6fb05a3f-f141-4b94-8e39-18d19337cc49/) | model | Phase 8 | BlenderKit | 3dhub  | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
 | [Grass Molinia Caerulea Heidebraut](https://www.blenderkit.com/get-blenderkit/052d906d-e251-48ae-b123-073a7abe5983/) | model | Phase 4 (`grass_molinia`) | BlenderKit | Pandora Land | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
 | [Modern Bed Side Table](https://www.blenderkit.com/get-blenderkit/e6c2dee0-9e04-4da5-81f1-492378e63926/) | model | Phase 4 (`nightstand`) | BlenderKit | Ceyhun Sevilmiş | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Tree Autumn](https://www.blenderkit.com/get-blenderkit/32088d1c-dc12-4b04-84cc-52fc8c007f69/) | model | not used (downloaded as a candidate) | BlenderKit | REAL SCANS | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Tall Evergreen Tree 1](https://www.blenderkit.com/get-blenderkit/4396612e-ccb5-4f26-8a33-fc2f16e2ba9e/) | model | not used (downloaded as a candidate) | BlenderKit | EB Adventure Photoscans | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Evergreen Mid-Poly Tree](https://www.blenderkit.com/get-blenderkit/e08861d6-1f34-420b-8d40-dcadee15f22f/) | model | Phase 8 | BlenderKit | EB Adventure Photoscans | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Evergreen Mid-Poly Tree](https://www.blenderkit.com/get-blenderkit/4ae53373-a789-4384-9c43-08d0298d1099/) | model | not used (downloaded as a candidate) | BlenderKit | EB Adventure Photoscans | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Evergreen Mid-Poly Tree](https://www.blenderkit.com/get-blenderkit/97af91fb-2b43-4f83-aaed-650c337ec43b/) | model | not used (downloaded as a candidate) | BlenderKit | EB Adventure Photoscans | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Large Evergreen Tree Mid-Poly](https://www.blenderkit.com/get-blenderkit/dfc59893-b720-4c32-85c8-bf232095cba8/) | model | Phase 8 | BlenderKit | EB Adventure Photoscans | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Large Evergreen Tree Mid-Poly 2](https://www.blenderkit.com/get-blenderkit/2315c1fa-1191-48c4-8c2b-b14f48dbaf9b/) | model | Phase 8 | BlenderKit | EB Adventure Photoscans | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Large Evergreen Tree Mid-Poly](https://www.blenderkit.com/get-blenderkit/61caab39-9e10-4317-9109-e9fa6af7645d/) | model | Phase 8 | BlenderKit | EB Adventure Photoscans | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Trident Maple Tree](https://www.blenderkit.com/get-blenderkit/e425a2bc-db3f-4b32-9d9d-e6ffbe58d622/) | model | Phase 8 | BlenderKit | Maxtree Sichuan Maishicui Digital Technology Co., Ltd., | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Trident maple tree](https://www.blenderkit.com/get-blenderkit/1917822d-a0f4-40ee-bd32-5c4b1c401fda/) | model | Phase 8 | BlenderKit | Maxtree Sichuan Maishicui Digital Technology Co., Ltd., | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Trident Maple Tree](https://www.blenderkit.com/get-blenderkit/00b226b6-5902-4b0f-87e5-0b0a61a0383f/) | model | Phase 8 | BlenderKit | Maxtree Sichuan Maishicui Digital Technology Co., Ltd., | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Trident maple tree](https://www.blenderkit.com/get-blenderkit/d1df85fc-0c89-4dd4-bad3-5e51a8c2b7a6/) | model | Phase 8 | BlenderKit | Maxtree Sichuan Maishicui Digital Technology Co., Ltd., | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Cinnamon Fern](https://www.blenderkit.com/get-blenderkit/2e82f0b0-a761-4632-b3cf-3fa3d1fa910e/) | model | Phase 9 | BlenderKit | Amanpreet Bajwa | BlenderKit Royalty Free | Phase 9: patches with 3 LODs, colour and cut-out joined, wind data by world/scripts/p9/build_plants.py |
+| [Wild Grass Patch 2](https://www.blenderkit.com/get-blenderkit/e3608e8b-01fb-4115-a572-d5046fc598d3/) | model | Phase 9 | BlenderKit | EB Adventure Photoscans | BlenderKit Royalty Free | Phase 9: patches with 3 LODs, colour and cut-out joined, wind data by world/scripts/p9/build_plants.py |
+| [Wild Grass Patch 3](https://www.blenderkit.com/get-blenderkit/be15a574-a12c-4e1b-abf9-c57be20a8898/) | model | Phase 9 | BlenderKit | EB Adventure Photoscans | BlenderKit Royalty Free | Phase 9: patches with 3 LODs, colour and cut-out joined, wind data by world/scripts/p9/build_plants.py |
+| [Shrub](https://www.blenderkit.com/get-blenderkit/2810ce15-1076-44e6-9b95-90487f8d5dc5/) | model | Phase 9 | BlenderKit | Blendkit Community | CC0-1.0 | Phase 9: patches with 3 LODs, colour and cut-out joined, wind data by world/scripts/p9/build_plants.py |
+| [Shrub](https://www.blenderkit.com/get-blenderkit/8d028649-180c-4a40-974d-842bd061fc04/) | model | Phase 9 | BlenderKit | Blendkit Community | CC0-1.0 | Phase 9: patches with 3 LODs, colour and cut-out joined, wind data by world/scripts/p9/build_plants.py |
 | [Agave sisalana](https://www.blenderkit.com/get-blenderkit/7470b998-e61d-4b33-84e5-1eb73c81b436/) | model | Phase 4 (`plant_agave`) | BlenderKit | Maxtree Sichuan Maishicui Digital Technology Co., Ltd., | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
 | [Indoor Plant  - Cuban Cigar](https://www.blenderkit.com/get-blenderkit/fafdbaf8-70f0-4965-a76d-5f096a22b7d5/) | model | Phase 4 (`plant_cigar`) | BlenderKit | Pandora Land | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
 | [Phlox subulata](https://www.blenderkit.com/get-blenderkit/fd4c7bcb-e7bc-4b5c-b9b1-876d1c2bcee7/) | model | Phase 4 (`plant_phlox`) | BlenderKit | Alexander Novgorodtsev | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
 | [Modern Rug](https://www.blenderkit.com/get-blenderkit/df76b663-a2fa-4531-9325-0238eff813fe/) | model | Phase 4 (`rug_modern`) | BlenderKit | Ibrohim Toxirov | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
 | [Pearl Beige Carpet](https://www.blenderkit.com/get-blenderkit/481efd9a-7a68-4adb-bce3-bd27477cea70/) | model | Phase 4 (`rug_pearl`) | BlenderKit | Vicky Nguyen | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
 | [Shrub](https://www.blenderkit.com/get-blenderkit/8d028649-180c-4a40-974d-842bd061fc04/) | model | Phase 4 (`shrub_green`) | BlenderKit | Blendkit Community | CC0-1.0 | prepared in Blender: see assets/asset_recipes.json |
+| [Sports car seat](https://www.blenderkit.com/get-blenderkit/76b5b0c5-faf8-450b-ac36-e3ad81f0e1a7/) | model | Phase 8.4 (car cabin) | BlenderKit | Pierre-Louis Baril | BlenderKit Royalty Free | Phase 8.4: re-exported by tools/blender/build_cabin_parts.py without Draco (Assimp cannot read it), decimated from 117k to 16k triangles (baked normal maps keep the detail), JPEG textures; the back pad's baked map is replaced by the cabin's microfibre at load time |
 | [Hanging Towel](https://www.blenderkit.com/get-blenderkit/eaf4c92a-4a9b-4bc4-811e-47d1a994bd68/) | model | Phase 4 (`towel_hanging`) | BlenderKit | Blender Akademie | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
 | [Bathroom heated towel rail](https://www.blenderkit.com/get-blenderkit/24198e1f-3111-441a-95ed-c6da10d0fd72/) | model | Phase 4 (`towel_rail`) | BlenderKit | Mesk911  | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
 | [Pack of 03 Folded Towels](https://www.blenderkit.com/get-blenderkit/c9362ddd-103e-495d-a16a-9bdd389bb43e/) | model | Phase 4 (`towels_folded`) | BlenderKit | GL3D Gabriela Linhares | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
-| [Birch Tree lowpoly](https://www.blenderkit.com/get-blenderkit/c0187218-d025-4e88-bc9f-4d54abe3269c/) | model | Phase 4 (`tree_birch`) | BlenderKit | Alexander Novgorodtsev | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
+| [Birch Tree lowpoly](https://www.blenderkit.com/get-blenderkit/c0187218-d025-4e88-bc9f-4d54abe3269c/) | model | not used (downloaded as a candidate) | BlenderKit | Alexander Novgorodtsev | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
 | [Olive tree](https://www.blenderkit.com/get-blenderkit/08bc3c6d-2549-4229-bee8-861329038c67/) | model | Phase 4 (`tree_olive`) | BlenderKit | Tomasz Czerniak | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
 | [Palm Tree Medium Dense](https://www.blenderkit.com/get-blenderkit/f9c65ca8-8ad7-4b2b-80c1-b3634862da1d/) | model | Phase 4 (`tree_palm`) | BlenderKit | Amanpreet Bajwa | CC0-1.0 | prepared in Blender: see assets/asset_recipes.json |
 | [Realistic 3D Tree Plant Forest](https://www.blenderkit.com/get-blenderkit/bce456f9-a2a1-418d-9b44-7983407bb363/) | model | Phase 4 (`tree_pine`) | BlenderKit | DiCaprio  | BlenderKit Royalty Free | prepared in Blender: see assets/asset_recipes.json |
@@ -141,6 +197,8 @@ use the leaf texture of Poly Haven *Island Tree 01* (CC0).
 | `models/authored/planter_trough.glb` | dark trough planter with dense planting | 1.80 x 0.48 x 0.95 | 36,200 |
 | `models/authored/hedge_block_lod1.glb` | hedge module LOD1 (fewer, larger leaves) | 2.38 x 1.16 x 1.47 | 26,412 |
 | `models/authored/hedge_block_lod2.glb` | hedge module LOD2 (silhouette only) | 2.65 x 1.43 x 1.67 | 6,252 |
+| `models/authored/tub_filler.glb` | floor-mounted freestanding tub filler, brushed steel | 0.39 x 0.13 x 1.02 | 4,508 |
+| `models/authored/tub_drain.glb` | bath waste cap, brushed steel with slots | 0.07 x 0.07 x 0.01 | 1,080 |
 
 ## Phase 4: BlenderKit assets prepared in Blender (`tools/blender/prepare_assets.py`)
 
@@ -196,6 +254,15 @@ on their own (the download folder is git-ignored and re-fetched with `tools/blen
 * `tools/blender/validate_layout.py`: floating / sunk / clash / mesh-overlap checks of the placed
   villa layout and a top-down plan (`export/layout_plan.png`).
 
+## Phase 9: forest, ground and sign
+
+`world/scripts/p9/` turns the scans marked *Phase 9* into `assets/models/p9/` and
+`assets/textures/p9_ground/`; see `docs/PHASE9.md`. The raw BlenderKit files and everything derived
+from them stay out of git. The roadside sign (`assets/models/p9_sign`, `assets/textures/p9_sign`) is
+original work of this project: modelled and painted by `build_sign.py` and `sign_textures.py`, with the
+lettering rasterised from the Windows font Palatino Linotype. Unreal Engine 5.9 was used offline to
+compute plant positions only; no Unreal, Fab or Megascans content is used or distributed.
+
 ## Software libraries (via vcpkg)
 
 | Library | Licence | Use |
@@ -205,6 +272,9 @@ on their own (the download folder is git-ignored and re-fetched with `tools/blen
 | GLM 1.0 | MIT (Happy Bunny) | vector/matrix math |
 | Assimp 6.0 | BSD-3-Clause | glTF/GLB import |
 | stb_image, stb_image_write, stb_truetype | Public domain / MIT | image decode, PNG/JPEG output, font baking |
+
+The UI font is the Windows system font Segoe UI, read from `C:\Windows\Fonts` at runtime. It is not redistributed.
+Blender 5.2.1 (GPL) is used only as an offline tool; nothing from Blender is linked or redistributed.
 
 ### Phase 5 libraries
 

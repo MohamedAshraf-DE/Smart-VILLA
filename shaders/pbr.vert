@@ -7,6 +7,8 @@ layout(location = 0) in vec3 aPosition;
 layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec2 aUV;
 layout(location = 3) in vec4 aTangent;
+layout(location = 4) in vec4 aBranch;   // Phase 9: branch pivot (object space), branch id (< 0: trunk)
+layout(location = 5) in vec2 aTwig;     // metres from the twig's attachment, baked crown occlusion
 
 // invariant: the depth-only pre-pass and the shading pass are different programs built
 // from this same source; they must produce bit-identical depth for the LEQUAL test.
@@ -20,7 +22,7 @@ precise gl_Position;
 // w: 1 = procedural lawn blades (Phase 6, see common/grass.glsl), 2 = lawn ground (stripes)
 uniform vec4 uFade;
 uniform vec2 uForestTree;
-out vec2 vCrown;   // relative height and stable tree-to-tree variation
+out vec3 vCrown;   // relative height, stable tree-to-tree variation, baked crown occlusion
 
 out VS_OUT {
     vec3 worldPos;
@@ -39,7 +41,7 @@ precise out vec4 vPrevClip;
 
 void main() {
     InstanceData inst = uInstances[uInstanceBase + gl_InstanceID];
-    vCrown = vec2(0.0);
+    vCrown = vec3(0.0, 0.0, 1.0);
     vLodFade = inst.normalMat[3][3];
 #ifdef WRITE_MOTION
     vPrevClip = vec4(0.0);   // lawn blades do not participate in this prepass
@@ -108,7 +110,9 @@ void main() {
         vCrown.x = (world.y - inst.model[3].y) / (treeScale * uForestTree.x);
         vCrown.y = windHash(floor(inst.model[3].xyz * 2.0));
     }
-    world.xyz = applyWind(world.xyz, inst.model[3].xyz, n, uCamPos.w, treeScale, uWindScale.x);
+    vCrown.z = aTwig.y;
+    vec4 branch = vec4((inst.model * vec4(aBranch.xyz, 1.0)).xyz, aBranch.w);
+    world.xyz = applyWind(world.xyz, inst.model[3].xyz, n, branch, aTwig.x * treeScale, WindState(uWindState, uFeet, uWake, uDraft, uCamPos.w, uWindScale.x), treeScale);
     if (uFade.y > 0.0) {   // shrink towards a point just below the ground: thins out smoothly
         vec3 o = inst.model[3].xyz;
         float f = 1.0 - smoothstep(uFade.x, uFade.y, distance(uCamPos.xyz, o));
@@ -121,7 +125,9 @@ void main() {
     int i = int(inst.normalMat[3].x);
     mat4 model = inst.model;
     if (i >= 0) model = previousModel[i];
-    vec3 old = applyWind((model * vec4(aPosition, 1.0)).xyz, model[3].xyz, n, uPreviousTime, treeScale, uWindScale.y);
+    vec4 oldBranch = vec4((model * vec4(aBranch.xyz, 1.0)).xyz, aBranch.w);
+    vec3 old = applyWind((model * vec4(aPosition, 1.0)).xyz, model[3].xyz, n, oldBranch, aTwig.x * treeScale,
+                         WindState(uWindStatePrev, uFeetPrev, uWakePrev, uDraftPrev, uPreviousTime, uWindScale.y), treeScale);
     vPrevClip = uPrevViewProj * vec4(old, 1.0);
 #endif
     vs.worldPos = world.xyz;

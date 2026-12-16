@@ -83,3 +83,9 @@ FFKoenigsegg20012017 (#339703).
 * **Trademarks.** The car model is a third-party BlenderKit asset depicting a Mercedes-AMG GT 63.
   Mercedes-Benz and AMG are trademarks of Mercedes-Benz Group AG. This project is not affiliated
   with or endorsed by them.
+* **"Silent Hill"** is a trademark of Konami Digital Entertainment. One roadside sign on the mountain
+  road is a fan reference to the series. Its model and artwork were made for this project and no
+  material from the games or films is included. This project is not affiliated with or endorsed by
+  Konami.
+* **Unreal Engine.** Unreal Engine 5.9 was used offline to compute plant positions (its PCG
+  framework). No engine code, Fab or Megascans content is included or needed to run the program.

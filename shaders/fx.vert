@@ -8,6 +8,7 @@ out vec2 vQuad;
 out vec4 vColor;
 flat out int vKind;
 flat out float vSeed;
+flat out vec3 vFace;
 
 void main() {
     FxSprite s = uFx[gl_InstanceID];
@@ -16,9 +17,10 @@ void main() {
     vColor = s.color;
     vKind = int(s.axisU.w + 0.5);
     vSeed = s.axisV.w;
+    vFace = vKind == 3 ? normalize(cross(s.axisU.xyz, s.axisV.xyz)) : vec3(0.0);
     vec3 p = s.posSize.xyz;
     vec3 wp;
-    if (vKind == 2) {
+    if (vKind >= 2) {
         wp = p + s.axisU.xyz * q.x + s.axisV.xyz * q.y;
     } else if (vKind == 1 && dot(s.axisU.xyz, s.axisU.xyz) > 1e-8) {
         // streak: long axis along the motion, its width facing the camera

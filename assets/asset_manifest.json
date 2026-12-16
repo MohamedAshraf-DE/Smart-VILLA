@@ -409,20 +409,6 @@
     "modifications": "none"
   },
   {
-    "id": "aerial_asphalt_01",
-    "name": "Aerial Asphalt 01",
-    "type": "texture",
-    "source": "Poly Haven",
-    "url": "https://polyhaven.com/a/aerial_asphalt_01",
-    "author": "Rob Tuytel",
-    "license": "CC0-1.0",
-    "files": [
-      "textures/aerial_asphalt_01/aerial_asphalt_01_diffuse_4k.jpg",
-      "textures/aerial_asphalt_01/aerial_asphalt_01_rough_4k.jpg"
-    ],
-    "modifications": "none (found through BlenderKit, asset b03af8df-ff8d-444a-b0f1-e957ec9bc420)"
-  },
-  {
     "id": "asphalt_02",
     "name": "Asphalt 02",
     "type": "texture",
@@ -437,6 +423,20 @@
       "textures/asphalt_02/asphalt_02_displacement_2k.jpg"
     ],
     "modifications": "none"
+  },
+  {
+    "id": "aerial_asphalt_01",
+    "name": "Aerial Asphalt 01",
+    "type": "texture",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/aerial_asphalt_01",
+    "author": "Rob Tuytel",
+    "license": "CC0-1.0",
+    "files": [
+      "textures/aerial_asphalt_01/aerial_asphalt_01_diffuse_4k.jpg",
+      "textures/aerial_asphalt_01/aerial_asphalt_01_rough_4k.jpg"
+    ],
+    "modifications": "none (found through BlenderKit, asset b03af8df-ff8d-444a-b0f1-e957ec9bc420)"
   },
   {
     "id": "tarred_gravel",
@@ -608,6 +608,38 @@
       "textures/trident_maple_bark/trident_maple_bark_rough_2k.jpg"
     ],
     "modifications": "none"
+  },
+  {
+    "id": "forrest_ground_01",
+    "name": "Forest Ground 01",
+    "type": "texture",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/forrest_ground_01",
+    "author": "Rob Tuytel",
+    "license": "CC0-1.0",
+    "files": [
+      "textures/forrest_ground_01/forrest_ground_01_diffuse_2k.jpg",
+      "textures/forrest_ground_01/forrest_ground_01_nor_gl_2k.jpg",
+      "textures/forrest_ground_01/forrest_ground_01_rough_2k.jpg",
+      "textures/forrest_ground_01/forrest_ground_01_displacement_2k.jpg"
+    ],
+    "modifications": "Phase 9: height map packed into alpha, exposure matched by world/scripts/p9/build_ground.py"
+  },
+  {
+    "id": "rocks_ground_08",
+    "name": "Rocks Ground 08",
+    "type": "texture",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/rocks_ground_08",
+    "author": "Rob Tuytel",
+    "license": "CC0-1.0",
+    "files": [
+      "textures/rocks_ground_08/rocks_ground_08_diffuse_2k.jpg",
+      "textures/rocks_ground_08/rocks_ground_08_nor_gl_2k.jpg",
+      "textures/rocks_ground_08/rocks_ground_08_rough_2k.jpg",
+      "textures/rocks_ground_08/rocks_ground_08_displacement_2k.jpg"
+    ],
+    "modifications": "Phase 9: height map packed into alpha, exposure matched by world/scripts/p9/build_ground.py"
   },
   {
     "id": "mid_century_lounge_chair",
@@ -1122,6 +1154,191 @@
     "modifications": "none (see docs/ASSETS.md for Blender steps)"
   },
   {
+    "id": "fir_tree_01",
+    "name": "Fir Tree 01",
+    "type": "model",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/fir_tree_01",
+    "author": "Rob Tuytel, Rico Cilliers",
+    "license": "CC0-1.0",
+    "files": [
+      "models/fir_tree_01/fir_tree_01.gltf",
+      "models/fir_tree_01/textures/fir_tree_01_bark_nor_gl_2k.jpg",
+      "models/fir_tree_01/textures/fir_tree_01_bark_diff_2k.jpg",
+      "models/fir_tree_01/textures/fir_tree_01_bark_arm_2k.jpg",
+      "models/fir_tree_01/textures/fir_tree_01_trunk_a_nor_gl_2k.jpg",
+      "models/fir_tree_01/textures/fir_tree_01_trunk_a_diff_2k.jpg",
+      "models/fir_tree_01/textures/fir_tree_01_trunk_a_arm_2k.jpg",
+      "models/fir_tree_01/textures/fir_tree_01_twig_nor_gl_2k.jpg",
+      "models/fir_tree_01/textures/fir_tree_01_twig_diff_2k.jpg",
+      "models/fir_tree_01/textures/fir_tree_01_twig_arm_2k.jpg",
+      "models/fir_tree_01/textures/fir_tree_01_trunk_b_nor_gl_2k.jpg",
+      "models/fir_tree_01/textures/fir_tree_01_trunk_b_diff_2k.jpg",
+      "models/fir_tree_01/textures/fir_tree_01_trunk_b_arm_2k.jpg",
+      "models/fir_tree_01/fir_tree_01.bin",
+      "models/fir_tree_01/textures/fir_tree_01_twig_alpha_2k.jpg"
+    ],
+    "modifications": "Phase 9: rebuilt for real time (twig atlas baked in Blender, wood decimated, 3 LODs + impostor, wind data) by world/scripts/p9/build_conifers.py"
+  },
+  {
+    "id": "fir_sapling_medium",
+    "name": "Fir Sapling Medium",
+    "type": "model",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/fir_sapling_medium",
+    "author": "Rob Tuytel, Rico Cilliers",
+    "license": "CC0-1.0",
+    "files": [
+      "models/fir_sapling_medium/fir_sapling_medium.gltf",
+      "models/fir_sapling_medium/textures/fir_sapling_medium_branches_nor_gl_2k.jpg",
+      "models/fir_sapling_medium/textures/fir_sapling_medium_branches_diff_2k.jpg",
+      "models/fir_sapling_medium/textures/fir_sapling_medium_branches_arm_2k.jpg",
+      "models/fir_sapling_medium/textures/fir_sapling_medium_twigs_nor_gl_2k.jpg",
+      "models/fir_sapling_medium/textures/fir_sapling_medium_twigs_diff_2k.jpg",
+      "models/fir_sapling_medium/textures/fir_sapling_medium_twigs_arm_2k.jpg",
+      "models/fir_sapling_medium/fir_sapling_medium.bin",
+      "models/fir_sapling_medium/textures/fir_sapling_medium_twigs_alpha_2k.jpg"
+    ],
+    "modifications": "Phase 9: rebuilt for real time (twig atlas baked in Blender, wood decimated, 3 LODs + impostor, wind data) by world/scripts/p9/build_conifers.py"
+  },
+  {
+    "id": "pine_tree_01",
+    "name": "Pine Tree 01",
+    "type": "model",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/pine_tree_01",
+    "author": "Rob Tuytel, Rico Cilliers",
+    "license": "CC0-1.0",
+    "files": [
+      "models/pine_tree_01/pine_tree_01.gltf",
+      "models/pine_tree_01/textures/pine_tree_01_bark_nor_gl_2k.jpg",
+      "models/pine_tree_01/textures/pine_tree_01_bark_diff_2k.jpg",
+      "models/pine_tree_01/textures/pine_tree_01_bark_arm_2k.jpg",
+      "models/pine_tree_01/textures/pine_tree_01_trunk_a_nor_gl_2k.jpg",
+      "models/pine_tree_01/textures/pine_tree_01_trunk_a_diff_2k.jpg",
+      "models/pine_tree_01/textures/pine_tree_01_trunk_a_arm_2k.jpg",
+      "models/pine_tree_01/textures/pine_tree_01_twig_nor_gl_2k.jpg",
+      "models/pine_tree_01/textures/pine_tree_01_twig_diff_2k.jpg",
+      "models/pine_tree_01/textures/pine_tree_01_twig_arm_2k.jpg",
+      "models/pine_tree_01/textures/pine_tree_01_trunk_b_nor_gl_2k.jpg",
+      "models/pine_tree_01/textures/pine_tree_01_trunk_b_diff_2k.jpg",
+      "models/pine_tree_01/textures/pine_tree_01_trunk_b_arm_2k.jpg",
+      "models/pine_tree_01/pine_tree_01.bin",
+      "models/pine_tree_01/textures/pine_tree_01_twig_alpha_2k.jpg"
+    ],
+    "modifications": "Phase 9: rebuilt for real time (twig atlas baked in Blender, wood decimated, 3 LODs + impostor, wind data) by world/scripts/p9/build_conifers.py"
+  },
+  {
+    "id": "pine_sapling_medium",
+    "name": "Pine Sapling Medium",
+    "type": "model",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/pine_sapling_medium",
+    "author": "Rob Tuytel, Rico Cilliers",
+    "license": "CC0-1.0",
+    "files": [
+      "models/pine_sapling_medium/pine_sapling_medium.gltf",
+      "models/pine_sapling_medium/textures/pine_sapling_medium_bark_nor_gl_2k.jpg",
+      "models/pine_sapling_medium/textures/pine_sapling_medium_bark_diff_2k.jpg",
+      "models/pine_sapling_medium/textures/pine_sapling_medium_bark_arm_2k.jpg",
+      "models/pine_sapling_medium/textures/pine_sapling_medium_twig_nor_gl_2k.jpg",
+      "models/pine_sapling_medium/textures/pine_sapling_medium_twig_diff_2k.jpg",
+      "models/pine_sapling_medium/textures/pine_sapling_medium_twig_arm_2k.jpg",
+      "models/pine_sapling_medium/pine_sapling_medium.bin",
+      "models/pine_sapling_medium/textures/pine_sapling_medium_twig_alpha_2k.jpg"
+    ],
+    "modifications": "Phase 9: rebuilt for real time (twig atlas baked in Blender, wood decimated, 3 LODs + impostor, wind data) by world/scripts/p9/build_conifers.py"
+  },
+  {
+    "id": "celandine_01",
+    "name": "Celandine 01",
+    "type": "model",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/celandine_01",
+    "author": "Rob Tuytel, Rico Cilliers",
+    "license": "CC0-1.0",
+    "files": [
+      "models/celandine_01/celandine_01.gltf",
+      "models/celandine_01/textures/celandine_01_nor_gl_2k.jpg",
+      "models/celandine_01/textures/celandine_01_diff_2k.jpg",
+      "models/celandine_01/textures/celandine_01_arm_2k.jpg",
+      "models/celandine_01/celandine_01.bin",
+      "models/celandine_01/textures/celandine_01_Alpha_2k.jpg"
+    ],
+    "modifications": "Phase 9: patches with 3 LODs, colour and cut-out joined, wind data by world/scripts/p9/build_plants.py"
+  },
+  {
+    "id": "periwinkle_plant",
+    "name": "Periwinkle Plant",
+    "type": "model",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/periwinkle_plant",
+    "author": "Amal Kumar",
+    "license": "CC0-1.0",
+    "files": [
+      "models/periwinkle_plant/periwinkle_plant.gltf",
+      "models/periwinkle_plant/textures/periwinkle_plant_nor_gl_2k.jpg",
+      "models/periwinkle_plant/textures/periwinkle_plant_diff_2k.jpg",
+      "models/periwinkle_plant/textures/periwinkle_plant_arm_2k.jpg",
+      "models/periwinkle_plant/periwinkle_plant.bin",
+      "models/periwinkle_plant/textures/periwinkle_plant_opacity_2k.jpg"
+    ],
+    "modifications": "Phase 9: patches with 3 LODs, colour and cut-out joined, wind data by world/scripts/p9/build_plants.py"
+  },
+  {
+    "id": "grass_medium_01",
+    "name": "Grass Medium 01",
+    "type": "model",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/grass_medium_01",
+    "author": "Rob Tuytel, Rico Cilliers",
+    "license": "CC0-1.0",
+    "files": [
+      "models/grass_medium_01/grass_medium_01.gltf",
+      "models/grass_medium_01/textures/grass_medium_01_nor_gl_2k.jpg",
+      "models/grass_medium_01/textures/grass_medium_01_diff_2k.jpg",
+      "models/grass_medium_01/textures/grass_medium_01_arm_2k.jpg",
+      "models/grass_medium_01/grass_medium_01.bin",
+      "models/grass_medium_01/textures/grass_medium_01_Alpha_2k.jpg"
+    ],
+    "modifications": "Phase 9: patches with 3 LODs, colour and cut-out joined, wind data by world/scripts/p9/build_plants.py"
+  },
+  {
+    "id": "grass_medium_02",
+    "name": "Grass Medium 02",
+    "type": "model",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/grass_medium_02",
+    "author": "Rico Cilliers",
+    "license": "CC0-1.0",
+    "files": [
+      "models/grass_medium_02/grass_medium_02.gltf",
+      "models/grass_medium_02/textures/grass_medium_02_nor_gl_2k.jpg",
+      "models/grass_medium_02/textures/grass_medium_02_diff_2k.jpg",
+      "models/grass_medium_02/textures/grass_medium_02_arm_2k.jpg",
+      "models/grass_medium_02/grass_medium_02.bin",
+      "models/grass_medium_02/textures/grass_medium_02_Alpha_2k.jpg"
+    ],
+    "modifications": "Phase 9: patches with 3 LODs, colour and cut-out joined, wind data by world/scripts/p9/build_plants.py"
+  },
+  {
+    "id": "shrub_02",
+    "name": "Shrub 02",
+    "type": "model",
+    "source": "Poly Haven",
+    "url": "https://polyhaven.com/a/shrub_02",
+    "author": "Rico Cilliers",
+    "license": "CC0-1.0",
+    "files": [
+      "models/shrub_02/shrub_02.gltf",
+      "models/shrub_02/shrub_02.bin",
+      "models/shrub_02/textures/shrub_02_arm_2k.jpg",
+      "models/shrub_02/textures/shrub_02_nor_gl_2k.jpg",
+      "models/shrub_02/textures/shrub_02_diff_2k.jpg"
+    ],
+    "modifications": "none (see docs/ASSETS.md for Blender steps)"
+  },
+  {
     "id": "Marble016",
     "name": "Marble016",
     "type": "texture",
@@ -1235,20 +1452,6 @@
       "downloads/blenderkit/armchair_boucle/armchair_boucle.glb"
     ],
     "modifications": "prepared in Blender: see assets/asset_recipes.json"
-  },
-  {
-    "id": "sports_seat",
-    "name": "Sports car seat",
-    "type": "model",
-    "source": "BlenderKit",
-    "url": "https://www.blenderkit.com/get-blenderkit/76b5b0c5-faf8-450b-ac36-e3ad81f0e1a7/",
-    "author": "Pierre-Louis Baril",
-    "license": "BlenderKit Royalty Free",
-    "files": [
-      "downloads/blenderkit/sports_seat/sports_seat.glb",
-      "models/car_cabin/sports_seat.glb"
-    ],
-    "modifications": "Phase 8.4: re-exported by tools/blender/build_cabin_parts.py without Draco (Assimp cannot read it), decimated from 117k to 16k triangles (baked normal maps keep the detail), JPEG textures; the back pad's baked map is replaced by the cabin's microfibre at load time"
   },
   {
     "id": "art_abstract_large",
@@ -1589,6 +1792,71 @@
     "modifications": "prepared in Blender: see assets/asset_recipes.json"
   },
   {
+    "id": "p9_cinnamon_fern",
+    "name": "Cinnamon Fern",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/2e82f0b0-a761-4632-b3cf-3fa3d1fa910e/",
+    "author": "Amanpreet Bajwa",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/p9_cinnamon_fern/p9_cinnamon_fern.glb"
+    ],
+    "modifications": "Phase 9: patches with 3 LODs, colour and cut-out joined, wind data by world/scripts/p9/build_plants.py"
+  },
+  {
+    "id": "p9_grass_patch2",
+    "name": "Wild Grass Patch 2",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/e3608e8b-01fb-4115-a572-d5046fc598d3/",
+    "author": "EB Adventure Photoscans",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/p9_grass_patch2/p9_grass_patch2.glb"
+    ],
+    "modifications": "Phase 9: patches with 3 LODs, colour and cut-out joined, wind data by world/scripts/p9/build_plants.py"
+  },
+  {
+    "id": "p9_grass_patch3",
+    "name": "Wild Grass Patch 3",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/be15a574-a12c-4e1b-abf9-c57be20a8898/",
+    "author": "EB Adventure Photoscans",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/p9_grass_patch3/p9_grass_patch3.glb"
+    ],
+    "modifications": "Phase 9: patches with 3 LODs, colour and cut-out joined, wind data by world/scripts/p9/build_plants.py"
+  },
+  {
+    "id": "p9_shrub_44",
+    "name": "Shrub",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/2810ce15-1076-44e6-9b95-90487f8d5dc5/",
+    "author": "Blendkit Community",
+    "license": "CC0-1.0",
+    "files": [
+      "downloads/blenderkit/p9_shrub_44/p9_shrub_44.glb"
+    ],
+    "modifications": "Phase 9: patches with 3 LODs, colour and cut-out joined, wind data by world/scripts/p9/build_plants.py"
+  },
+  {
+    "id": "p9_shrub_45",
+    "name": "Shrub",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/8d028649-180c-4a40-974d-842bd061fc04/",
+    "author": "Blendkit Community",
+    "license": "CC0-1.0",
+    "files": [
+      "downloads/blenderkit/p9_shrub_45/p9_shrub_45.glb"
+    ],
+    "modifications": "Phase 9: patches with 3 LODs, colour and cut-out joined, wind data by world/scripts/p9/build_plants.py"
+  },
+  {
     "id": "plant_agave",
     "name": "Agave sisalana",
     "type": "model",
@@ -1665,6 +1933,20 @@
       "downloads/blenderkit/shrub_green_b/shrub_green_b.blend"
     ],
     "modifications": "prepared in Blender: see assets/asset_recipes.json"
+  },
+  {
+    "id": "sports_seat",
+    "name": "Sports car seat",
+    "type": "model",
+    "source": "BlenderKit",
+    "url": "https://www.blenderkit.com/get-blenderkit/76b5b0c5-faf8-450b-ac36-e3ad81f0e1a7/",
+    "author": "Pierre-Louis Baril",
+    "license": "BlenderKit Royalty Free",
+    "files": [
+      "downloads/blenderkit/sports_seat/sports_seat.glb",
+      "models/car_cabin/sports_seat.glb"
+    ],
+    "modifications": "Phase 8.4: re-exported by tools/blender/build_cabin_parts.py without Draco (Assimp cannot read it), decimated from 117k to 16k triangles (baked normal maps keep the detail), JPEG textures; the back pad's baked map is replaced by the cabin's microfibre at load time"
   },
   {
     "id": "towel_hanging",

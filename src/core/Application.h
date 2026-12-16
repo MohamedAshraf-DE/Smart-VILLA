@@ -182,6 +182,16 @@ private:
     bool m_leftDragged = false;
     unsigned char m_vkKey[256] = {};  // character each held virtual key was reported as
     bool m_haveMouse = false;
+    // Phase 9: path of the vehicle over the last seconds (plants beside the road answer to it)
+    struct TrailNode { glm::vec3 pos{0.0f}; float speed = 0.0f, age = 10.0f; };
+    TrailNode m_trail[VegetationWake::N];
+    glm::vec3 m_trailLast{0.0f}, m_draft{0.0f};
+    bool m_trailInit = false;
+    struct FallingLeaf { glm::vec3 p, v; float spin, phase, size, age; glm::vec3 color; };   // Phase 9
+    std::vector<FallingLeaf> m_leaves;
+    float m_leafClock = 0.0f;
+    uint32_t m_leafSeed = 9;
+    void updateLeaves(float dt);
     int m_hover = -1;
     int m_winW = 0, m_winH = 0;
 

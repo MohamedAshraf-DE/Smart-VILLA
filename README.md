@@ -393,6 +393,8 @@ repository, and the final release is tagged `v1.0.0`.
 | **5. Interactive smart estate** | Jolt Physics (walking, doors, vehicle), the smart-home panel and devices, the drivable car, the FastNoise2 coastal landscape, sea, loop road and boundary, the roof terrace, a loading screen, shadow cache and far LODs. ([report](docs/PHASE5_REPORT.md)) |
 | **6. Refinement** | Procedural lawn blades, render interpolation, MCT-style gearbox and traction control, granular V8 audio from real recordings, garage-door safety edge, chase-camera collision, clouds, off-road terrain, LOD cross-fade. ([report](docs/PHASE6_REPORT.md)) |
 | **7. Final immersive experience** | Ultra-only fullscreen start at native resolution, the wake-up sequence, the bedside clock radio, the car stereo mixed with the engine, and switchable rain with wet surfaces and sound. ([report](docs/PHASE7_REPORT.md)) |
+| **8. Mountain road** | A 4.3 km mountain road from the estate gate, motion-aware temporal HDR resolve, nitro, drift and crash physics. ([8.2](docs/PHASE82.md), [8.3](docs/PHASE83.md)) |
+| **9. Photorealistic environment** | Scanned firs, pines, ferns and grasses placed by an offline Unreal PCG graph, hierarchical wind, layered ground and asphalt, weathered terrain, a misty roadside landmark. ([notes](docs/PHASE9.md)) |
 
 **Acknowledgements and references.**
 

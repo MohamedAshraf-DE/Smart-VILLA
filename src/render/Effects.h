@@ -10,6 +10,7 @@ enum class FxKind : int {
     Smoke = 0,   // camera-facing soft puff, lit by the sky and the sun (alpha blended)
     Glow = 1,    // emissive: a streak along axisU (sparks) or a round flame (axisU = 0), additive
     Decal = 2,   // a quad lying on the road (axisU along, axisV across): darkens what is below
+    Leaf = 3,    // Phase 9: a falling leaf (axisU along the blade, axisV across), lit by sun and sky
 };
 
 struct FxSprite {        // std430, 64 bytes; must match shaders/fx.vert

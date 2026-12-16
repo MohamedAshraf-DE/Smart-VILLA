@@ -62,6 +62,9 @@ struct Material {
     // Vegetation wind (vertex animation): x sway at the top (m), y leaf flutter (m),
     // z plant height (m), w phase variation
     glm::vec4 wind{0.0f};
+    // Phase 9 hierarchical wind: x branch swing (rad), y twig flutter (rad), z mode (0 = no branch data,
+    // 1 = tree with branch pivots, 2 = ground cover clumps), w answer to passing vehicles / feet 0..1
+    glm::vec4 wind2{0.0f};
     glm::vec2 forestTree{0.0f};   // nominal height, impostor flag (independent of wind toggle)
     // Distance fade (instanced lawn grass): between x and y metres from the camera each
     // instance shrinks into the ground in the vertex shader (no popping, no pre-pass

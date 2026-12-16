@@ -44,13 +44,18 @@ float sunShadowCascade(int c, vec3 P, vec3 Ng, bool pcss) {
     if (any(lessThan(sc.xy, vec2(0.002))) || any(greaterThan(sc.xy, vec2(0.998))) || sc.z > 1.0) return -1.0;
     float zr = sc.z - 0.00015;
     float ang = interleavedGradientNoise(gl_FragCoord.xy) * 6.2831853;
-    mat2 rot = mat2(cos(ang), sin(ang), -sin(ang), cos(ang));
+    // Phase 9: a kernel of a few texels is already dense enough; rotating it per pixel only left a
+    // dotted edge on every small shadow. The rotation comes in with the kernel's size.
+    mat2 rot = mat2(1.0);
     vec2 texelUV = 1.0 / vec2(textureSize(uSunShadowRaw, 0).xy);
 
-    float penumbraTexels = 1.5;
+    float penumbraTexels = 1.5, blockers = 6.0;
     if (pcss) {
-        float searchTexels = clamp(0.06 / texel, 2.0, 24.0);
-        float blockerSum = 0.0, blockers = 0.0;
+        float searchTexels = clamp(mix(0.06, 0.10, uFog2.x) / texel, 2.0, 24.0);   // 0.10 m: the half-shadow of a 20 m tree
+        float sa = ang * smoothstep(2.5, 6.0, searchTexels);
+        rot = mat2(cos(sa), sin(sa), -sin(sa), cos(sa));
+        float blockerSum = 0.0;
+        blockers = 0.0;
         for (int i = 0; i < 12; ++i) {
             float d = texture(uSunShadowRaw, vec3(sc.xy + rot * POISSON[i] * searchTexels * texelUV, float(c))).r;
             if (d < zr) { blockerSum += d; blockers += 1.0; }
@@ -59,13 +64,17 @@ float sunShadowCascade(int c, vec3 P, vec3 Ng, bool pcss) {
         float distance = (zr - blockerSum / blockers) * uSunShadow[c].y;
         penumbraTexels = clamp(distance * 2.0 * uSunColor.w / texel, 1.0, 24.0);
     }
+    ang *= smoothstep(3.0, 8.0, penumbraTexels);
+    rot = mat2(cos(ang), sin(ang), -sin(ang), cos(ang));
     // the four outermost taps first: when they agree the whole kernel is in full light or full
     // shadow (most of a forest), and the other twelve would return the same value
     const int OUTER[4] = int[](0, 1, 7, 13);
     float lit = 0.0;
     for (int k = 0; k < 4; ++k)
         lit += texture(uSunShadowCmp, vec4(sc.xy + rot * POISSON[OUTER[k]] * penumbraTexels * texelUV, float(c), zr));
-    if (lit < 0.001 || lit > 3.999) return lit * 0.25;
+    // (Phase 9: and the blocker search agrees - otherwise single pixels in a wide penumbra snapped
+    // to full light or full shadow)
+    if ((lit < 0.001 && blockers > 10.5) || (lit > 3.999 && blockers < 1.5) || (!pcss && (lit < 0.001 || lit > 3.999))) return lit * 0.25;
     for (int i = 0; i < 16; ++i) {
         if (i == 0 || i == 1 || i == 7 || i == 13) continue;
         lit += texture(uSunShadowCmp, vec4(sc.xy + rot * POISSON[i] * penumbraTexels * texelUV, float(c), zr));
@@ -116,6 +125,9 @@ float contactShadow(vec3 P, vec3 Ng, vec3 L, float maxDist) {
     if (uFeatures3.y < 0.5 || uFeatures2.w > 0.5) return 1.0;
     const int STEPS = 14;
     float jitter = interleavedGradientNoise(gl_FragCoord.xy + 13.7);
+    // Phase 9: among the mountain's grass and ferns the hit-or-miss pattern of the jitter showed as
+    // dots: less of it there, and a shadow that fades with the distance to what casts it
+    jitter = mix(jitter, 0.5 + (jitter - 0.5) * 0.35, uFog2.x);
     vec3 start = P + Ng * 0.006;
     for (int i = 0; i < STEPS; ++i) {
         float t = (float(i) + jitter) / float(STEPS);
@@ -129,7 +141,7 @@ float contactShadow(vec3 P, vec3 Ng, vec3 L, float maxDist) {
         float diff = c.w - sceneD;
         if (diff > 0.004 && diff < 0.12 + t * 0.3) {
             vec2 e = abs(uv * 2.0 - 1.0);
-            return mix(0.0, 1.0, smoothstep(0.85, 1.0, max(e.x, e.y)));
+            return max(smoothstep(0.85, 1.0, max(e.x, e.y)), uFog2.x * 0.85 * smoothstep(0.15, 0.95, t / maxDist));
         }
     }
     return 1.0;
