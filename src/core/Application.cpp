@@ -180,7 +180,7 @@ int Application::run(int argc, char** argv) {
     // Ask Windows for real pixels (otherwise a 150 % display scale would blur the image).
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
-    m_opt.offscreen = m_opt.offscreen && (m_opt.benchmarkSeconds > 0.0 || !m_opt.recordDir.empty() || m_opt.capture);
+    m_opt.offscreen = m_opt.offscreen && (m_opt.benchmarkSeconds > 0.0 || !m_opt.recordDir.empty() || m_opt.capture || m_opt.cinematic);
     glutInit(&argc, argv);
     // Modern OpenGL through FreeGLUT: request a 4.5 CORE profile context (no fixed-function API).
     glutInitContextVersion(4, 5);
@@ -198,7 +198,7 @@ int Application::run(int argc, char** argv) {
     // process is per-monitor DPI aware, so these are real pixels); F11 leaves / re-enters it.
     // Automated runs (capture, tests, benchmark, recording) keep their fixed window size.
     const bool automated = m_opt.capture || m_opt.benchmarkSeconds > 0.0 || !m_opt.recordDir.empty() || m_opt.garageTest ||
-                           m_opt.edgeTest || !m_opt.looks.empty() || m_opt.keytest || m_opt.entryTest;
+                           m_opt.edgeTest || !m_opt.looks.empty() || m_opt.keytest || m_opt.entryTest || m_opt.cinematicRun();
     // FreeGLUT applies glutFullScreen() lazily (on the next event pump), so the window is
     // still at its windowed size right after the call: the renderer and UI used to be built
     // at 1600x900 and the resize to full screen was lost (no reshape callback yet), leaving a
@@ -260,8 +260,13 @@ int Application::run(int argc, char** argv) {
     setVSync(m_opt.benchmarkSeconds > 0.0 ? false : m_opt.vsync);
     if (m_opt.capture) buildCaptureScript();
     // Interactive sessions open with the controls panel (H / F1 hides it); automated runs never show it.
-    m_showHelp = !m_opt.capture && m_opt.benchmarkSeconds <= 0.0 && m_opt.recordDir.empty();
-    if (interactiveSession()) startWake();   // Phase 7: every interactive session begins in bed
+    m_showHelp = !m_opt.capture && m_opt.benchmarkSeconds <= 0.0 && m_opt.recordDir.empty() && !m_opt.cinematic;
+    if (interactiveSession() && !m_opt.cinematic) startWake();   // Phase 7: every interactive session begins in bed
+    if (m_opt.cinematic) {
+        const DayPhase p = m_opt.phase == "sunset" ? DayPhase::Sunset : m_opt.phase == "bluehour" ? DayPhase::BlueHour : m_opt.phase == "night" ? DayPhase::Night : DayPhase::Day;
+        m_villa.setPhase(m_scene, p, 0.0f);
+        if (!m_opt.cinematicRun()) replaySilentHill();
+    }
     if (m_opt.rain) m_rainTarget = m_rain = m_wet = 1.0f;
     m_startupSeconds = startup.elapsed();
     LOG_INFO("startup (window + GL + assets + IBL) took %.2f s", m_startupSeconds);
@@ -402,9 +407,12 @@ bool Application::initScene() {
     } else {
         LOG_WARN("physics unavailable: walking uses the Phase 4 collision, the car stays parked");
     }
+    if (m_physics.ready() && m_car.bound())   // Phase 9.1: the board's centre is 0.66 m above the mist's
+        m_sh.bind(&villa::mountainRoute(), m_scene.terrainHeight, m_scene.mist.centre + glm::vec3(0.0f, 0.66f, 0.0f));
     // sound only in interactive sessions (automated runs stay silent and never open a device)
-    if (!m_opt.capture && m_opt.benchmarkSeconds <= 0.0 && m_opt.recordDir.empty() && !m_opt.keytest && m_opt.looks.empty())
+    if (!m_opt.capture && m_opt.benchmarkSeconds <= 0.0 && m_opt.recordDir.empty() && !m_opt.keytest && m_opt.looks.empty() && !m_opt.cinematicRun())
         m_audio = audio::init();
+    if (m_opt.cinematicRun()) m_audio = audio::initOffline();   // Phase 9.1: the full mix without a device
     const CameraBookmark& b = m_scene.bookmarks[0];
     m_camera.setPose(b.position, b.yawDeg, b.pitchDeg);
     m_camera.flyTo(b, 0.01f);
@@ -425,6 +433,7 @@ void Application::shutdown() {
     m_running = false;
     // Release GPU resources while the context is still current.
     m_overlay.reset();
+    if (m_opt.cinematicRun() && !m_opt.recordDir.empty()) audio::writeOffline(m_opt.recordDir + "/engine.wav");
     if (m_audio) audio::shutdown();
     // --record: the engine soundtrack of the recorded frames (encode_video.py muxes it)
     if (!m_opt.recordDir.empty() && !m_engineTrack.empty() &&
@@ -564,7 +573,7 @@ float Application::wakeLids(float t) {
 
 bool Application::interactiveSession() const {
     return !m_opt.capture && m_opt.benchmarkSeconds <= 0.0 && m_opt.recordDir.empty() && !m_opt.garageTest && !m_opt.edgeTest &&
-           !m_opt.keytest && !m_opt.entryTest && m_opt.looks.empty();
+           !m_opt.keytest && !m_opt.entryTest && m_opt.looks.empty() && !m_opt.cinematicRun();
 }
 
 void Application::startWake() {
@@ -619,6 +628,158 @@ void Application::drawWake(TextOverlay& o, float W, float H) {
     }
 }
 
+// ---------------------------------------------------------------------------------
+// Phase 9.1: the arrival at the town sign (SilentHill.h decides, this applies)
+// ---------------------------------------------------------------------------------
+void Application::replaySilentHill() {
+    if (!m_sh.ready() || m_wakeT >= 0.0f) return;
+    if (!audio::narrationAvailable()) toast("The narration file was not found: the sequence plays without it");
+    if (m_camera.cinematicActive()) stopTour("");
+    enterCar();
+    if (!m_driving) return;
+    const float v = m_opt.cinematicKmh > 0.0f ? m_opt.cinematicKmh / 3.6f : SilentHillEvent::cruise();
+    glm::vec3 p;
+    float yaw = 0.0f;
+    m_sh.replay(p, yaw, 304.0f - std::max(0.0f, v - SilentHillEvent::cruise()) * 5.0f, v);
+    audio::narrationStop(0.3f);
+    m_car.park(p, yaw, v);
+    m_car.clearEffects();
+    m_car.resetCamera();
+    m_wet = m_rain = m_rainTarget;
+    m_showHelp = m_showPanel = false;
+    m_toast.clear();
+    m_renderer->cameraCut();
+}
+
+void Application::updateSilentHill(float dt) {
+    if (!m_sh.ready()) return;
+    // scripted runs other than its own are left alone (the drives of the test modes pass the sign)
+    if (!interactiveSession() && !m_opt.cinematicRun()) return;
+    bool touched = m_in.key(' ');
+    for (char c : {'w', 'a', 's', 'd'}) touched |= m_in.key(c);
+    for (int k : {GLUT_KEY_LEFT, GLUT_KEY_RIGHT, GLUT_KEY_UP, GLUT_KEY_DOWN}) touched |= m_in.specialDown[k];
+    const SilentHillEvent::Car car{m_car.position(), m_car.forward(), m_car.speed()};
+    const double heard = audio::narrationPlaying() ? audio::narrationTime() : -1.0;
+    const SilentHillEvent::Events ev = m_sh.step(dt, car, m_driving, m_camera.position(), heard, touched);
+
+    if (ev.entered && !m_sh.done()) {   // later visits: the fog only, the stereo plays on
+        audio::narrationCue();   // decoded and waiting at 1:42 before it is needed
+        if (audio::carMusicPlaying()) { m_shStereo = true; audio::carMusicPause(true, 3.5f); }
+        LOG_INFO("silent hill: the fog begins (station %.0f)", m_sh.station());
+    }
+    if (ev.started) {
+        audio::narrationPlay();
+        if (audio::carMusicPlaying()) { m_shStereo = true; audio::carMusicPause(true, 1.2f); }
+        m_shStereoIn = 0.0f;
+        m_toast.clear();
+        m_showHelp = m_showPanel = false;
+        m_car.setLights(true);
+        m_shSeat = m_car.cockpit();
+        m_shHood = m_car.hood();
+        if (m_shSeat) m_car.toggleView();        // out of the cabin with the car's own glide, the crane takes over there
+        else if (m_shHood) m_car.toggleHood();
+    }
+    if (m_sh.cinematic() && audio::carMusicPlaying()) { m_shStereo = true; audio::carMusicPause(true, 0.6f); }   // never a song under the voice
+    if (m_sh.cinematic() && m_sh.time() >= 47.7f && audio::narrationPlaying()) audio::narrationStop(2.2f);   // a pause between two sentences
+    if (ev.finished) {
+        if (ev.skipped) { audio::narrationStop(0.9f); m_renderer->invalidateHistory(); }
+        if (m_shSeat) m_car.toggleView();
+        else if (m_shHood) m_car.toggleHood();
+        m_shSeat = m_shHood = false;
+        m_shStereoIn = 3.0f;
+        LOG_INFO("silent hill: %s, control returned at %.1f km/h (station %.1f, lateral %.2f)", ev.skipped ? "skipped" : "finished",
+                 m_car.speedKmh(), m_sh.station(), m_sh.lateral());
+    }
+    if (ev.left) {
+        if (m_shStereo && m_shStereoIn <= 0.0f && m_driving) m_shStereoIn = 0.01f;   // turned round before the sign
+        LOG_INFO("silent hill: left the region");
+    }
+    if (m_shStereo && m_shStereoIn > 0.0f && !m_sh.cinematic() && (m_shStereoIn -= dt) <= 0.0f) {
+        if (m_driving) audio::carMusicPause(false, 4.0f);
+        m_shStereo = false;
+    }
+
+    if (m_sh.phase() == SilentHillEvent::Phase::PreRoll && m_sh.black() > 0.02f) m_car.clearEffects();   // set down rolling: the wheels spin up unseen
+    for (LocalLight& l : m_scene.lights)   // the sign's lamps hold their own against the fog
+        if (l.name == "sign lamp") {
+            if (m_signLamp <= 0.0f) m_signLamp = l.intensity;
+            l.intensity = m_signLamp * (1.0f + 0.45f * m_sh.fog());
+        }
+
+    m_car.setQuietTyres(m_sh.steering());
+    // the pedals and the wheel; a hand-over in progress yields to the first key
+    if (m_sh.steering()) {
+        m_car.setAutopilot(true, m_sh.pedals().forward, m_sh.pedals().steer);
+        m_car.setAutopilotBrake(m_sh.pedals().brake);
+        m_shWheel = true;
+    } else if (m_shWheel) {
+        m_car.setAutopilot(false);
+        m_shWheel = false;
+    }
+    // the mix: voice first; the engine fades further while the camera is away from the car
+    const float away = m_sh.cinematic() ? std::clamp((glm::distance(m_camera.position(), m_car.position()) - 12.0f) / 30.0f, 0.0f, 1.0f) : 0.0f;
+    const float voice = m_sh.cinematic() && m_sh.time() < 47.0f ? 1.0f : 0.0f;
+    audio::setScene(voice + 0.4f * away, 0.9f * m_sh.fog());
+}
+
+void Application::viewSilentHill() {
+    m_renderer->focusBlur = 0.0f;
+    if (!m_sh.cinematic()) return;
+    SilentHillEvent::Pose game;
+    game.position = m_camera.position();
+    game.rotation = glm::quat_cast(glm::transpose(glm::mat3(m_camera.view())));
+    game.fov = m_camera.fovDeg();
+    bool cut = false;
+    const SilentHillEvent::Pose p = m_sh.view(game, cut);
+    if (m_sh.viewWeight() <= 0.0f) return;
+    const glm::vec3 f = p.rotation * glm::vec3(0, 0, -1), u = p.rotation * glm::vec3(0, 1, 0);
+    const glm::vec3 level = glm::normalize(glm::cross(glm::normalize(glm::cross(f, glm::vec3(0, 1, 0))), f));
+    m_camera.setPose(p.position, glm::degrees(std::atan2(f.x, -f.z)), glm::degrees(std::asin(std::clamp(f.y, -1.0f, 1.0f))),
+                     glm::degrees(std::atan2(glm::dot(glm::cross(level, u), f), glm::dot(level, u))));
+    m_camera.setFov(p.fov);
+    m_renderer->focusDistance = m_sh.focusDistance();
+    m_renderer->focusBlur = m_sh.blur();
+    if (cut) m_renderer->invalidateHistory();
+}
+
+// --cinematic with --offscreen or --record DIR: the run-up, the sequence and ten seconds of driving
+// after it, at a fixed step with the complete soundtrack, then exit.
+void Application::stepCinematicRun(double dt) {
+    m_shClock += dt;
+    if (m_shTail < 0.0f && m_recordFrame < 0 && m_shClock >= 1.5 && m_sh.phase() == SilentHillEvent::Phase::Idle && !m_driving) {
+        if (!m_opt.recordDir.empty()) { std::filesystem::create_directories(m_opt.recordDir); m_recordFrame = 0; }
+        replaySilentHill();
+        m_renderer->resetExposure();
+        return;
+    }
+    if (!m_driving) return;
+    static bool ran = false, sang = false;
+    ran |= m_sh.cinematic();
+    if (m_opt.cinematicSong > 0 && !sang && m_sh.station() >= m_opt.cinematicSongAt) { sang = true; carMusicKey(m_opt.cinematicSong - 1); }
+    if (m_opt.cinematicSkipAt >= 0.0f && m_sh.cinematic() && m_sh.time() >= m_opt.cinematicSkipAt) { m_opt.cinematicSkipAt = -1.0f; onKey('\r'); }
+    if (ran && m_sh.phase() == SilentHillEvent::Phase::Idle) {   // the player drives on: here the same controller, with a driver's hands
+        m_sh.follow(static_cast<float>(dt), {m_car.position(), m_car.forward(), m_car.speed()});
+        m_car.setAutopilot(true, m_sh.pedals().forward, m_sh.pedals().steer);
+        m_car.setAutopilotBrake(m_sh.pedals().brake);
+    }
+    if (ran && !m_sh.cinematic()) m_shTail = std::max(m_shTail, 0.0f) + static_cast<float>(dt);
+    static double next = 0.0;
+    static float worst = 0.0f;
+    worst = std::max(worst, std::abs(m_sh.lateral() - 1.75f));
+    if (m_shClock >= next) {
+        next = m_shClock + 1.0;
+        const glm::vec3 e = m_camera.position();
+        LOG_INFO("cinematic %5.1f s | t %5.2f voice %5.2f | station %.1f lateral %.2f (max off %.2f) %.1f km/h gear %d thr %.2f brk %.2f | fog %.2f rain %.2f wet %.2f | eye (%.1f, %.1f, %.1f) fov %.0f ev %.2f | song %s %.1f",
+                 m_shClock, m_sh.cinematic() ? m_sh.time() : -1.0f, audio::narrationPlaying() ? audio::narrationTime() : -1.0, m_sh.station(), m_sh.lateral(), worst,
+                 m_car.speedKmh(), m_car.gear(), m_sh.pedals().forward, m_sh.pedals().brake, m_sh.fog(), m_sh.rain(), m_wet, e.x, e.y, e.z, m_camera.fovDeg(),
+                 std::log2(std::max(m_renderer->currentExposure(), 1e-9f)), audio::carMusicPlaying() ? "on" : "off", audio::carMusicPosition());
+    }
+    if (m_shTail > 10.0f) {
+        LOG_INFO("cinematic run complete, %d frames", std::max(m_recordFrame, 0));
+        glutLeaveMainLoop();
+    }
+}
+
 // Per frame: where the radio is heard from, and the car stereo's listener
 void Application::updateMusic() {
     if (!audio::active()) return;
@@ -647,7 +808,10 @@ void Application::updateMusic() {
 void Application::updateWeather(float dt) {
     const float before = m_rain;
     m_rain += std::clamp(m_rainTarget - m_rain, -dt / 6.0f, dt / 6.0f);
-    if (m_rain > 0.15f) m_wet = std::min(1.0f, m_wet + dt / 25.0f * m_rain);
+    const float falling = std::max(m_rain, m_sh.rain());
+    // while the camera rides beside the wheel the road has a wet film; the pools stand once it is behind
+    const float most = m_sh.cinematic() && m_sh.time() < 45.5f ? std::max(m_wet, 0.62f) : 1.0f;
+    if (falling > 0.08f) m_wet = std::min(most, m_wet + dt / (m_sh.cinematic() ? 4.5f : 25.0f) * falling);
     else m_wet = std::max(0.0f, m_wet - dt / 60.0f);
     if ((before < 1.0f && m_rain >= 1.0f) || (before > 0.0f && m_rain <= 0.0f)) m_scene.probesDirty = true;   // light settled
     // how the camera moves (streak direction), smoothed over ~0.1 s
@@ -660,7 +824,11 @@ void Application::updateWeather(float dt) {
     m_prevEye = eye;
     m_havePrevEye = true;
     Renderer::Weather& w = m_renderer->weather;
-    w.rain = m_rain;
+    const float rain = std::max(m_rain, m_sh.rain());   // Phase 9.1: the region's rain beside the Q key's
+    w.region = m_sh.fog();
+    w.headlights = m_car.lightsOn() ? 1.0f : 0.0f;
+    m_car.setWetRoad(m_wet);
+    w.rain = rain;
     w.wetness = m_wet;
     w.cameraVelocity = m_eyeVel;
     w.car = m_car.bound();
@@ -671,7 +839,7 @@ void Application::updateWeather(float dt) {
         float cover = m_renderer->rainCoverHeight(eye.x, eye.z);
         float indoor = !m_driving && cover > eye.y + 0.05f ? 1.0f : 0.0f;
         float inCar = m_driving && m_car.cockpit() ? 1.0f : 0.0f;
-        audio::setRain(m_rain, indoor, inCar);
+        audio::setRain(rain, indoor, inCar);
     }
 }
 
@@ -683,6 +851,7 @@ void Application::carMusicKey(int track) {
     if (audio::musicTrackCount() == 0) { toast(noMusicReason()); return; }
     if (track >= audio::musicTrackCount()) return;
     audio::carMusicSelect(track);
+    m_shStereo = false;
     toast("Music " + std::to_string(track + 1) + ": " + audio::musicTrackTitle(track));
 }
 
@@ -781,6 +950,11 @@ void Application::onKey(unsigned char k) {
         if (std::strchr(" \reEwWaAsSdD", k)) m_wakeSkip = true;
         return;
     }
+    if (m_sh.phase() == SilentHillEvent::Phase::PreRoll || m_sh.cinematic()) {   // Phase 9.1: Enter / Esc skip, the rest wait
+        if (k == '\r' || k == 27) m_sh.skip();
+        return;
+    }
+    if (k == 'y') { replaySilentHill(); return; }   // Phase 9.1: see the arrival at the town sign (again)
     if (m_driving) {   // while driving these keys belong to the car
         switch (k) {
             // Phase 8: no camera cut - the view glides between the chase camera and the seat
@@ -794,6 +968,7 @@ void Application::onKey(unsigned char k) {
             case 'm':
                 if (audio::musicTrackCount() == 0) { toast(noMusicReason()); return; }
                 audio::carMusicToggle();
+                m_shStereo = false;   // Phase 9.1: the driver chose
                 toast(std::string("Music: ") + (audio::carMusicPlaying() ? "playing " + audio::musicTrackTitle(audio::carMusicTrack()) : "paused"));
                 return;
             case 'b': case 'n': case '\t': case '5': case '6': return;
@@ -913,6 +1088,7 @@ void Application::onSpecial(int k) {
         if (k == GLUT_KEY_LEFT || k == GLUT_KEY_RIGHT || k == GLUT_KEY_UP || k == GLUT_KEY_DOWN) m_wakeSkip = true;
         if (k != GLUT_KEY_F11) return;
     }
+    if ((m_sh.phase() == SilentHillEvent::Phase::PreRoll || m_sh.cinematic()) && k != GLUT_KEY_F11 && k != GLUT_KEY_F12) return;   // Phase 9.1
     if (m_driving && (k == GLUT_KEY_PAGE_UP || k == GLUT_KEY_PAGE_DOWN)) {   // Phase 8: seat height
         seatToast(m_car.adjustSeat(k == GLUT_KEY_PAGE_UP ? 1 : -1));
         return;
@@ -982,12 +1158,17 @@ void Application::update(float dt) {
             LOG_INFO("obstruction: %s blocked by the car", name.c_str());
             ++m_obstructions;
         }
-        m_car.control(dt, m_in, m_driving);
+        updateSilentHill(dt);
+        static const Input none;   // Phase 9.1: during the sequence the player's hands are off the wheel
+        const bool hold = m_sh.cinematic() || m_sh.phase() == SilentHillEvent::Phase::PreRoll;
+        m_car.control(dt, hold ? none : m_in, m_driving);
         m_physics.step(dt);
         m_car.pose(m_scene, m_driving, dt);   // interpolated between the last two physics steps
         if (m_driving && m_car.cockpit() && m_in.wheel != 0.0f)   // Phase 8: the wheel sets the seat height
             seatToast(m_car.adjustSeat(m_in.wheel > 0.0f ? 1 : -1));
-        if (m_driving) m_car.updateCamera(dt, m_in, m_camera, m_scene);
+        if (m_driving) m_car.updateCamera(dt, hold ? none : m_in, m_camera, m_scene);
+        if (m_driving) viewSilentHill();
+        m_sh.appendFogLights(m_renderer->effects, m_car.bodyMatrix(), m_camera.position(), m_car.lightsOn(), m_driving ? m_car.brake() : 0.0f);
         // Phase 8.4: tyre smoke, skid marks, sparks and exhaust flames
         m_car.appendEffects(m_renderer->effects);
     }
@@ -1067,8 +1248,10 @@ void Application::frame() {
     if (m_opt.edgeTest) dt = 1.0 / 60.0;            // edge test: one physics step per frame
     if (m_opt.garageTest) dt = 1.0 / 90.0;          // garage test: a 90 Hz display against 60 Hz physics (exposes judder)
     if (!m_opt.recordDir.empty()) dt = 1.0 / 30.0;   // offline video: fixed 30 fps time step
+    if (m_opt.cinematicRun()) dt = 1.0 / 60.0;       // Phase 9.1: its film has 60 fps
     m_time += dt;
-    if (!m_opt.recordDir.empty()) stepRecording();
+    if (m_opt.cinematicRun()) stepCinematicRun(dt);
+    else if (!m_opt.recordDir.empty()) stepRecording();
 
     if (m_opt.benchmarkSeconds > 0.0) stepBenchmark(dt);
     if (m_opt.garageTest) stepGarage(dt);
@@ -1087,7 +1270,7 @@ void Application::frame() {
     if (view != m_lastView) m_renderer->invalidateHistory();
     m_lastView = view;
     m_renderer->render(m_scene, m_camera, static_cast<float>(dt), static_cast<float>(m_time));
-    if (m_recordFrame >= 0) {
+    if (m_recordFrame >= 0 && !m_opt.cinematicRun()) {
         char name[32];
         std::snprintf(name, sizeof(name), "f%05d.jpg", m_recordFrame++);
         m_renderer->saveScreenshot(m_opt.recordDir + "/" + name);
@@ -1101,6 +1284,13 @@ void Application::frame() {
         GpuScope s(m_renderer->gpuProfiler(), "Overlay");
         m_renderer->beginOverlay();
         if (!m_opt.capture || m_captureOverlay) drawOverlay();
+    }
+    if (m_recordFrame >= 0 && m_opt.cinematicRun() && m_opt.recordEvery > 1 && m_recordFrame % m_opt.recordEvery) { audio::renderOffline(++m_recordFrame * dt); }
+    else if (m_recordFrame >= 0 && m_opt.cinematicRun()) {   // Phase 9.1: the picture as the player sees it, letterbox and HUD included
+        char name[32];
+        std::snprintf(name, sizeof(name), "f%05d.jpg", m_recordFrame++);
+        m_renderer->saveScreenshot(m_opt.recordDir + "/" + name);
+        audio::renderOffline(m_recordFrame * dt);
     }
     if (m_opt.capture) stepCapture();
     m_renderer->present();
@@ -1213,6 +1403,18 @@ void Application::drawOverlay() {
         o.end();
         return;
     }
+    const auto dip = [&] { if (m_sh.black() > 0.0f) o.rect(0.0f, 0.0f, W, Hh, glm::vec4(0.0f, 0.0f, 0.0f, m_sh.black())); };
+    if (m_sh.cinematic()) {   // Phase 9.1: 2.39:1 bars, no HUD, a quiet hint for the first seconds
+        const float bar = 0.5f * std::max(Hh - W / 2.39f, Hh * 0.06f) * m_sh.letterbox();
+        o.rect(0.0f, 0.0f, W, bar, glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
+        o.rect(0.0f, Hh - bar, W, bar, glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
+        const float t = m_sh.time(), a = std::clamp((t - 2.6f) / 0.8f, 0.0f, 1.0f) * std::clamp((8.0f - t) / 1.5f, 0.0f, 1.0f);
+        const std::string msg = "Enter  skip";
+        if (a > 0.0f) o.text(W - o.measure(msg) - pad * 2, Hh - bar * 0.5f - lh * 0.5f, msg, glm::vec4(0.75f, 0.76f, 0.78f, 0.5f * a));
+        dip();
+        o.end();
+        return;
+    }
 
     // minimal hint, bottom-left
     if (!m_showHelp) o.text(pad, Hh - lh - pad, std::string("H  controls      ") + m_camera.modeName(), dim);
@@ -1312,7 +1514,7 @@ void Application::drawOverlay() {
                        {"C  V", "driver's seat view / bonnet camera"}, {"L  I", "headlights / interior lights"},
                        {"PgUp / PgDn", "seat height (or the mouse wheel in the seat)"}, {"1 2 3 4", "music: play song 1-4 (while driving)"},
                        {"M", "music on / off (while driving)"}}},
-            {"VIEWS", {{"V", "next viewpoint"}, {"B", "cinematic tour (move to take over)"}}}};
+            {"VIEWS", {{"V", "next viewpoint"}, {"B", "cinematic tour (move to take over)"}, {"Y", "replay the arrival at Silent Hill (Enter skips)"}}}};
         static const std::vector<Group> right = {
             {"LIGHT, TIME & WEATHER", {{"K", "afternoon > sunset > blue hour > night"}, {"Q  J", "rain on / off  /  wind on / off"},
                               {"L / O", "all interior / exterior lights"},
@@ -1386,6 +1588,7 @@ void Application::drawOverlay() {
         o.rect(x, y, w, h, panel);
         for (size_t i = 0; i < L.size(); ++i) o.text(x + pad, y + pad + i * lh, L[i], i == 0 ? accent : text);
     }
+    dip();   // Phase 9.1
     o.end();
 }
 

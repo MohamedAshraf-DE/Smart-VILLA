@@ -867,13 +867,25 @@ void PhysicsWorld::Impl::assist(float dt) {
     slipRateInit = true;
 }
 
-void PhysicsWorld::resetVehicle(const glm::vec3& pos, float yawDeg) {
+void PhysicsWorld::resetVehicle(const glm::vec3& pos, float yawDeg, float speed) {
     if (!m->car) return;
     BodyInterface& bi = m->system->GetBodyInterface();
     bi.SetPositionAndRotation(m->car->GetID(), RVec3(J(pos)), Quat::sRotation(Vec3::sAxisY(), DegreesToRadians(yawDeg)), EActivation::Activate);
-    bi.SetLinearAndAngularVelocity(m->car->GetID(), Vec3::sZero(), Vec3::sZero());
+    const float yaw = DegreesToRadians(yawDeg);
+    bi.SetLinearAndAngularVelocity(m->car->GetID(), Vec3(std::sin(yaw), 0.0f, std::cos(yaw)) * speed, Vec3::sZero());
     m->cur = m->prev = m->sample();   // teleport: no blending from the old pose
     m->gearbox = Impl::Gearbox{};
+    if (speed > 2.0f) {   // set down rolling: the wheels already turn and the gear fits the speed
+        auto* ctl = static_cast<WheeledVehicleController*>(m->vehicle->GetController());
+        const auto& ratios = ctl->GetTransmission().mGearRatios;
+        for (Wheel* w : m->vehicle->GetWheels()) w->SetAngularVelocity(speed / w->GetSettings()->mRadius);
+        const float axleRpm = speed / m->vehicle->GetWheel(0)->GetSettings()->mRadius * 60.0f / (2.0f * JPH_PI) * 2.82f;
+        int gear = 1;
+        while (gear < static_cast<int>(ratios.size()) && axleRpm * ratios[gear - 1] > 3000.0f) ++gear;
+        m->gearbox.gear = gear;
+        ctl->GetTransmission().Set(gear, 1.0f);
+        ctl->GetEngine().SetCurrentRPM(axleRpm * ratios[gear - 1]);
+    }
     m->traction = 1.0f;
     m->drift = m->bodySlip = m->yawRate = m->prevSlip = 0.0f;
     m->slipRateInit = false;

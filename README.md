@@ -327,6 +327,10 @@ repository.
 
 Without the folder, the radio and the stereo are silent and everything else works unchanged.
 
+The arrival at the mountain town sign uses one more local recording, the narration, which is also
+git-ignored and never distributed. Put it in the repository root, `Music` or your Downloads folder,
+with `silent hill` and `letter` in its name; it plays from 1:42. Without it the sequence runs in silence.
+
 ## 11. Keyboard controls
 
 Press **H** or **F1** in the program for the controls panel. Keys are read by physical position,
@@ -345,6 +349,7 @@ so they work on any keyboard layout.
 | **Shift** (driving, with throttle) | nitro: about 4 s of boost from a full tank, refilled in ~12 s (HUD bar, bottom right) |
 | **C, L** (driving) | chase ⇄ driver's-seat camera, headlights |
 | **1 2 3 4, M** (driving) | play music track 1-4, pause / resume the music |
+| **Y** | replay the arrival at the mountain town sign (it plays by itself once per session, the first time you drive uphill towards the sign); **Enter** or **Esc** skips it |
 | **Tab, N** | orbit camera; free fly without collision (Space up, C down) |
 | **V / B** | next of 12 viewpoints / cinematic walkthrough |
 | **1-6** (on foot) | entrance pivot / dining sliders / curtains / garage / balcony slider / bedroom door |
@@ -369,6 +374,8 @@ SmartVilla.exe --look "ex,ey,ez;tx,ty,tz;fov;day|sunset|bluehour|night;name[;rai
 SmartVilla.exe --keytest                       scripted controls check through the GLUT callbacks, with logged state
 SmartVilla.exe --benchmark 60 [--drive]        walkthrough or driving benchmark; JSON + CSV in benchmark/
 SmartVilla.exe --record DIR [--drive|--garage] offline 30 fps frame recording (encode with tools/blender/encode_video.py)
+SmartVilla.exe --cinematic [KM/H] [--phase P]  starts with the arrival at the town sign; with --offscreen or --record DIR
+                                               it runs unattended (60 fps frames + soundtrack) and exits
 SmartVilla.exe --garage [--no-interp]          garage-door safety and judder test
 SmartVilla.exe --engine-sweep out.wav          scripted engine sweep rendered to WAV
 SmartVilla.exe --music-test out.wav            music decks rendered offline (needs the Music folder)

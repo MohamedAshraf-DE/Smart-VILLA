@@ -16,6 +16,9 @@
     <Filter Include="src\showcase"><UniqueIdentifier>{5560a384-d7a5-5935-8cbe-6c627ff89252}</UniqueIdentifier></Filter>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="..\src\showcase\SilentHill.cpp">
+      <Filter>src\showcase</Filter>
+    </ClCompile>
     <ClCompile Include="..\src\showcase\CarCockpit.cpp">
       <Filter>src\showcase</Filter>
     </ClCompile>
@@ -57,6 +60,9 @@
     <ClCompile Include="..\src\showcase\MountainWorld.cpp"><Filter>src\showcase</Filter></ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="..\src\showcase\SilentHill.h">
+      <Filter>src\showcase</Filter>
+    </ClInclude>
     <ClInclude Include="..\src\showcase\CarCockpit.h">
       <Filter>src\showcase</Filter>
     </ClInclude>

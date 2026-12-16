@@ -94,6 +94,7 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="..\src\showcase\SilentHill.cpp" />
     <ClCompile Include="..\src\showcase\CarCockpit.cpp" />
     <ClCompile Include="..\src\showcase\CarFX.cpp" />
     <ClCompile Include="..\src\anim\Animator.cpp" />
@@ -134,6 +135,7 @@
     <ClCompile Include="..\src\showcase\MountainWorld.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="..\src\showcase\SilentHill.h" />
     <ClInclude Include="..\src\showcase\CarCockpit.h" />
     <ClInclude Include="..\src\showcase\CarFX.h" />
     <ClInclude Include="..\src\render\Effects.h" />

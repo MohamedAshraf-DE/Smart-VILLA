@@ -108,7 +108,7 @@ public:
     std::vector<VehicleImpact> takeVehicleImpacts();
     VehicleState vehicleState() const;            // interpolated between the last two fixed steps
     void setInterpolation(bool on);
-    void resetVehicle(const glm::vec3& pos, float yawDeg);
+    void resetVehicle(const glm::vec3& pos, float yawDeg, float speed = 0.0f);   // speed: already rolling (m/s)
     bool vehicleUpsideDown() const;
     // Phase 6 hotfix: sweeps a sphere from 'from' to 'to' against the world (walls, doors,
     // gates, terrain; not the car) and returns the free fraction of the path, 0..1.

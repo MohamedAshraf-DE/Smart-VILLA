@@ -18,6 +18,8 @@ uniform vec4  uGrade;             // x contrast, y saturation
 uniform int   uOperator;          // 0 none (clamp), 1 Reinhard, 2 ACES (Hill fit), 3 AgX
 uniform int   uRawDebug;          // 1: debug view, skip exposure / tone curve
 uniform float uVignette;
+layout(binding = 2) uniform sampler2D uDepth;
+uniform vec4  uDof;               // Phase 9.1: x focus distance (m), y largest blur radius (px, 0 = off), zw depth -> metres
 uniform vec3  uWake;              // Phase 7 wake-up: x eyelid closure 0..1, y dim 0..1, z blur radius (px)
 in vec2 vUV;
 layout(location = 0) out vec4 outColor;
@@ -60,6 +62,9 @@ vec3 linearToSRGB(vec3 c) {
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 
+float metres(vec2 uv) { return uDof.w / (texture(uDepth, uv).r * 2.0 - 1.0 + uDof.z); }
+float blurAt(float z) { return uDof.y * clamp(abs(z - uDof.x) / max(z, 0.1) * 1.15 - 0.06, 0.0, 1.0); }
+
 void main() {
     vec3 c = texture(uHDR, vUV).rgb;
     if (uRawDebug == 1) { outColor = vec4(linearToSRGB(c), 1.0); return; }
@@ -80,6 +85,22 @@ void main() {
             acc += texture(uHDR, vUV + vec2(cos(a), sin(a)) * r * px).rgb;
         }
         c = acc / 16.0;
+    }
+    if (uDof.y > 0.3) {
+        // a gathering disc (golden angle): every sample counts where its own blur reaches this
+        // pixel; what lies behind a sharp edge never bleeds over it
+        vec2 px = 1.0 / vec2(textureSize(uHDR, 0));
+        float z = metres(vUV), own = blurAt(z), sum = 1.0;
+        vec3 acc = c;
+        for (int i = 1; i <= 30; ++i) {
+            float r = sqrt(float(i) / 30.0) * uDof.y, a = float(i) * 2.39996;
+            vec2 uv = vUV + vec2(cos(a), sin(a)) * r * px;
+            float zi = metres(uv), b = blurAt(zi);
+            float k = smoothstep(r - 1.2, r + 0.4, zi > z ? min(b, own) : b);
+            acc += texture(uHDR, uv).rgb * k;
+            sum += k;
+        }
+        c = acc / sum;
     }
     c = mix(c, texture(uBloom, vUV).rgb, uBloomStrength);
 

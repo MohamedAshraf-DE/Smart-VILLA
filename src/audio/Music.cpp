@@ -65,7 +65,9 @@ struct State {
     std::mutex lock;
     std::thread thread;
     std::atomic<bool> running{false};
-    Deck decks[3];               // 0, 1 = car (cross-fade pair), 2 = radio
+    Deck decks[4];               // 0, 1 = car (cross-fade pair), 2 = radio, 3 = narration
+    Track narr;                  // Phase 9.1: empty path = not available
+    bool narrCued = false;
     int carCur = 0, carPending = -1;   // pending: deck loading the next track
     int carSel = -1;                   // selected track
     bool carPaused = true;
@@ -77,6 +79,10 @@ struct State {
     float rHp = 0, rLp = 0, rMf = 0, cLp[2] = {0, 0}, lastSample[2] = {0, 0};
 };
 State* s = nullptr;
+
+constexpr int kNarration = 1 << 20;   // track id of the narration (not part of the numbered tracks)
+constexpr float kNarrationGain = 1.35f;   // the recording peaks at 0.45
+const Track& trackOf(int id) { return id == kNarration ? s->narr : s->tracks[static_cast<size_t>(id)]; }
 
 std::string prettyTitle(std::wstring stem) {
     std::string t;
@@ -118,8 +124,8 @@ void closeReader(Deck& d) {
 bool openReader(Deck& d, int track) {
     closeReader(d);
     IMFSourceReader* r = nullptr;
-    if (FAILED(MFCreateSourceReaderFromURL(s->tracks[track].path.c_str(), nullptr, &r))) {
-        LOG_WARN("music: cannot open %s", s->tracks[track].title.c_str());
+    if (FAILED(MFCreateSourceReaderFromURL(trackOf(track).path.c_str(), nullptr, &r))) {
+        LOG_WARN("music: cannot open %s", trackOf(track).title.c_str());
         return false;
     }
     r->SetStreamSelection(kAllStreams, FALSE);
@@ -132,7 +138,7 @@ bool openReader(Deck& d, int track) {
     want->Release();
     IMFMediaType* got = nullptr;
     if (FAILED(hr) || FAILED(r->GetCurrentMediaType(kAudioStream, &got))) {
-        LOG_WARN("music: no float PCM output for %s", s->tracks[track].title.c_str());
+        LOG_WARN("music: no float PCM output for %s", trackOf(track).title.c_str());
         r->Release();
         return false;
     }
@@ -241,7 +247,7 @@ void decoderMain() {
                     d.rd = d.wr = d.count = 0;
                     d.eof = d.ended = false;
                     d.track = want;
-                    d.basePos = s->tracks[want].start;
+                    d.basePos = trackOf(want).start;
                     d.consumed = 0;
                 }
                 gen = d.generation;
@@ -257,7 +263,7 @@ void decoderMain() {
                 }
                 d.spill.clear();
                 d.srcDone = false;
-                seekReader(d, s->tracks[want].start);
+                seekReader(d, trackOf(want).start);
                 d.gen = gen;
             }
             if (!d.reader || d.gen != gen || eof) continue;
@@ -285,7 +291,7 @@ void request(Deck& d, int track) {   // under lock
     d.count = d.rd = d.wr = 0;
     d.eof = d.ended = false;
     d.track = track;
-    d.basePos = s->tracks[track].start;
+    d.basePos = trackOf(track).start;
     d.consumed = 0;
 }
 
@@ -304,13 +310,14 @@ void take(Deck& d, float* dst, int frames) {
 }
 } // namespace
 
-bool init(const std::string& folder) {
+bool init(const std::string& folder, const std::wstring& narration, double narrationStart) {
     if (s) return true;
     namespace fs = std::filesystem;
     std::error_code ec;
-    if (!fs::is_directory(folder, ec)) { LOG_INFO("music: no folder %s", folder.c_str()); return false; }
     std::vector<Track> found;
-    for (const auto& e : fs::directory_iterator(folder, ec)) {
+    if (!fs::is_directory(folder, ec)) LOG_INFO("music: no folder %s", folder.c_str());
+    else for (const auto& e : fs::directory_iterator(folder, ec)) {
+        if (!narration.empty() && fs::equivalent(e.path(), narration, ec)) continue;   // never a radio song
         std::string ext = lower(e.path().extension().string());
         if (ext != ".mp3" && ext != ".m4a" && ext != ".wma" && ext != ".wav" && ext != ".aac") continue;
         Track t;
@@ -322,7 +329,8 @@ bool init(const std::string& folder) {
         else if (key.find("abd") != std::string::npos) t.start = 87.0;
         found.push_back(t);
     }
-    if (found.empty()) { LOG_INFO("music: %s holds no tracks", folder.c_str()); return false; }
+    if (found.empty()) LOG_INFO("music: %s holds no tracks", folder.c_str());
+    if (found.empty() && narration.empty()) return false;
     // keys 1-4: John Denver, ABD, then the others by name
     auto rank = [](const Track& t) {
         std::string k = lower(t.title);
@@ -333,6 +341,7 @@ bool init(const std::string& folder) {
     });
     s = new State();
     s->tracks = std::move(found);
+    s->narr = {narration, "narration", narrationStart};
     for (size_t i = 0; i < s->tracks.size(); ++i)
         LOG_INFO("music: track %zu \"%s\" starts at %.0f s", i + 1, s->tracks[i].title.c_str(), s->tracks[i].start);
     s->running = true;
@@ -427,7 +436,64 @@ float mix(float* acc, int frames) {
             acc[2 * i + 1] += y * std::sin(pa) * 1.414f;
         }
     }
+    // ---- Phase 9.1: the narration. Its first frame is the recording's start point exactly
+    Deck& v = s->decks[3];
+    if ((v.level > 0.0f || v.target > 0.0f) && (v.consumed > 0 || v.count >= static_cast<size_t>(frames) || v.eof)) {
+        take(v, tmp.data(), frames);
+        for (int i = 0; i < frames; ++i) {
+            v.level += std::clamp(v.target - v.level, -v.fadeRate, v.fadeRate);
+            const float g = std::sin(0.5f * kPi * v.level) * kNarrationGain;
+            acc[2 * i] += tmp[2 * i] * g;
+            acc[2 * i + 1] += tmp[2 * i + 1] * g;
+        }
+        if (v.target <= 0.0f && v.level <= 0.0f) s->narrCued = false;
+    }
     return carLevel;
+}
+
+bool narrationAvailable() { return s && !s->narr.path.empty(); }
+void narrationCue() {
+    if (!narrationAvailable()) return;
+    std::lock_guard<std::mutex> l(s->lock);
+    Deck& v = s->decks[3];
+    if (s->narrCued && v.consumed == 0 && !v.ended) return;   // already waiting at the start point
+    request(v, kNarration);
+    v.level = v.target = 0.0f;
+    s->narrCued = true;
+}
+void narrationPlay() {
+    if (!narrationAvailable()) return;
+    narrationCue();
+    std::lock_guard<std::mutex> l(s->lock);
+    s->decks[3].target = 1.0f;
+    s->decks[3].fadeRate = 1.0f / (0.35f * kRate);   // the recording is already running there: no click (first word 1.2 s in)
+}
+void narrationStop(float fade) {
+    if (!narrationAvailable()) return;
+    std::lock_guard<std::mutex> l(s->lock);
+    s->decks[3].target = 0.0f;
+    s->decks[3].fadeRate = 1.0f / (std::max(fade, 0.02f) * kRate);
+}
+bool narrationPlaying() { return s && s->decks[3].target > 0.0f && !s->decks[3].ended; }
+double narrationTime() {
+    if (!s) return 0.0;
+    std::lock_guard<std::mutex> l(s->lock);
+    return static_cast<double>(s->decks[3].consumed) / kRate;
+}
+float narrationLevel() { return s ? s->decks[3].level : 0.0f; }
+
+void waitDecoded(int frames) {
+    if (!s) return;
+    for (int tries = 0; tries < 1500; ++tries) {
+        bool ready = true;
+        {
+            std::lock_guard<std::mutex> l(s->lock);
+            for (const Deck& d : s->decks)
+                if ((d.target > 0.0f || d.level > 0.0f) && d.track >= 0 && d.count < static_cast<size_t>(frames) && !d.eof) ready = false;
+        }
+        if (ready) return;
+        Sleep(2);
+    }
 }
 
 void radioSet(bool on) {
@@ -435,6 +501,7 @@ void radioSet(bool on) {
     std::lock_guard<std::mutex> l(s->lock);
     s->radio = on;
     Deck& r = s->decks[2];
+    if (s->tracks.empty()) return;
     if (on && r.track < 0) request(r, 0);   // track 0: John Denver (from 1:42)
     r.target = on ? 1.0f : 0.0f;
     r.fadeRate = 1.0f / ((on ? 0.6f : 0.35f) * kRate);
@@ -460,14 +527,14 @@ void carSelect(int track) {
     s->carSel = track;
     s->carPaused = false;
 }
-void carPause(bool paused) {
+void carPause(bool paused, float fade) {
     if (!s) return;
     std::lock_guard<std::mutex> l(s->lock);
     if (s->carSel < 0) return;
     s->carPaused = paused;
     Deck& d = s->decks[s->carCur];
     d.target = paused ? 0.0f : 1.0f;
-    d.fadeRate = 1.0f / ((paused ? 0.4f : 0.6f) * kRate);
+    d.fadeRate = 1.0f / ((fade > 0.0f ? fade : paused ? 0.4f : 0.6f) * kRate);
 }
 void carToggle() {
     if (!s) return;

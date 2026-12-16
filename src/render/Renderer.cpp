@@ -338,7 +338,7 @@ void Renderer::skyPair(const EnvironmentSettings& e, int& a, int& b, float& t, f
     b = std::clamp(e.skyB, 0, skyCount() - 1);
     t = a == b ? 0.0f : std::clamp(e.skyBlend, 0.0f, 1.0f);
     rainMix = 0.0f;
-    const float r = std::clamp(weather.rain, 0.0f, 1.0f);
+    const float r = std::clamp(std::max(weather.rain, 0.7f * weather.region), 0.0f, 1.0f);   // Phase 9.1: overcast before the rain
     if (e.overcastSky >= 0 && e.overcastSky < skyCount() && r > 0.0f && (t < 0.02f || t > 0.98f)) {
         a = t > 0.5f ? b : a;
         b = e.overcastSky;
@@ -688,7 +688,7 @@ void Renderer::uploadLightData(const Scene& scene) {
     const bool sunOn = scene.sun.enabled && scene.sun.direction.y > 0.0f && scene.sun.intensity > 0.0f;
     D.sunDir = glm::vec4(scene.sun.direction, sunOn ? 1.0f : 0.0f);
     // Phase 7: under rain clouds the direct sun is almost gone (x 0.08 in full rain)
-    const float sunVeil = 1.0f - 0.92f * std::clamp(weather.rain, 0.0f, 1.0f);
+    const float sunVeil = 1.0f - std::clamp(std::max(0.92f * weather.rain, 0.985f * weather.region), 0.0f, 1.0f);
     D.sunColor = glm::vec4(scene.sun.color * scene.sun.intensity * sunVeil, std::tan(scene.sun.angularRadius));
     for (int c = 0; c < ShadowMap::kCascades; ++c) {
         D.sunViewProj[c] = m_shadow.viewProj(c);
@@ -838,11 +838,28 @@ void Renderer::uploadFrame(const Scene& scene, const glm::mat4& view, const glm:
         f.skyB.w *= 1.0f - 0.12f * k;
         f.skyTint = glm::vec4(glm::mix(e.skyTint, e.skyTint * glm::vec3(0.90f, 0.98f, 1.06f), scene.mist.cool * k), 0.0f);
     }
+    // Phase 9.1: the arrival at the sign. The fog closes to ~60 m of sight, starts right at the
+    // lens and takes the colour of a dark, cool overcast; the mountain's height fog stays below it
+    const float region = capture ? 0.0f : std::clamp(weather.region, 0.0f, 1.0f);
+    if (region > 0.0f) {
+        f.features2.z = glm::mix(f.features2.z, 0.043f, region);
+        f.fog2.w *= 1.0f - 0.6f * region;
+        fogStart = glm::mix(fogStart, 7.0f, region);
+        const float l = glm::dot(fogCol, glm::vec3(0.2126f, 0.7152f, 0.0722f));
+        fogCol = glm::mix(fogCol, glm::vec3(l) * glm::vec3(0.77f, 0.92f, 1.02f) * 0.80f, region);
+        // one gloom at every hour: by day a little darker, at night a faint glow left in the fog
+        const float gloom = glm::mix(1.0f, std::clamp(std::pow(0.13f / std::max(l, 1e-4f), 0.40f), 0.75f, 2.2f), region);
+        fogCol *= gloom;
+        m_gloomDay = std::clamp((std::log2(std::max(l, 1e-4f)) + 7.0f) / 3.5f, 0.0f, 1.0f);   // 0 at night .. 1 by day
+        f.skyA.w *= gloom * (1.0f - 0.22f * region);
+        f.skyB.w *= gloom * (1.0f - 0.22f * region);
+        m_mistLevel = std::max(m_mistLevel, region);
+    }
     f.rainViewProj = m_rainVP;
     f.weather = glm::vec4(rain, std::clamp(weather.wetness, 0.0f, 1.0f), m_rainMapReady ? 1.0f : 0.0f, time);
     f.weather2 = glm::vec4(weather.cameraVelocity, m_rainRange);
     f.carFrame = weather.carInv;
-    f.carInfo = glm::vec4(weather.car ? 1.0f : 0.0f, m_mistLevel, 0.0f, 0.0f);
+    f.carInfo = glm::vec4(weather.car ? 1.0f : 0.0f, m_mistLevel, region, weather.headlights);
     if (m_mistLevel <= 0.0f) f.skyTint = glm::vec4(e.skyTint, 0.0f);
     f.fogColor = glm::vec4(fogCol, fogStart);
     // clusters: slice = log(z) * scale + bias  (exponential depth distribution)
@@ -1177,7 +1194,7 @@ float Renderer::rainCoverHeight(float x, float z) const {
 // scene with depth test (hidden behind walls, glass and the car), no depth writes.
 void Renderer::renderRain() {
     if (weather.rain <= 0.001f) return;
-    const float drops = 22000.0f;
+    const float drops = 22000.0f * (1.0f + 1.1f * std::clamp(weather.region, 0.0f, 1.0f));   // Phase 9.1: heavier by the sign
     glEnable(GL_BLEND);
     // Preserve streak coverage in the otherwise unused resolved alpha.
     glBlendFuncSeparate(GL_SRC1_ALPHA, GL_ONE_MINUS_SRC1_ALPHA, GL_ONE, GL_ZERO);
@@ -1419,7 +1436,7 @@ void Renderer::computeExposure(const Scene& scene, float dt) {
     m_exposure.set("uParams", glm::vec4(minLog, rangeLog, std::min(dt, 0.25f), m_resetAdaptation ? 1.0f : 0.0f));
     // Phase 8.1: under rain cloud in the mountains the meter is held lower - overcast reads as
     // overcast instead of being metered back up to a bright grey
-    const float rainBias = -0.55f * m_mountain * std::clamp(weather.rain, 0.0f, 1.0f);
+    const float rainBias = -0.55f * m_mountain * std::clamp(weather.rain, 0.0f, 1.0f) * (1.0f - weather.region) + glm::mix(-0.65f, -0.45f, m_gloomDay) * weather.region;
     m_exposure.set("uClamp", glm::vec4(e.exposureMinLog2, e.exposureMaxLog2, e.exposureBias + rainBias, 0.0f));
     m_exposure.set("uSpeed", glm::vec4(settings.adaptSpeedUp, settings.adaptSpeedDown, settings.adaptMaxRate, 0.0f));
     m_exposure.set("uPercent", glm::vec4(settings.meterLowPercent, settings.meterHighPercent, static_cast<float>(m_width) * m_height, 0.0f));
@@ -1488,13 +1505,16 @@ void Renderer::toneMap(const Scene& scene) {
     m_tonemap.set("uTemporal", m_temporal ? 1 : 0);
     m_tonemap.set("uVignette", settings.vignette);
     m_tonemap.set("uWake", glm::vec3(settings.wakeLids, settings.wakeDim, settings.wakeBlur));
-    m_tonemap.set("uWhiteBalance", g.whiteBalance);
+    const float rg = std::clamp(weather.region, 0.0f, 1.0f);   // Phase 9.1: cooler and drained in the fog
+    m_tonemap.set("uWhiteBalance", g.whiteBalance * glm::mix(glm::vec3(1.0f), glm::vec3(0.945f, 1.0f, 1.055f), rg));
+    m_tonemap.set("uDof", glm::vec4(focusDistance, focusBlur * static_cast<float>(m_height) / 1080.0f, m_depthLin));
+    glBindTextureUnit(2, m_preDepth);
     // Phase 8.3: the mountain grade. AgX rolls bright colours off towards white; under the
     // open mountain sky the sunlit grass and the cedar canopy came out pale and milky. North
     // of the estate the grade adds saturation and a little contrast (the AgX "punchy" idea),
     // eased in with the same factor as the mountain fog. The estate keeps its own grade.
     const float mg = m_mountain * (settings.debugView == DebugView::None ? 1.0f : 0.0f);
-    m_tonemap.set("uGrade", glm::vec4(g.contrast * (1.0f + 0.17f * mg), g.saturation * (1.0f + 0.08f * mg), 0.0f, 0.0f));
+    m_tonemap.set("uGrade", glm::vec4(g.contrast * (1.0f + 0.17f * mg) * (1.0f + 0.16f * rg), g.saturation * (1.0f + 0.08f * mg) * (1.0f - 0.42f * rg), 0.0f, 0.0f));
     glBindTextureUnit(0, m_prevColor);
     glBindTextureUnit(1, m_bloomTex.empty() ? m_prevColor : m_bloomTex[0]);
     glDrawArrays(GL_TRIANGLES, 0, 3);
@@ -1597,6 +1617,7 @@ void Renderer::render(Scene& scene, const Camera& camera, float dt, float time) 
     const glm::mat4 view = camera.view();
     const glm::mat4 stableProj = camera.projection(aspect);
     glm::mat4 proj = stableProj;
+    m_depthLin = {stableProj[2][2], stableProj[3][2]};
     // Eight near-centred Halton (2,3) samples, reduced footprint for 4x MSAA.
     // Positive jitter samples to the right/up, shifting geometry left/down.
     static constexpr glm::vec2 samples[] = {

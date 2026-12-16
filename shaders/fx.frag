@@ -9,6 +9,7 @@ in vec4 vColor;
 flat in int vKind;
 flat in float vSeed;
 flat in vec3 vFace;
+in float vAbove;
 layout(location = 0, index = 0) out vec4 outColor;
 layout(location = 0, index = 1) out vec4 outOpacity;
 
@@ -31,6 +32,23 @@ void main() {
         vec3 col = vColor.rgb * (uFogColor.rgb * 1.55 + uSunColor.rgb * 0.022 * max(uSunDir.y, 0.15)) * shade;
         outColor = vec4(col * a, -256.0 * a);
         outOpacity = vec4(vec3(1.0 - a), 0.0);
+    } else if (vKind == 1 && vSeed >= 20.0) {
+        // Phase 9.1: lamp light scattered by the fog, relative to the fog's own brightness so it
+        // reads by day and by night. No transient mark: it moves with the car and may keep history.
+        float lum = dot(uFogColor.rgb, vec3(0.2126, 0.7152, 0.0722)) + 0.012 * uSkyMix.w, a;
+        if (vSeed >= 30.0) {          // a halo: a small core in a wide soft glow
+            float r = sqrt(r2);
+            a = r >= 1.0 ? 0.0 : ((vSeed < 30.5 ? 0.9 * exp(-r2 * 60.0) : 0.0) + 0.34 * exp(vSeed < 30.5 ? -r * 4.6 : -r2 * 4.0)) * (1.0 - r) * (1.0 - r);
+        } else {                      // a beam: narrow at the lamp (-x), spreading and dying away
+            float u = clamp(vQuad.x * 0.5 + 0.5, 0.0, 1.0), w = mix(0.11, 0.95, u);
+            float y = vQuad.y / w;
+            a = exp(-y * y * 2.2) * smoothstep(1.0, 0.9, abs(vQuad.y)) * smoothstep(0.0, 0.03, u) * smoothstep(0.0, 0.2, u) * pow(1.0 - u, 1.5) * 0.24 / (w + 0.30);
+            a *= 0.8 + 0.4 * noise(vec2(u * 5.0 - uCamPos.w * 0.7, vQuad.y * 2.0 + uCamPos.w * 0.15));
+        }
+        a *= smoothstep(0.0, 2.2, vAbove);   // no edge where the glow meets the road
+        if (a < 0.0015) discard;
+        outColor = vec4(vColor.rgb * lum * a, 0.0);
+        outOpacity = vec4(1.0);
     } else if (vKind == 1) {
         float shape;
         vec3 tint = vec3(1.0);

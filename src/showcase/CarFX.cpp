@@ -43,7 +43,7 @@ void CarFX::update(const Frame& f, const VehicleState& s, const std::vector<Vehi
 
     // ---- tyres: smoke / dust and skid marks --------------------------------------------
     for (int i = 0; i < 4; ++i) {
-        bool contact = f.driving && s.contact[i];
+        bool contact = f.driving && s.contact[i] && !f.quiet;
         float longSlip = std::min(std::abs(s.slip[i]), 1.5f), lat = std::abs(s.lateralSlip[i]);
         // how hard the tyre slides: wheelspin, a locked wheel or a slip angle well past the grip
         // peak (a launch with traction control or a hard stop with ABS does not smoke)
@@ -100,6 +100,32 @@ void CarFX::update(const Frame& f, const VehicleState& s, const std::vector<Vehi
             p.color = s.paved[i] ? glm::vec3(0.86f + 0.06f * rnd()) : glm::vec3(0.50f, 0.42f, 0.32f) * (0.9f + 0.2f * rnd());
             p.drag = 1.6f;
             p.gravity = -0.25f;   // warm smoke rises a little
+            p.seed = rnd();
+        }
+    }
+
+    // ---- Phase 9.1: spray. On a wet road the tread throws a fine mist up behind each tyre, more
+    // with speed; small, thin puffs that hang for half a second in the car's wake
+    for (int i = 0; i < 4; ++i) {
+        const float speed = glm::length(s.velocity);
+        const float amount = f.driving && s.contact[i] && s.paved[i] ? std::clamp((f.wet - 0.15f) / 0.6f, 0.0f, 1.0f) * std::clamp((speed - 3.0f) / 16.0f, 0.0f, 1.0f) : 0.0f;
+        if (amount <= 0.01f) { m_sprayAcc[i] = 0.0f; continue; }
+        m_sprayAcc[i] += dt * 46.0f * (0.35f + 0.65f * amount);
+        while (m_sprayAcc[i] >= 1.0f) {
+            m_sprayAcc[i] -= 1.0f;
+            Particle& p = spawn();
+            p.kind = FxKind::Smoke;
+            p.pos = s.contactPoint[i] - fwd * (0.16f + 0.14f * rnd()) + up * (0.05f + 0.10f * rnd()) + rndDir() * 0.09f;
+            p.vel = s.velocity * (0.45f + 0.25f * rnd()) + up * (0.5f + 1.1f * rnd()) * (0.5f + amount) + rndDir() * 0.35f;
+            p.life = 0.40f + 0.45f * rnd();
+            p.size0 = 0.06f + 0.05f * rnd();
+            p.size1 = 0.28f + 0.35f * rnd() * (0.5f + amount);
+            p.rot = rnd() * 6.28f;
+            p.spin = (rnd() - 0.5f) * 2.0f;
+            p.alpha = 0.055f + 0.11f * amount;
+            p.color = glm::vec3(0.92f, 0.96f, 1.0f);
+            p.drag = 2.4f;
+            p.gravity = 3.2f;   // droplets, not smoke: they fall back
             p.seed = rnd();
         }
     }

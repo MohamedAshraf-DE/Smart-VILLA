@@ -73,7 +73,7 @@ public:
     // distance from p to the car's driver door (for the "[E] Get in" prompt)
     float doorDistance(const glm::vec3& p) const;
     bool canExit() const { return std::abs(m_state.speed) < 1.0f; }
-    void park(const glm::vec3& pos, float yawDeg);
+    void park(const glm::vec3& pos, float yawDeg, float speed = 0.0f);
     void setLights(bool on) { m_lightsOn = on; }
     bool lightsOn() const { return m_lightsOn; }
     CabinLights cabinLights() const { return m_cabinMode; }
@@ -87,7 +87,8 @@ public:
     static int seatSteps() { return static_cast<int>(std::lround((kSeatMax - kSeatMin) / kSeatStep)) + 1; }
     float seatLift() const { return m_seatLiftNow; }
     // benchmark / demo: throttle (-1..1) and steering (-1..1) replace the keys while on
-    void setAutopilot(bool on, float fwd = 0.0f, float steer = 0.0f, float hand = 0.0f) { m_auto = on; m_autoFwd = fwd; m_autoSteer = steer; m_autoHand = hand; }
+    void setAutopilot(bool on, float fwd = 0.0f, float steer = 0.0f, float hand = 0.0f) { m_auto = on; m_autoFwd = fwd; m_autoSteer = steer; m_autoHand = hand; m_autoBrake = 0.0f; }
+    void setAutopilotBrake(float brake) { m_autoBrake = brake; }   // Phase 9.1: a light pedal, 0..1 (after setAutopilot)
     float speed() const { return m_state.speed; }
     const VehicleState& vehicle() const { return m_state; }
     // Phase 8.4: nitro (Shift while driving): a tank that empties in ~4 s and refills in ~12 s
@@ -95,6 +96,9 @@ public:
     bool nitroOn() const { return m_nitroOn; }
     bool nitroLocked() const { return m_nitroLock; }   // emptied: refilling to 25 % before it works again
     void setAutopilotNitro(bool on) { m_autoNitro = on; }
+    float brake() const { return m_brake; }
+    void setQuietTyres(bool on) { m_quietTyres = on; }   // Phase 9.1: no skid marks or tyre smoke
+    void setWetRoad(float wet) { m_wetRoad = wet; }   // Phase 9.1: the tyres throw up spray
     float driftDeg() const { return glm::degrees(m_state.bodySlip) * (m_state.drift > 0.2f ? 1.0f : 0.0f); }
     // tyre smoke, skid marks, sparks and exhaust flames of this frame
     void appendEffects(std::vector<FxSprite>& out) const { m_fx.append(out); }
@@ -138,7 +142,7 @@ private:
     float m_outFov = 60.0f;
     bool m_outValid = false;
     bool m_auto = false;
-    float m_autoFwd = 0.0f, m_autoSteer = 0.0f, m_autoHand = 0.0f;
+    float m_autoFwd = 0.0f, m_autoSteer = 0.0f, m_autoHand = 0.0f, m_autoBrake = 0.0f;
     // Phase 8.4: nitro, effects and the body's visual lean
     CarFX m_fx;
     float m_nitro = 1.0f, m_nitroCool = 0.0f;
@@ -148,6 +152,8 @@ private:
     bool m_visInit = false;
     float m_prevThrottle = 0.0f, m_popCool = 0.0f, m_impactCool = 0.0f, m_scrapeCool = 0.0f;
     int m_prevGear = 0;
+    float m_wetRoad = 0.0f;
+    bool m_quietTyres = false;
     float m_camSwing = 0.0f, m_fovKick = 0.0f, m_shakeT = 0.0f;
 };
 

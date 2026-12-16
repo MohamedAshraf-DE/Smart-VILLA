@@ -12,6 +12,7 @@ uniform vec3 uBox;            // wrap box (m)
 uniform float uDrops;         // drops drawn at full rain
 out vec2 vQuad;
 out float vAlpha;
+out vec3 vLamp;                // Phase 9.1: headlights and tail lamps in the drop
 
 uint ihash(uint x) {
     x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu; x ^= x >> 16;
@@ -23,6 +24,7 @@ void main() {
     uint id = uint(gl_InstanceID);
     vec2 q = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
     vAlpha = 0.0;
+    vLamp = vec3(0.0);
     vQuad = q;
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
     if (float(id) >= uDrops * uWeather.x) return;   // lighter rain: fewer drops
@@ -57,5 +59,15 @@ void main() {
     vec3 wp = p + axis * (q.y - 0.5) * len + side * (q.x - 0.5) * width;
     gl_Position = uViewProj * vec4(wp, 1.0);
     float far = 1.0 - smoothstep(0.55, 1.0, length(rel.xz) / (0.5 * uBox.x));
-    vAlpha = (0.0025 / width) * far * smoothstep(0.35, 1.2, dist);
+    vAlpha = (0.0025 / width) * far * smoothstep(mix(0.35, 0.9, uCarInfo.z), mix(1.2, 3.0, uCarInfo.z), dist);
+    if (uCarInfo.w > 0.0 && uCarInfo.x > 0.5) {
+        vec3 l = (uCarFrame * vec4(p, 1.0)).xyz;
+        for (float s = -1.0; s < 2.0; s += 2.0) {
+            vec3 f = l - vec3(0.72 * s, 0.70, 2.42), b = l - vec3(0.73 * s, 0.86, -2.46);
+            float rf = length(f), rb = length(b);
+            vLamp += vec3(0.92, 0.96, 1.0) * 7.0 * smoothstep(0.90, 0.995, f.z / max(rf, 1e-3)) / (1.0 + 0.06 * rf * rf);
+            vLamp += vec3(1.0, 0.05, 0.03) * 2.6 * max(-b.z / max(rb, 1e-3), 0.0) / (1.0 + 1.6 * rb * rb);
+        }
+        vLamp *= uCarInfo.w;
+    }
 }

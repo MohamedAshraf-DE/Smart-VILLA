@@ -12,6 +12,9 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <cwctype>
+#include <filesystem>
+#include <fstream>
 #include <mutex>
 #include <random>
 #include <thread>
@@ -46,6 +49,11 @@ struct State {
     float rHp[2] = {0, 0}, rLp[2] = {0, 0}, rRum = 0.0f, rMf[2] = {0, 0};
     struct Drop { float amp = 0, phase = 0, freq = 0, decay = 0, pan = 0.5f; } drops[24];
     std::mt19937 rng{7};
+    // Phase 9.1: the cinematic's balance and the wind in the trees
+    std::atomic<float> sceneDuck{0.0f}, wind{0.0f};
+    float sD = 0.0f, wG = 0.0f, wT = 0.0f, wL[2] = {0, 0}, wH[2] = {0, 0}, wL2[2] = {0, 0}, wGust[2] = {0, 0};
+    std::vector<short> offline;   // recordings: everything mixed so far
+    size_t blocks = 0;
 };
 State* g = nullptr;
 
@@ -203,8 +211,31 @@ void mix(short* out) {
     const float duckTarget = 1.0f - 0.40f * std::clamp(musicLevel, 0.0f, 1.0f);
     for (int i = 0; i < kFrames; ++i) {
         g->duck += (duckTarget - g->duck) * 0.00006f;
-        acc[2 * i] += veh[2 * i] * g->duck;
-        acc[2 * i + 1] += veh[2 * i + 1] * g->duck;
+        g->sD += (g->sceneDuck.load(std::memory_order_relaxed) - g->sD) * 0.000025f;   // ~1 s
+        const float under = g->duck * (1.0f - 0.62f * g->sD);   // the engine stays real, but under the voice
+        acc[2 * i] += veh[2 * i] * under;
+        acc[2 * i + 1] += veh[2 * i + 1] * under;
+    }
+    // Phase 9.1: wind through a conifer forest: a band of noise (~180-900 Hz) whose level and
+    // brightness drift with slow, independent gusts on each side, and a faint low breath below it
+    if (g->wG > 1e-4f || g->wind.load() > 0.0f) {
+        const float tW = g->wind.load();
+        for (int i = 0; i < kFrames; ++i) {
+            g->wG += (tW - g->wG) * 0.000015f;   // ~1.5 s
+            g->wT += 1.0f / kRate;
+            if (g->wT > 4000.0f) g->wT = 0.0f;
+            for (int c = 0; c < 2; ++c) {
+                if ((i & 63) == 0) {
+                    const float t = g->wT + c * 11.3f;
+                    g->wGust[c] = 0.55f + 0.25f * std::sin(t * 0.43f) + 0.16f * std::sin(t * 0.97f + 1.7f) + 0.10f * std::sin(t * 2.3f + 0.6f);
+                }
+                const float gust = std::max(g->wGust[c], 0.05f), n = noise(g->rng);
+                g->wL[c] += (0.045f + 0.075f * gust) * (n - g->wL[c]);
+                g->wH[c] += 0.022f * (g->wL[c] - g->wH[c]);
+                g->wL2[c] += 0.010f * (n - g->wL2[c]);
+                acc[2 * i + c] += ((g->wL[c] - g->wH[c]) * gust * 0.62f + g->wL2[c] * 0.22f) * 0.30f * g->wG;
+            }
+        }
     }
     // Phase 7: rain. A broadband sheet (band-passed noise, decorrelated left / right), a
     // low rumble, and individual drop impacts (short decaying resonances 1.5-6 kHz at
@@ -252,7 +283,7 @@ void mix(short* out) {
             float muffle = std::max(g->rIn, 0.75f * g->rC);
             float cut = 9000.0f * std::pow(650.0f / 9000.0f, muffle);
             float am = 1.0f - std::exp(-2 * kPi * cut / kRate);
-            float gain = g->rI * (1.0f - 0.65f * g->rIn) * (0.75f + 0.25f * g->duck);
+            float gain = g->rI * (1.0f - 0.65f * g->rIn) * (0.75f + 0.25f * g->duck) * (1.0f - 0.45f * g->sD);
             for (int c = 0; c < 2; ++c) {
                 g->rMf[c] += am * (y[c] + rum - g->rMf[c]);
                 acc[2 * i + c] += g->rMf[c] * gain;
@@ -304,13 +335,75 @@ void threadMain() {
         WaitForSingleObject(g->event, 50);
     }
 }
+
+// Phase 9.1: the user's own recording for the arrival at the town sign: an audio file named after
+// the letter in the project folder, in Music or in Downloads. Local only, never in the repository.
+std::wstring findNarration() {
+    namespace fs = std::filesystem;
+    std::vector<fs::path> places = {fs::path(paths::root()), fs::path(paths::root()) / "Music"};
+    wchar_t home[MAX_PATH] = {};
+    if (GetEnvironmentVariableW(L"USERPROFILE", home, MAX_PATH) > 0) places.push_back(fs::path(home) / L"Downloads");
+    for (const fs::path& dir : places) {
+        std::error_code ec;
+        for (fs::directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
+            std::wstring ext = it->path().extension().wstring(), name = it->path().stem().wstring();
+            for (wchar_t& c : ext) c = static_cast<wchar_t>(std::towlower(c));
+            for (wchar_t& c : name) c = static_cast<wchar_t>(std::towlower(c));
+            if (ext != L".mp3" && ext != L".m4a" && ext != L".wav" && ext != L".wma") continue;
+            const auto has = [&](const wchar_t* w) { return name.find(w) != std::wstring::npos; };
+            if (has(L"restless dreams") || (has(L"silent hill") && has(L"letter"))) return it->path().wstring();
+        }
+    }
+    return {};
+}
+
+void prepare() {   // everything but the device
+    g = new State();
+    g->sampled.load(paths::asset("audio"));
+    const std::wstring narration = findNarration();
+    LOG_INFO("audio: narration for the Silent Hill arrival %s", narration.empty() ? "not found (the sequence plays without it)" : "found, starts at 102.0 s");
+    music::init(paths::root() + "Music", narration, kNarrationStart);   // Phase 7: the user's local tracks (optional)
+    for (size_t i = 0; i < g->sfx.size(); ++i) g->sfx[i] = synth(static_cast<Sfx>(i));
+}
 } // namespace
+
+bool initOffline() {
+    if (g) return true;
+    prepare();
+    return true;
+}
+
+void renderOffline(double until) {
+    if (!g || g->dev) return;
+    while (static_cast<double>((g->blocks + 1) * kFrames) / kRate <= until) {
+        music::waitDecoded(kFrames);
+        const size_t at = g->offline.size();
+        g->offline.resize(at + kFrames * 2);
+        mix(g->offline.data() + at);
+        ++g->blocks;
+    }
+}
+
+bool writeOffline(const std::string& path) {
+    if (!g || g->offline.empty()) return false;
+    std::ofstream f(path, std::ios::binary);
+    if (!f) return false;
+    auto u32 = [&](uint32_t v) { f.write(reinterpret_cast<const char*>(&v), 4); };
+    auto u16 = [&](uint16_t v) { f.write(reinterpret_cast<const char*>(&v), 2); };
+    const uint32_t bytes = static_cast<uint32_t>(g->offline.size() * 2);
+    f.write("RIFF", 4); u32(36 + bytes); f.write("WAVE", 4);
+    f.write("fmt ", 4); u32(16); u16(1); u16(2); u32(kRate); u32(kRate * 4); u16(4); u16(16);
+    f.write("data", 4); u32(bytes);
+    f.write(reinterpret_cast<const char*>(g->offline.data()), bytes);
+    int peak = 0;
+    for (short v : g->offline) peak = std::max(peak, std::abs(static_cast<int>(v)));
+    LOG_INFO("soundtrack: %.1f s written, peak %.2f of full scale", g->offline.size() / 2.0 / kRate, peak / 32767.0);
+    return true;
+}
 
 bool init() {
     if (g) return true;
-    g = new State();
-    g->sampled.load(paths::asset("audio"));
-    music::init(paths::root() + "Music");   // Phase 7: the user's local tracks (optional)
+    prepare();
     WAVEFORMATEX fmt{};
     fmt.wFormatTag = WAVE_FORMAT_PCM;
     fmt.nChannels = 2;
@@ -327,7 +420,6 @@ bool init() {
         g = nullptr;
         return false;
     }
-    for (size_t i = 0; i < g->sfx.size(); ++i) g->sfx[i] = synth(static_cast<Sfx>(i));
     for (int b = 0; b < kBuffers; ++b) {
         g->buf[b].assign(kFrames * 2, 0);
         WAVEHDR& h = g->hdr[b];
@@ -345,6 +437,11 @@ bool init() {
 void shutdown() {
     if (!g) return;
     music::shutdown();
+    if (!g->dev) {   // offline mixer: no thread, no device
+        delete g;
+        g = nullptr;
+        return;
+    }
     g->running = false;
     SetEvent(g->event);
     if (g->thread.joinable()) g->thread.join();
@@ -391,7 +488,7 @@ bool radioOn() { return music::radioOn(); }
 void radioPlace(float gain, float pan, float muffle) { music::radioPlace(gain, pan, muffle); }
 void carMusicSelect(int t) { music::carSelect(t); }
 void carMusicToggle() { music::carToggle(); }
-void carMusicPause(bool p) { music::carPause(p); }
+void carMusicPause(bool p, float fade) { music::carPause(p, fade); }
 bool carMusicPlaying() { return music::carPlaying(); }
 int carMusicTrack() { return music::carTrack(); }
 double carMusicPosition() { return music::carPosition(); }
@@ -401,6 +498,17 @@ void setRain(float intensity, float indoor, float inCar) {
     g->rain = std::clamp(intensity, 0.0f, 1.0f);
     g->rainIndoor = std::clamp(indoor, 0.0f, 1.0f);
     g->rainCar = std::clamp(inCar, 0.0f, 1.0f);
+}
+bool narrationAvailable() { return music::narrationAvailable(); }
+void narrationCue() { music::narrationCue(); }
+void narrationPlay() { music::narrationPlay(); }
+void narrationStop(float fade) { music::narrationStop(fade); }
+bool narrationPlaying() { return music::narrationPlaying(); }
+double narrationTime() { return music::narrationTime(); }
+void setScene(float duck, float wind) {
+    if (!g) return;
+    g->sceneDuck = std::clamp(duck, 0.0f, 1.45f);
+    g->wind = std::clamp(wind, 0.0f, 1.0f);
 }
 void update() { music::update(); }
 

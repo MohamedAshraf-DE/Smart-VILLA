@@ -130,7 +130,12 @@ public:
         glm::vec3 cameraVelocity{0.0f};  // m/s: streaks are drawn relative to the camera
         glm::mat4 carInv{1.0f};          // world -> car body frame: no drops in the car, a dry cabin
         bool car = false;
+        // Phase 9.1: the Silent Hill region (0 = nothing changes): dense cool fog, a veiled sun,
+        // a drained grade; headlights: the car's lamps are on (they light the drops)
+        float region = 0.0f, headlights = 0.0f;
     } weather;
+    // Phase 9.1: depth of field for the arrival sequence: focus distance (m), blur radius (px, 0 = off)
+    float focusDistance = 20.0f, focusBlur = 0.0f;
     // Phase 8.4: effect sprites of this frame (tyre smoke, sparks, flames, skid marks)
     std::vector<FxSprite> effects;
     // height of the highest static surface above (x, z) from the rain cover map (-1e9 if none
@@ -240,7 +245,9 @@ private:
 public:
     glm::vec2 wind() const { return {m_wind.x, m_wind.y}; }   // direction x strength (Phase 9)
 private:
+    glm::vec2 m_depthLin{1.0f, 0.1f};   // Phase 9.1: projection terms that turn depth into metres
     float m_mistLevel = 0.0f;   // Phase 9: strength of Scene::mist at the camera
+    float m_gloomDay = 1.0f;         // Phase 9.1: daylight above the fog (0 night .. 1 day), for the meter
     void bindWind();
     void bindTextureArrays(const Scene& scene);
     std::vector<GLuint> m_textureArrays;   // Phase 9: one per Scene::textureArrays entry

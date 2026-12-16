@@ -22,6 +22,8 @@ public:
         bool driving = false;
         bool nitro = false;           // the boost acted this frame
         bool backfire = false;        // a lift-off pop (flames out of the pipes)
+        bool quiet = false;           // no marks or smoke (a script drives)
+        float wet = 0.0f;             // Phase 9.1: water on the road 0..1 (spray off the tyres)
         glm::mat4 body{1.0f};         // body frame (x left, y up, z forward) -> world
     };
     void update(const Frame& f, const VehicleState& s, const std::vector<VehicleImpact>& impacts);
@@ -48,7 +50,7 @@ private:
     size_t m_nextSkid = 0;
     glm::vec3 m_lastMark[4]{};
     bool m_marking[4]{};
-    float m_smokeAcc[4]{}, m_flameAcc = 0.0f, m_shake = 0.0f;
+    float m_smokeAcc[4]{}, m_sprayAcc[4]{}, m_flameAcc = 0.0f, m_shake = 0.0f;
     std::mt19937 m_rng{1234u};
     float rnd() { return std::uniform_real_distribution<float>(0.0f, 1.0f)(m_rng); }
     glm::vec3 rndDir();

@@ -62,6 +62,18 @@ int main(int argc, char** argv) {
         else if (a == "--cockpittest") { opt.cockpitTest = true; opt.capture = true; }
         else if (a == "--drivetest") { opt.driveTest = true; opt.capture = true; }
         else if (a == "--look") { opt.looks.push_back(next("")); opt.capture = true; }
+        else if (a == "--cinematic") {   // Phase 9.1: [KM/H] = speed of the run-up (default: the sequence's own 38)
+            opt.cinematic = true;
+            if (i + 1 < argc && argv[i + 1][0] != '-') opt.cinematicKmh = static_cast<float>(std::atof(argv[++i]));
+        }
+        else if (a == "--music") {
+            const std::string v = next("1");
+            opt.cinematicSong = std::atoi(v.c_str());
+            if (const size_t c = v.find(','); c != std::string::npos) opt.cinematicSongAt = static_cast<float>(std::atof(v.c_str() + c + 1));
+        }
+        else if (a == "--skip-at") opt.cinematicSkipAt = static_cast<float>(std::atof(next("10")));
+        else if (a == "--record-every") opt.recordEvery = std::max(1, std::atoi(next("1")));
+        else if (a == "--phase") opt.phase = next("day");
         else if (a == "--engine-sweep") opt.engineSweep = next("engine_sweep.wav");
         else if (a == "--music-test") opt.musicTest = next("music_test.wav");
         else if (a == "--export-heights") {   // Phase 8: OUT X0 Z0 NX NZ STEP (base landscape for the Blender pipeline)
@@ -70,7 +82,8 @@ int main(int argc, char** argv) {
         }
         else if (a == "--help" || a == "-h") {
             std::printf("SmartVilla [--width W --height H] [--fullscreen] [--novsync] [--offscreen] [--no-taa] [--gldebug]\n"
-                        "           [--capture [--only TEXT]] [--benchmark SECONDS --label NAME [--view N] [--drive [--cockpit]]] [--record DIR [--drive|--garage]] [--garage [--no-interp]] [--keytest] [--cockpittest] [--look SPEC] [--windowed] [--rain]\n");
+                        "           [--capture [--only TEXT]] [--benchmark SECONDS --label NAME [--view N] [--drive [--cockpit]]] [--record DIR [--drive|--garage]] [--garage [--no-interp]] [--keytest] [--cockpittest] [--look SPEC] [--windowed] [--rain]\n"
+                        "           [--cinematic [KM/H] [--phase day|sunset|bluehour|night] [--offscreen | --record DIR]]\n");
             return 0;
         }
     }

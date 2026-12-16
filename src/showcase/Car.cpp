@@ -182,9 +182,9 @@ float CarController::doorDistance(const glm::vec3& p) const {
     return glm::length(glm::vec2(p.x - door.x, p.z - door.z));
 }
 
-void CarController::park(const glm::vec3& pos, float yawDeg) {
+void CarController::park(const glm::vec3& pos, float yawDeg, float speed) {
     if (!m_car) return;
-    m_phys->resetVehicle(pos, yawDeg);
+    m_phys->resetVehicle(pos, yawDeg, speed);
     m_state = m_phys->vehicleState();
 }
 
@@ -213,6 +213,7 @@ void CarController::control(float dt, const Input& in, bool driving) {
         if (in.key(' ')) hand = 1.0f;
         m_hand = hand > 0.0f;
         if (m_auto && m_autoHand > 0.0f) { hand = 1.0f; brake = 1.0f; fwd = 0.0f; }   // script: hold = all brakes
+        if (m_auto && m_autoBrake > 0.0f) { fwd = 0.0f; brake = m_autoBrake; }
         if (fwd < 0.0f) fwd *= 0.6f;   // reverse is gentle
     } else {   // parked: all four wheels braked
         m_hand = false;
@@ -371,6 +372,8 @@ void CarController::pose(Scene& scene, bool driving, float dt) {
     ff.nitro = driving && m_state.nitro && m_nitroOn;
     ff.backfire = backfire;
     ff.body = body;
+    ff.wet = m_wetRoad;
+    ff.quiet = m_quietTyres;
     m_fx.update(ff, m_state, impacts);
 
     // Phase 8: the instruments and the steering wheel follow the same (interpolated) state

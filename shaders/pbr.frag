@@ -698,6 +698,18 @@ void main() {
             float k = abs(dy) > 0.05 ? (1.0 - exp(clamp(-dy / H, -20.0, 20.0))) / (dy / H) : 1.0;
             od += uFog2.w * viewDist * atEye * k * smoothstep(2.0, 25.0, viewDist);
         }
+        if (uCarInfo.z > 0.0 && uFeatures2.w < 0.5) {
+            // Phase 9.1: the dense fog drifts in banks: thicker and thinner patches (~10 m) carried
+            // slowly along, sampled at three points of the ray, denser in the lowest metres
+            vec3 ray = P - uCamPos.xyz;
+            float reach = min(1.0, 55.0 / max(viewDist, 1.0)), n = 0.0;
+            for (int i = 0; i < 3; ++i) {
+                vec3 q = uCamPos.xyz + ray * reach * (0.22 + 0.36 * float(i));
+                n += valueNoise(q.xz * 0.085 + vec2(q.y * 0.11 - uCamPos.w * 0.055, uCamPos.w * 0.03)) * 0.65 +
+                     valueNoise(q.xz * 0.24 + vec2(uCamPos.w * 0.09, q.y * 0.3)) * 0.35;
+            }
+            od *= mix(1.0, 0.42 + 1.16 * n / 3.0, uCarInfo.z);
+        }
         float fog = 1.0 - exp(-od);
         vec3 fogLight = uFogColor.rgb;
         if (uModes.x >= 2) fogLight *= 1.0 - dot(outTransmit.rgb, vec3(1.0 / 3.0));

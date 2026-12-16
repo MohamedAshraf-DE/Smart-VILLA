@@ -20,6 +20,7 @@
 #include "scene/Camera.h"
 #include "scene/Scene.h"
 #include "showcase/Car.h"
+#include "showcase/SilentHill.h"
 #include "showcase/VillaScene.h"
 
 #include <functional>
@@ -56,6 +57,13 @@ struct AppOptions {
     bool keytest = false;             // --keytest: scripted key presses through the GLUT callbacks
     bool driveTest = false;           // --drivetest (Phase 8.4): nitro, hand-brake drift and a crash on the mountain road
     bool cockpitTest = false;         // --cockpittest (Phase 8): driver's seat, instruments, head motion, view glide
+    bool cinematic = false;           // --cinematic [KM/H] (Phase 9.1): straight to the Silent Hill arrival; with --offscreen or
+    float cinematicKmh = 0.0f;        // --record DIR it runs on its own (fixed step, whole soundtrack) and exits
+    bool cinematicRun() const { return cinematic && (offscreen || !recordDir.empty()); }
+    int cinematicSong = 0;            // --music N[,STATION]: a car stereo track playing during the run (from that station on)
+    float cinematicSongAt = 0.0f, cinematicSkipAt = -1.0f;   // --skip-at SEC: Enter is pressed at that time
+    int recordEvery = 1;              // --record-every N: previews, only each N-th frame is written
+    std::string phase;                // --phase day|sunset|bluehour|night (with --cinematic)
     std::vector<std::string> looks;   // --look "ex,ey,ez;tx,ty,tz;fov;phase;name" (repeatable): quick shots
                // --record DIR: offline walkthrough frames (JPEG, 30 fps)           // --view N: benchmark a fixed viewpoint instead of the tour          // --only <text>: capture just the shots whose name contains it
 };
@@ -166,6 +174,15 @@ private:
     glm::vec3 m_prevEye{0.0f}, m_eyeVel{0.0f};
     bool m_havePrevEye = false;
     void updateWeather(float dt);
+    // Phase 9.1: the arrival at the town sign
+    SilentHillEvent m_sh;
+    bool m_shWheel = false, m_shSeat = false, m_shHood = false, m_shStereo = false;
+    float m_signLamp = 0.0f, m_shStereoIn = 0.0f, m_shTail = -1.0f;
+    double m_shClock = 0.0;
+    void updateSilentHill(float dt);      // before the car: trigger, autopilot, sound cues
+    void viewSilentHill();                // after the chase camera: the sequence's own view
+    void replaySilentHill();
+    void stepCinematicRun(double dt);
     bool m_showPanel = false;
     int m_panelSel = 0;
     struct PanelHit { float y0, y1, x0, x1; int item; };

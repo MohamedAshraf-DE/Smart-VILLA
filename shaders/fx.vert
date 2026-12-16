@@ -9,6 +9,7 @@ out vec4 vColor;
 flat out int vKind;
 flat out float vSeed;
 flat out vec3 vFace;
+out float vAbove;   // a fog glow's height above the road (axisV.xyz: road normal x height of its centre)
 
 void main() {
     FxSprite s = uFx[gl_InstanceID];
@@ -34,5 +35,7 @@ void main() {
         vec2 r = vec2(c * q.x - sn * q.y, sn * q.x + c * q.y) * s.posSize.w;
         wp = p + uInvView[0].xyz * r.x + uInvView[1].xyz * r.y;
     }
+    float above = length(s.axisV.xyz);
+    vAbove = vKind == 1 && above > 1e-4 ? above + dot(wp - p, s.axisV.xyz / above) : 1e3;
     gl_Position = uViewProj * vec4(wp, 1.0);
 }
