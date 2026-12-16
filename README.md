@@ -14,6 +14,10 @@ UI, interaction system, audio mixer, and the procedural villa, site, coast and r
 
 ![The villa from the pool terrace](docs/images/hero_pool_day.jpg)
 
+![The mountain road](docs/images/phase9_road.jpg)
+
+![The arrival at the town sign](docs/images/silent_hill_arrival.jpg)
+
 | | |
 |---|---|
 | ![Aerial view at blue hour](docs/images/aerial_bluehour.jpg) | ![Living room at sunset](docs/images/living_sunset.jpg) |
@@ -42,7 +46,7 @@ UI, interaction system, audio mixer, and the procedural villa, site, coast and r
 10. [Optional music](#10-optional-music)
 11. [Keyboard controls](#11-keyboard-controls)
 12. [Command-line modes](#12-command-line-modes)
-13. [Development journey, Phase 1 to Phase 7](#13-development-journey-phase-1-to-phase-7)
+13. [Development journey](#13-development-journey)
 14. [Asset credits and licensing](#14-asset-credits-and-licensing)
 15. [Documentation](#15-documentation)
 
@@ -50,6 +54,10 @@ UI, interaction system, audio mixer, and the procedural villa, site, coast and r
 
 ## 1. Main features
 
+* **A mountain road.** From the estate gate, a 4.3 km road climbs through a scanned conifer forest
+  that moves in the wind and in the wake of the car, with nitro, drifting and crash physics.
+* **The arrival at Silent Hill (Phase 9.1).** The first time you drive up to the town sign, the fog
+  closes in and a live cinematic takes over, then hands the wheel back in the rain. **Y** replays it.
 * **The villa, generated in code.** Two storeys plus a roof terrace, built from code: walls with
   openings, slabs, panoramic glazing with mullions, cedar cladding, oak slats, glass
   balustrades, floating stairs, fireplace, terrace, an infinity pool, the garage, the estate
@@ -198,7 +206,7 @@ shaders/                     GLSL 4.50 (shared code in shaders/common/)
 assets/                      asset_manifest.json (licences), asset_recipes.json, engine audio, TV still
 tools/                       asset download, project generation, Blender scripts, audio tools, FastNoise2 build
 third_party/                 FastNoise2 headers and the library licences
-deliverables/                comparison and showcase sheets from each phase
+deliverables/                recorded videos (local only, not in the repository)
 export/                      villa_layout.json (placement data for a Unity HDRP port), layout plan
 docs/                        architecture, graphics maths, assets, phase reports, README images
 ```
@@ -385,23 +393,24 @@ SmartVilla.exe --gldebug                       debug context in a Release build
 Every start writes `export/villa_layout.json`, which holds the model placements, lights, probes,
 colliders, a terrain height grid and the viewpoints, for rebuilding the villa in Unity HDRP.
 
-## 13. Development journey, Phase 1 to Phase 7
+## 13. Development journey
 
-The project was built in reviewed phases. Each one ended with a report in `docs/` and was
-approved before the next one started. Phase 2 to Phase 5 are tagged `phase2` to `phase5` in this
-repository, and the final release is tagged `v1.0.0`.
+The project was built in reviewed phases, each approved before the next one started. This tree
+holds the final phase only. Earlier states, with their reports and comparison sheets, remain in the
+commit history and under the tags `phase2` to `phase5` and `v1.0.0` (Phase 7).
 
 | Phase | Result |
 |---|---|
 | **1. Concept** | The initial concept stage, before this repository's history begins. No Phase 1 assets are used in the project. |
-| **2. Living-room prototype** | One modern living room as a visual-quality prototype: the OpenGL 4.5 core + FreeGLUT engine, PBR, PCSS shadows, IBL, SSAO, bloom, tone mapping, Poly Haven assets. ([report](docs/PHASE2_REPORT.md)) |
-| **3. The full villa** | Both storeys generated in code (`ArchKit`), clustered lighting for 101 lights, histogram auto-exposure, four calibrated skies, room probes, furniture authored in Blender by script, layout export for Unity. ([report](docs/PHASE3_REPORT.md)) |
-| **4. Photorealistic polish** | Licensed BlenderKit models prepared by recipe, the AMG GT model, pool water with caustics, landscaping, the TV, tree LODs, cascade seam fix, a controls verification suite. ([report](docs/PHASE4_REPORT.md)) |
-| **5. Interactive smart estate** | Jolt Physics (walking, doors, vehicle), the smart-home panel and devices, the drivable car, the FastNoise2 coastal landscape, sea, loop road and boundary, the roof terrace, a loading screen, shadow cache and far LODs. ([report](docs/PHASE5_REPORT.md)) |
-| **6. Refinement** | Procedural lawn blades, render interpolation, MCT-style gearbox and traction control, granular V8 audio from real recordings, garage-door safety edge, chase-camera collision, clouds, off-road terrain, LOD cross-fade. ([report](docs/PHASE6_REPORT.md)) |
-| **7. Final immersive experience** | Ultra-only fullscreen start at native resolution, the wake-up sequence, the bedside clock radio, the car stereo mixed with the engine, and switchable rain with wet surfaces and sound. ([report](docs/PHASE7_REPORT.md)) |
-| **8. Mountain road** | A 4.3 km mountain road from the estate gate, motion-aware temporal HDR resolve, nitro, drift and crash physics. ([8.2](docs/PHASE82.md), [8.3](docs/PHASE83.md)) |
+| **2. Living-room prototype** | One modern living room as a visual-quality prototype: the OpenGL 4.5 core + FreeGLUT engine, PBR, PCSS shadows, IBL, SSAO, bloom, tone mapping, Poly Haven assets. |
+| **3. The full villa** | Both storeys generated in code (`ArchKit`), clustered lighting for 101 lights, histogram auto-exposure, four calibrated skies, room probes, furniture authored in Blender by script, layout export for Unity. |
+| **4. Photorealistic polish** | Licensed BlenderKit models prepared by recipe, the AMG GT model, pool water with caustics, landscaping, the TV, tree LODs, cascade seam fix, a controls verification suite. |
+| **5. Interactive smart estate** | Jolt Physics (walking, doors, vehicle), the smart-home panel and devices, the drivable car, the FastNoise2 coastal landscape, sea, loop road and boundary, the roof terrace, a loading screen, shadow cache and far LODs. |
+| **6. Refinement** | Procedural lawn blades, render interpolation, MCT-style gearbox and traction control, granular V8 audio from real recordings, garage-door safety edge, chase-camera collision, clouds, off-road terrain, LOD cross-fade. |
+| **7. Final immersive experience** | Ultra-only fullscreen start at native resolution, the wake-up sequence, the bedside clock radio, the car stereo mixed with the engine, and switchable rain with wet surfaces and sound. |
+| **8. Mountain road** | A 4.3 km mountain road from the estate gate, motion-aware temporal HDR resolve, nitro, drift and crash physics. ([notes](docs/MOUNTAIN_ROAD.md)) |
 | **9. Photorealistic environment** | Scanned firs, pines, ferns and grasses placed by an offline Unreal PCG graph, hierarchical wind, layered ground and asphalt, weathered terrain, a misty roadside landmark. ([notes](docs/PHASE9.md)) |
+| **9.1 Silent Hill arrival** | A live 48 s sequence at the town sign: closing fog, autopilot, spline cameras, first rain, narration from a local recording, then back to the wheel. |
 
 **Acknowledgements and references.**
 
@@ -452,5 +461,5 @@ repository, and the final release is tagged `v1.0.0`.
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | modules, frame pipeline, design decisions |
 | [`docs/GRAPHICS_MATH.md`](docs/GRAPHICS_MATH.md) | transforms, PBR, shadows, IBL, exposure, clustering, water, LOD, sea, lawn, interpolation, engine audio |
 | [`docs/ASSETS.md`](docs/ASSETS.md) | every external and authored asset: author, licence, modifications |
-| [`docs/PHASE2_REPORT.md`](docs/PHASE2_REPORT.md) … [`docs/PHASE7_REPORT.md`](docs/PHASE7_REPORT.md) | the completion report of each phase |
+| [`docs/MOUNTAIN_ROAD.md`](docs/MOUNTAIN_ROAD.md), [`docs/PHASE9.md`](docs/PHASE9.md) | the mountain road; the photorealistic environment and its asset pipeline |
 | [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) | licences and attributions of all third-party material |

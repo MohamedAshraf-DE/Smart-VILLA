@@ -136,9 +136,6 @@
     <None Include="..\docs\ARCHITECTURE.md"><Filter>docs</Filter></None>
     <None Include="..\docs\ASSETS.md"><Filter>docs</Filter></None>
     <None Include="..\docs\GRAPHICS_MATH.md"><Filter>docs</Filter></None>
-    <None Include="..\docs\PHASE2_REPORT.md"><Filter>docs</Filter></None>
-    <None Include="..\docs\PHASE3_REPORT.md"><Filter>docs</Filter></None>
-    <None Include="..\docs\PHASE4_REPORT.md"><Filter>docs</Filter></None>
     <None Include="..\README.md"></None>
   </ItemGroup>
 </Project>

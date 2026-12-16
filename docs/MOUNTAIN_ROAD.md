@@ -20,12 +20,11 @@ the trunk, hull and thin triangle barrier and cleared the empty lane.
 
 ## Reproduction
 
-Run from the project root with Pillow installed for the image check.
+Run from the project root.
 
 ```powershell
 $flags = '--mountain', '--offscreen', '--novsync', '--width', '1920', '--height', '1080'
 bin/Release/SmartVilla.exe @flags --record build/roadCheck
-py -3 tools/check_road_transition.py build/roadCheck
 bin/Release/SmartVilla.exe @flags --benchmark 60 --label roadCheck
 ```
 

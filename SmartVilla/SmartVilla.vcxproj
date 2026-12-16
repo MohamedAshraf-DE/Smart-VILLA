@@ -208,9 +208,6 @@
     <None Include="..\docs\ARCHITECTURE.md" />
     <None Include="..\docs\ASSETS.md" />
     <None Include="..\docs\GRAPHICS_MATH.md" />
-    <None Include="..\docs\PHASE2_REPORT.md" />
-    <None Include="..\docs\PHASE3_REPORT.md" />
-    <None Include="..\docs\PHASE4_REPORT.md" />
     <None Include="..\README.md" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

@@ -62,7 +62,7 @@ source page, licence, modifications) is in [`docs/ASSETS.md`](docs/ASSETS.md) an
 | `assets/audio/v8_grains.wav` (+ `.txt`) | Derived by `tools/audio/build_engine_grains.py` from six Freesound recordings (below) | Contains CC BY 3.0 / CC BY 4.0 material: attribution below |
 | `assets/audio/v8_start.wav` (+ `.txt`) | Derived from Freesound #360451, "Corvette C5 INOX 2001" by Galarne | CC0 1.0 |
 | `assets/textures/tv/villa_feed.jpg` | A render of this project | MIT (project) |
-| `docs/images/*`, `deliverables/*.png`, `export/*` | Renders and data produced by this project | MIT (project) |
+| `docs/images/*`, `export/*` | Renders and data produced by this project | MIT (project) |
 
 **Engine sound attribution (CC BY).** The Smart Villa engine sound contains material from
 "Acceleration sounds of Ford V8 5 Liter engine" by **noiseloop**
